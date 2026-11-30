@@ -1,7 +1,7 @@
 # Spec: Modul Asset Management (MVP)
 
 **Status**: disetujui untuk MVP
-**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014)
+**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014; role dan custom role, ADR-0015)
 **Keputusan terkait**: [docs/adr](../adr/README.md)
 
 Modul pertama dari ERP NoNameProject. Produk SaaS untuk banyak perusahaan, dan setiap perusahaan bisa punya satu atau banyak kantor.
@@ -96,6 +96,47 @@ Dipakai di:
 
 Kontrak, SLA, dan purchase order belum masuk MVP.
 
+### 3.9 Role dan hak akses
+
+```
+Pengguna ──► Penugasan = (role, scope: tenant / perusahaan / site)
+Role     ──► daftar permission dari katalog sistem (+ cakupan data: semua / hanya miliknya)
+```
+
+Contoh: Andi = Supervisor @ Jakarta + Viewer @ Surabaya. Satu akun, hak berbeda per site.
+
+Pengecekan berlapis, semuanya di server:
+1. **Tenant**: RLS PostgreSQL. Data tenant lain tidak terlihat sama sekali (404)
+2. **Permission + site**: user punya permission itu di site milik data?
+3. **Level data**: untuk permission "hanya miliknya", data harus milik/ditugaskan ke user
+
+Role bawaan (terkunci, bisa diduplikasi jadi custom role):
+
+| Hak akses | Admin Tenant | Manajer Site | Supervisor | Teknisi | Petugas Gudang | Petugas Opname | Viewer |
+|---|---|---|---|---|---|---|---|
+| Lihat aset & riwayat | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Lihat nilai/biaya aset | ✓ | ✓ | ✓ | – | – | – | – |
+| Tambah/ubah aset | ✓ | ✓ | ✓ | – | – | – | – |
+| Ajukan mutasi/penghapusan | ✓ | ✓ | ✓ | – | – | – | – |
+| Lapor kerusakan | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Buat & rencanakan WO | ✓ | ✓ | ✓ | – | – | – | – |
+| Kerjakan WO (isi aktual) | – | – | ✓ | miliknya | – | – | – |
+| Stok masuk/keluar/transfer | ✓ | ✓ | – | – | ✓ | – | – |
+| Penyesuaian stok | ✓ | ✓ | – | – | ajukan | – | – |
+| Buat sesi & rekonsiliasi opname | ✓ | ✓ | ✓ | – | – | – | – |
+| Scan opname | ✓ | ✓ | ✓ | – | ✓ | ✓ | – |
+| Jadwal PM & template | ✓ | ✓ | ✓ | – | – | – | – |
+| Master data | ✓ | lokasi di site-nya | – | – | – | – | – |
+| Pengguna, role, aturan approval, pengaturan tenant | ✓ | – | – | – | – | – | – |
+
+Aturan:
+- Hak **menyetujui** dokumen diatur oleh aturan approval (bagian 7), bukan oleh permission
+- Permission sensitif (baris terakhir tabel) hanya boleh diberikan dengan scope seluruh tenant
+- User tidak bisa memberi permission yang tidak ia miliki
+- Minimal satu Admin Tenant aktif; role yang masih dipakai tidak bisa dihapus
+- Perubahan role dan penugasan masuk audit log, dan berlaku paling lambat ±1 menit
+- Keycloak hanya untuk login; role dan permission disimpan di database aplikasi
+
 ---
 
 ## 4. Fitur MVP
@@ -109,7 +150,7 @@ Kontrak, SLA, dan purchase order belum masuk MVP.
 - **Riwayat aset** dalam satu linimasa (append-only)
 - Meter aset (jam operasi, km) untuk pemicu perawatan
 - **Import Excel/CSV** untuk aset, lokasi, stok, pegawai, dan vendor
-- Role per site: Admin Tenant, Manajer Site, Supervisor, Teknisi, Petugas Opname, Viewer
+- Role dan hak akses per site, termasuk **custom role** (lihat 3.9 dan ADR-0015)
 - Konfigurasi per tenant: format kode aset (`{SITE}-{KATEGORI}-{NO}`), kode kerusakan, daftar kondisi
 
 ### 4.2 Stok spare part
@@ -238,7 +279,11 @@ locations            (site_id, parent_location_id, type: GEDUNG/LANTAI/RUANGAN/A
 departments          (company_id)
 employees            (company_id, site_id, department_id, employee_no, name, position,
                       user_id nullable, is_active)
-users                (akun Keycloak, role per site lewat user_site_roles)
+users                (akun Keycloak, employee_id nullable)
+permissions          (katalog sistem, bukan per tenant: code, has_data_scope, is_sensitive)
+roles                (tenant_id, name, is_builtin)
+role_permissions     (role_id, permission_code, data_scope: ALL/OWN)
+user_role_assignments (user_id, role_id, scope_type: TENANT/COMPANY/SITE, scope_id)
 vendors              (name, roles: SUPPLIER/SERVICE, tax_id, contact, is_active)
 
 asset_categories     (+ definisi field tambahan)

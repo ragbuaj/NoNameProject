@@ -18,3 +18,4 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | [0012](0012-opname-rekonsiliasi-approval.md) | Hasil stock opname lewat rekonsiliasi dan approval | accepted | 2026-11-30 |
 | [0013](0013-kebijakan-lisensi-dependency.md) | Kebijakan lisensi dependency | accepted | 2026-11-30 |
 | [0014](0014-gudang-lokasi-master-pegawai-vendor.md) | Gudang sebagai lokasi, master pegawai dan vendor | accepted | 2026-11-30 |
+| [0015](0015-role-dan-hak-akses.md) | Role berbasis permission dengan scope site, custom role di MVP | accepted | 2026-11-30 |
