@@ -97,7 +97,7 @@ jobs:
         run: npm run licenses
 
   services:
-    name: Docker compose stack + backend readiness
+    name: Docker compose stack, migrations, isolation tests, readiness
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -123,6 +123,16 @@ jobs:
 
       - name: Start services
         run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Migrate
+        run: |
+          set -a; . ./.env; set +a
+          cd backend && go run ./cmd/migrate up
+
+      - name: Tenant isolation tests (real PostgreSQL)
+        run: |
+          set -a; . ./.env; set +a
+          cd backend && go test -race -count=1 -tags integration ./...
 
       - name: Backend reaches the database
         run: |

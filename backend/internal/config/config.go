@@ -70,6 +70,56 @@ func (d DBConfig) URL() string {
 	return u.String()
 }
 
+// MigrateConfig is what cmd/migrate needs. DB is the owner account that runs
+// DDL (DB_MIGRATE_USER, DB_MIGRATE_PASSWORD). AppUser and AppPassword are the
+// application's own login (DB_USER, DB_PASSWORD); in development the migrate
+// command creates that login so a fresh database works out of the box.
+type MigrateConfig struct {
+	Env         Environment
+	DB          DBConfig
+	AppUser     string
+	AppPassword Secret
+}
+
+// LoadMigrate reads the migration settings from the process environment.
+func LoadMigrate() (MigrateConfig, error) {
+	return LoadMigrateFrom(os.LookupEnv, os.ReadFile)
+}
+
+// LoadMigrateFrom reads and validates the migration settings.
+func LoadMigrateFrom(getenv Getenv, readFile ReadFile) (MigrateConfig, error) {
+	r := reader{getenv: getenv, readFile: readFile}
+
+	cfg := MigrateConfig{
+		Env: Environment(r.str("APP_ENV", string(EnvDevelopment))),
+		DB: DBConfig{
+			Host:     r.required("DB_HOST"),
+			Port:     r.integer("DB_PORT", 5432),
+			Name:     r.required("DB_NAME"),
+			User:     r.required("DB_MIGRATE_USER"),
+			Password: r.secret("DB_MIGRATE_PASSWORD"),
+			SSLMode:  r.str("DB_SSLMODE", "disable"),
+		},
+		AppUser: r.str("DB_USER", ""),
+	}
+	// Only development creates the app login, so only it needs the password.
+	if cfg.Env == EnvDevelopment {
+		cfg.AppUser = r.required("DB_USER")
+		cfg.AppPassword = r.secret("DB_PASSWORD")
+	}
+
+	validateEnv(&r, cfg.Env)
+	validateDB(&r, cfg.Env, cfg.DB)
+	if cfg.AppUser != "" && cfg.AppUser == cfg.DB.User {
+		r.fail("DB_USER and DB_MIGRATE_USER must differ: the app must not log in as the table owner")
+	}
+
+	if len(r.errs) > 0 {
+		return MigrateConfig{}, fmt.Errorf("invalid configuration: %w", errors.Join(r.errs...))
+	}
+	return cfg, nil
+}
+
 // Getenv looks up one variable; os.LookupEnv fits this signature.
 type Getenv func(key string) (string, bool)
 
@@ -109,11 +159,7 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 }
 
 func (c Config) validate(r *reader) {
-	switch c.Env {
-	case EnvDevelopment, EnvStaging, EnvProduction:
-	default:
-		r.fail("APP_ENV must be development, staging, or production, got %q", c.Env)
-	}
+	validateEnv(r, c.Env)
 
 	if _, port, err := net.SplitHostPort(c.HTTPAddr); err != nil || port == "" {
 		r.fail("HTTP_ADDR must look like host:port or :port, got %q", c.HTTPAddr)
@@ -129,17 +175,29 @@ func (c Config) validate(r *reader) {
 		r.fail("SHUTDOWN_TIMEOUT must be positive")
 	}
 
-	if c.DB.Port < 1 || c.DB.Port > 65535 {
-		r.fail("DB_PORT must be between 1 and 65535, got %d", c.DB.Port)
+	validateDB(r, c.Env, c.DB)
+}
+
+func validateEnv(r *reader, env Environment) {
+	switch env {
+	case EnvDevelopment, EnvStaging, EnvProduction:
+	default:
+		r.fail("APP_ENV must be development, staging, or production, got %q", env)
+	}
+}
+
+func validateDB(r *reader, env Environment, db DBConfig) {
+	if db.Port < 1 || db.Port > 65535 {
+		r.fail("DB_PORT must be between 1 and 65535, got %d", db.Port)
 	}
 
-	switch c.DB.SSLMode {
+	switch db.SSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:
-		r.fail("DB_SSLMODE must be disable, require, verify-ca, or verify-full, got %q", c.DB.SSLMode)
+		r.fail("DB_SSLMODE must be disable, require, verify-ca, or verify-full, got %q", db.SSLMode)
 	}
 
-	if c.Env == EnvProduction && c.DB.SSLMode == "disable" {
+	if env == EnvProduction && db.SSLMode == "disable" {
 		r.fail("DB_SSLMODE=disable is not allowed when APP_ENV=production")
 	}
 }

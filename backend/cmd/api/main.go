@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
+	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
 func main() {
@@ -39,15 +39,15 @@ func run() error {
 
 	// The pool connects lazily, so the app starts even if the database is
 	// still booting; /readyz reports when it becomes reachable.
-	pool, err := pgxpool.New(ctx, cfg.DB.URL())
+	database, err := db.Open(ctx, cfg.DB.URL())
 	if err != nil {
-		return fmt.Errorf("create database pool: %w", err)
+		return err
 	}
-	defer pool.Close()
+	defer database.Close()
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool, log),
+		Handler:           httpapi.NewRouter(database, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -83,8 +83,10 @@ func newLogger(cfg config.Config) *slog.Logger {
 	_ = level.UnmarshalText([]byte(cfg.LogLevel)) // already validated by config
 
 	opts := &slog.HandlerOptions{Level: level}
+	var h slog.Handler = slog.NewJSONHandler(os.Stdout, opts)
 	if cfg.Env == config.EnvDevelopment {
-		return slog.New(slog.NewTextHandler(os.Stdout, opts))
+		h = slog.NewTextHandler(os.Stdout, opts)
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	// Lines logged with a context (log.InfoContext) carry the tenant_id.
+	return slog.New(tenant.NewLogHandler(h))
 }

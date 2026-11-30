@@ -11,8 +11,10 @@ services:
     image: postgres:18.7-alpine3.24
     environment:
       POSTGRES_DB: ${DB_NAME:-nonameproject}
-      POSTGRES_USER: ${DB_USER:-nonameproject}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env (copy .env.example)}
+      # The table owner that runs migrations. The backend logs in as DB_USER,
+      # a separate non-owner role (docs/multi-tenancy.md).
+      POSTGRES_USER: ${DB_MIGRATE_USER:-nonameproject}
+      POSTGRES_PASSWORD: ${DB_MIGRATE_PASSWORD:?set DB_MIGRATE_PASSWORD in .env (copy .env.example)}
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
