@@ -396,8 +396,30 @@ Constraint penting:
 
 ## 10. UI
 
-- Halaman lapangan (scan opname, kerjakan WO, lapor kerusakan): **mobile-first**, tombol besar, sedikit ketik
-- Halaman admin (master data, konfigurasi, laporan): desktop-first
+- Halaman lapangan (scan opname, kerjakan WO, lapor kerusakan, approval, cari aset): **mobile-first**, tombol besar, sedikit ketik
+- Halaman admin (master data, konfigurasi, role, aturan approval, laporan): desktop-first. Di HP cukup bisa dibaca
+
+### 10.1 Pengalaman mobile (ADR-0018)
+
+Di layar < 768 px dipakai **shell mobile tersendiri** yang berperilaku seperti aplikasi, bukan layout desktop yang menyempit.
+
+| Pola desktop | Padanan di mobile |
+|---|---|
+| Sidebar | Bottom navigation: Beranda, Aset, **Scan** (tengah), Tugas, Akun |
+| Tabel | Daftar kartu, dengan pull-to-refresh dan infinite scroll |
+| Panel filter | Chip yang bisa di-scroll horizontal + bottom sheet filter |
+| Dialog/modal | Bottom sheet; form panjang dibuka sebagai layar penuh |
+| Tombol aksi di header | Tombol aksi utama menempel di bawah (zona jempol) |
+| Breadcrumb | Top app bar dengan tombol kembali |
+
+Aturan:
+- Target sentuh ≥ 44×44 px, font input ≥ 16 px, `inputmode` sesuai jenis isian
+- Scan QR bisa dijangkau satu ketukan dari layar mana pun
+- Tombol kembali (browser atau gesture) menutup sheet atau kembali satu layar; state layar disimpan di URL
+- Safe area dan tinggi `dvh`; loading berupa skeleton; aksi cepat (centang tugas) memakai pembaruan optimistis
+- Beranda menyesuaikan role: teknisi → "Tugas saya hari ini", approver → "Menunggu persetujuan"
+- **PWA installable**: manifest (`standalone`) + service worker untuk app shell. Offline tetap hanya untuk antrean scan opname (ADR-0008); fitur lain menampilkan banner "Offline" dan menonaktifkan tombol simpan dengan jelas
+- Definition of done halaman lapangan: ada versi mobile dan test e2e di viewport 390×844
 - Komponen dasar yang dibangun sekali di awal: data table generik (filter/sort/paginasi server/export), tree select, kalender jadwal, renderer field dinamis
 
 ## 11. Tahapan MVP

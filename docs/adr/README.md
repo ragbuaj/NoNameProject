@@ -21,3 +21,4 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | [0015](0015-role-dan-hak-akses.md) | Role berbasis permission dengan scope site, custom role di MVP | accepted | 2026-11-30 |
 | [0016](0016-scope-data-organisasi-departemen.md) | Scope data berlapis: tenant, organisasi, departemen, kepemilikan | accepted | 2026-11-30 |
 | [0017](0017-model-izin-dan-site-bertingkat.md) | Model izin enam lapis dan site bertingkat | accepted | 2026-11-30 |
+| [0018](0018-ux-mobile-seperti-aplikasi.md) | Tampilan mobile berperilaku seperti aplikasi (shell mobile + PWA installable) | accepted | 2026-11-30 |
