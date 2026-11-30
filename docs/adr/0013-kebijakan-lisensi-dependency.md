@@ -11,7 +11,7 @@ Produk ini komersial dan tertutup, dan akan di-deploy di instance khusus pelangg
 ## Keputusan
 
 - Dependency di dalam aplikasi hanya boleh berlisensi permisif (MIT, Apache-2.0, BSD, ISC, PostgreSQL) atau MPL-2.0 tanpa modifikasi
-- AGPL/GPL tidak boleh masuk ke aplikasi. Layanan terpisah berlisensi AGPL yang tidak dimodifikasi hanya boleh sebagai pengecualian yang dicatat di ADR (saat ini: MinIO, ADR-0005)
+- AGPL/GPL tidak boleh masuk ke aplikasi. Layanan terpisah berlisensi AGPL yang tidak dimodifikasi hanya boleh sebagai pengecualian yang dicatat di ADR (saat ini: MinIO lewat build fork komunitas `pgsty/minio`, ADR-0005)
 - Lisensi dicek dari file LICENSE pada versi yang dipakai, bukan dari ingatan atau artikel lama
 - CI menjalankan pengecek lisensi (`go-licenses` untuk Go, `license-checker` untuk npm) dan gagal kalau ada lisensi di luar daftar
 
