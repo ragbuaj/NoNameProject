@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token for every job; no job needs to write to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Licenses allowed in shipped code (ADR-0013). Keep in sync with
+  # web/scripts/check-licenses.mjs and the Makefile `licenses` target.
+  GO_ALLOWED_LICENSES: MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,PostgreSQL,MPL-2.0
+
+jobs:
+  backend:
+    name: Backend (lint, test, build, licenses)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # Third-party actions are pinned to a full commit SHA; the comment is the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Verify modules
+        run: |
+          go mod verify
+          go mod tidy -diff
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          working-directory: backend
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: Build
+        run: go build -trimpath -o bin/api ./cmd/api
+
+      - name: License check (Go)
+        run: >
+          go run github.com/google/go-licenses/v2@v2.0.1 check ./...
+          --ignore github.com/ragbuaj/NoNameProject
+          --allowed_licenses="$GO_ALLOWED_LICENSES"
+
+  web:
+    name: Web (lint, test, build, licenses)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install (lockfile only)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: License check (npm)
+        run: npm run licenses
+
+  services:
+    name: Docker compose stack + backend readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Use example settings
+        run: cp .env.example .env
+
+      - name: Refuse unpinned images
+        run: |
+          if docker compose config --images | grep -Eq '(:latest$|^[^:]+$)'; then
+            echo "Every image in docker-compose.yml must be pinned to a version." >&2
+            docker compose config --images >&2
+            exit 1
+          fi
+
+      - name: Start services
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Backend reaches the database
+        run: |
+          set -a; . ./.env; set +a
+          (cd backend && go build -o bin/api ./cmd/api)
+          ./backend/bin/api > api.log 2>&1 &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/healthz
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/readyz
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail 100
+          cat api.log || true
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v

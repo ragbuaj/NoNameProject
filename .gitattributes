@@ -1,0 +1,23 @@
+# Store text with LF in the repo and check it out with LF everywhere, so Go,
+# shell scripts, and Docker files behave the same on Windows, macOS, and Linux.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files: no line-ending conversion, no text diff.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf  binary
+
+# Generated files: collapse in diffs.
+web/package-lock.json linguist-generated=true -diff
+backend/go.sum        linguist-generated=true

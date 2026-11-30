@@ -1,0 +1,22 @@
+# Local secrets and settings. Only .env.example is committed.
+.env
+.env.*
+!.env.example
+
+# Go
+backend/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Web (see also web/.gitignore)
+node_modules/
+web/dist/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

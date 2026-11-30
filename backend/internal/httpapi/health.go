@@ -1,0 +1,49 @@
+// Package httpapi wires the HTTP routes of the backend.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+// Pinger reports whether a dependency (the database) is reachable.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// NewRouter returns the HTTP handler with every route registered.
+//
+//   - GET /healthz: liveness. The process is up; no dependency is checked,
+//     so a database outage does not make the orchestrator restart the app.
+//   - GET /readyz: readiness. The database answers a ping within 2 seconds.
+func NewRouter(db Pinger, log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		if err := db.Ping(ctx); err != nil {
+			log.WarnContext(ctx, "readiness check failed", slog.String("check", "database"), slog.Any("error", err))
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable", "database": "down"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "database": "up"})
+	})
+
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // the client is gone if this fails; nothing left to do
+}
