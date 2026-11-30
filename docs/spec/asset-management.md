@@ -1,7 +1,7 @@
 # Spec: Modul Asset Management (MVP)
 
 **Status**: disetujui untuk MVP
-**Tanggal**: 2026-11-30
+**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014)
 **Keputusan terkait**: [docs/adr](../adr/README.md)
 
 Modul pertama dari ERP NoNameProject. Produk SaaS untuk banyak perusahaan, dan setiap perusahaan bisa punya satu atau banyak kantor.
@@ -24,7 +24,7 @@ Sistem harus bisa menjawab pertanyaan berikut:
 - Aplikasi mobile native dan mode offline penuh (lihat ADR-0008)
 - Penyusutan dan integrasi akuntansi (field nilai perolehan tetap disimpan)
 - Metrik MTBF/MTTR dan dashboard analitik
-- Kontrak vendor/SLA, klaim garansi otomatis
+- Kontrak vendor/SLA, klaim garansi otomatis, purchase order (master vendor tetap ada, lihat 3.8)
 - RFID
 - Approval paralel, kondisi approval berupa rumus bebas, desainer alur visual
 
@@ -38,17 +38,21 @@ Sistem harus bisa menjawab pertanyaan berikut:
 Tenant (pelanggan yang berlangganan)
   └─ Perusahaan (grup usaha bisa punya beberapa PT)
        └─ Kantor/Site
-            └─ Lokasi (pohon: gedung > lantai > ruang)
+            └─ Lokasi (pohon: gedung > lantai > ruang, termasuk gudang)
 ```
 
 Pelanggan dengan satu kantor tetap punya satu site, jadi tidak ada mode khusus. Lihat ADR-0001 dan ADR-0002.
+
+**Gudang adalah lokasi** dengan tipe `GUDANG`, bukan master terpisah (ADR-0014). Rak atau bin cukup jadi sublokasi di bawahnya. Contoh: `Kantor Pusat › Gudang Teknik › Rak T1`. Jadi hanya ada satu pohon tempat, dipakai bersama oleh aset dan stok.
+
+Tipe lokasi: `GEDUNG`, `LANTAI`, `RUANGAN`, `AREA`, `GUDANG`. Hanya lokasi `GUDANG` (dan sublokasinya) yang boleh menyimpan saldo stok.
 
 ### 3.2 Aset vs stok
 
 | Jenis | Ciri | Contoh |
 |---|---|---|
 | **Aset** (serialized) | Satu record per unit, punya identitas dan riwayat | Genset GS-001, Laptop SN 5CD123 |
-| **Item stok** (berbasis jumlah) | Dihitung per jumlah per gudang/site | Filter oli 24 pcs, baut M8 300 pcs |
+| **Item stok** (berbasis jumlah) | Dihitung per jumlah per lokasi gudang | Filter oli 24 pcs di Gudang Teknik, baut M8 300 pcs |
 
 ### 3.3 Komponen
 
@@ -65,7 +69,7 @@ Alat adalah aset dengan flag `is_tool`. Alurnya: **dipesan** untuk WO → **dipi
 
 Tiga atribut terpisah:
 - **Lokasi**: posisi fisik
-- **Custodian**: orang yang memegang
+- **Custodian**: pegawai yang memegang (tidak harus punya akun login)
 - **Departemen / pusat biaya**: yang menanggung biaya
 
 ### 3.6 Status vs kondisi
@@ -73,23 +77,43 @@ Tiga atribut terpisah:
 - **Status siklus hidup**: `DIPESAN` → `AKTIF` ⇄ `DALAM_PERBAIKAN` ⇄ `IDLE` ⇄ `DIPINJAM` → `HILANG` / `DIHAPUSKAN`
 - **Kondisi**: `BAIK` / `RUSAK_RINGAN` / `RUSAK_BERAT`. Daftarnya bisa dikonfigurasi per tenant.
 
+### 3.7 Pegawai vs pengguna
+
+- **Pegawai** = orang di perusahaan pelanggan: nomor induk, nama, jabatan, departemen, site. Dipakai sebagai custodian aset, teknisi di WO, dan pelapor kerusakan.
+- **Pengguna** = akun login (Keycloak) dengan role per site. Satu pengguna bisa ditautkan ke satu pegawai.
+- Tidak semua pegawai punya akun. Contoh: OB pemegang 3 kunci gudang dan staf pemegang laptop tetap bisa jadi custodian, tanpa harus login.
+- Pegawai yang keluar **dinonaktifkan**, tidak dihapus, supaya riwayat aset tetap utuh. Aset yang masih dipegangnya muncul di daftar "perlu serah terima".
+- Data pegawai adalah data pribadi, jadi yang disimpan secukupnya saja (tanpa NIK KTP, tanggal lahir, atau alamat rumah).
+
+### 3.8 Vendor / supplier
+
+Satu master untuk pihak luar, dengan peran: **supplier** (asal pembelian aset dan item stok), **penyedia jasa** (mengerjakan WO dari luar, misalnya servis lift), atau keduanya.
+
+Dipakai di:
+- Aset: supplier pembelian dan vendor servis/garansi
+- Penerimaan stok: dari supplier mana
+- Work Order: dikerjakan teknisi internal atau vendor eksternal, beserta biaya jasanya
+
+Kontrak, SLA, dan purchase order belum masuk MVP.
+
 ---
 
 ## 4. Fitur MVP
 
 ### 4.1 Fondasi
 - Onboarding tenant: buat perusahaan, site pertama, undang user
-- CRUD perusahaan, site, pohon lokasi, departemen
+- CRUD perusahaan, site, pohon lokasi (termasuk gudang), departemen
+- Master **pegawai** (bisa ditautkan ke akun pengguna) dan **vendor/supplier**
 - Kategori aset + **field tambahan per tenant** (mis. "No. Rangka", "MAC Address")
 - Aset + pohon komponen, label **QR**, foto dan dokumen
 - **Riwayat aset** dalam satu linimasa (append-only)
 - Meter aset (jam operasi, km) untuk pemicu perawatan
-- **Import Excel/CSV** untuk aset, lokasi, dan stok
+- **Import Excel/CSV** untuk aset, lokasi, stok, pegawai, dan vendor
 - Role per site: Admin Tenant, Manajer Site, Supervisor, Teknisi, Petugas Opname, Viewer
 - Konfigurasi per tenant: format kode aset (`{SITE}-{KATEGORI}-{NO}`), kode kerusakan, daftar kondisi
 
 ### 4.2 Stok spare part
-- Item stok, saldo per site/gudang, transaksi masuk/keluar/penyesuaian
+- Item stok, saldo per lokasi gudang, transaksi masuk (dari supplier) / keluar / transfer antar gudang / penyesuaian
 - Saldo tidak boleh minus (constraint database)
 
 ### 4.3 Laporan kerusakan & Work Order
@@ -130,7 +154,8 @@ DRAFT → MENUNGGU_APPROVAL → DISETUJUI → DIJADWALKAN → DIKERJAKAN → SEL
 **Isi rencana kerja:**
 - Aset target, jenis (perbaikan / perawatan / pengecekan / kalibrasi), prioritas
 - Checklist tugas (dari template atau manual)
-- **Estimasi**: part (item stok atau komponen serialized), alat, teknisi, durasi, biaya
+- **Pelaksana**: teknisi internal (pegawai) atau vendor eksternal
+- **Estimasi**: part (item stok atau komponen serialized), alat, teknisi, durasi, biaya (termasuk biaya jasa vendor)
 
 **Saat dikerjakan dan selesai, dicatat aktualnya:**
 - Part yang dipakai → transaksi stok / event `PASANG`/`LEPAS` komponen
@@ -209,27 +234,33 @@ Semua tabel bisnis punya `tenant_id` dan dilindungi RLS (ADR-0001).
 tenants
 companies            (tenant_id)
 sites                (company_id)
-locations            (site_id, parent_location_id)
+locations            (site_id, parent_location_id, type: GEDUNG/LANTAI/RUANGAN/AREA/GUDANG)
 departments          (company_id)
+employees            (company_id, site_id, department_id, employee_no, name, position,
+                      user_id nullable, is_active)
+users                (akun Keycloak, role per site lewat user_site_roles)
+vendors              (name, roles: SUPPLIER/SERVICE, tax_id, contact, is_active)
 
 asset_categories     (+ definisi field tambahan)
-assets               (category_id, parent_asset_id, location_id, custodian_user_id,
-                      department_id, status, condition, is_tool, acquisition_cost,
-                      acquired_at, custom_fields jsonb, version)
+assets               (category_id, parent_asset_id, location_id, custodian_employee_id,
+                      department_id, supplier_vendor_id, service_vendor_id, status,
+                      condition, is_tool, acquisition_cost, acquired_at,
+                      custom_fields jsonb, version)
 asset_events         (append-only: CREATED, MOVED, INSTALLED, REMOVED,
                       CONDITION_CHANGED, STATUS_CHANGED, ...)
 asset_meters / meter_readings
 attachments          (object key di storage)
 
-stock_items / stock_balances (site_id) / stock_transactions
+stock_items / stock_balances (location_id, lokasi tipe GUDANG) /
+stock_transactions (vendor_id untuk penerimaan)
 
 job_templates (+ tasks, planned parts, planned tools)
 maintenance_schedules (trigger: time fixed/floating, meter)
 
 work_requests
-work_orders          (is_emergency, status, version)
+work_orders          (is_emergency, status, vendor_id nullable, version)
   wo_tasks / wo_parts (planned vs actual) / wo_tools (reservasi + pinjam)
-  wo_labor / wo_status_history / failure_codes
+  wo_labor (employee_id) / wo_status_history / failure_codes
 
 transfers (+ lines)
 stocktakes / stocktake_counts / stocktake_adjustments
