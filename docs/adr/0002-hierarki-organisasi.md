@@ -1,7 +1,7 @@
 # ADR-0002: Hierarki Tenant → Perusahaan → Site → Lokasi
 
 **Tanggal**: 2026-11-30
-**Status**: accepted
+**Status**: accepted, diubah sebagian oleh [ADR-0017](0017-model-izin-dan-site-bertingkat.md) (site bisa bertingkat)
 **Pengambil keputusan**: Ragil Budhi Ajie
 
 ## Konteks

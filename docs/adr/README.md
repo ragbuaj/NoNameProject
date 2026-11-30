@@ -5,7 +5,7 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | ADR | Judul | Status | Tanggal |
 |-----|-------|--------|---------|
 | [0001](0001-hybrid-multi-tenant.md) | Multi-tenant hybrid (tabel bersama + RLS, opsi instance khusus) | accepted | 2026-11-30 |
-| [0002](0002-hierarki-organisasi.md) | Hierarki Tenant → Perusahaan → Site → Lokasi | accepted | 2026-11-30 |
+| [0002](0002-hierarki-organisasi.md) | Hierarki Tenant → Perusahaan → Site → Lokasi | accepted, diubah sebagian oleh 0017 | 2026-11-30 |
 | [0003](0003-backend-go-postgres.md) | Backend Go + PostgreSQL (sqlc, pgx, goose) | accepted | 2026-11-30 |
 | [0004](0004-frontend-react-shadcn.md) | Frontend React + Vite (SPA) + shadcn/ui | accepted | 2026-11-30 |
 | [0005](0005-object-storage-minio-sementara.md) | Object storage MinIO (sementara) di balik abstraksi S3 | accepted | 2026-11-30 |
@@ -20,3 +20,4 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | [0014](0014-gudang-lokasi-master-pegawai-vendor.md) | Gudang sebagai lokasi, master pegawai dan vendor | accepted | 2026-11-30 |
 | [0015](0015-role-dan-hak-akses.md) | Role berbasis permission dengan scope site, custom role di MVP | accepted | 2026-11-30 |
 | [0016](0016-scope-data-organisasi-departemen.md) | Scope data berlapis: tenant, organisasi, departemen, kepemilikan | accepted | 2026-11-30 |
+| [0017](0017-model-izin-dan-site-bertingkat.md) | Model izin enam lapis dan site bertingkat | accepted | 2026-11-30 |

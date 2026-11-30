@@ -1,7 +1,7 @@
 # Spec: Modul Asset Management (MVP)
 
 **Status**: disetujui untuk MVP
-**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014; role dan custom role, ADR-0015; scope data departemen, ADR-0016)
+**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014; role dan custom role, ADR-0015; scope data departemen, ADR-0016; model izin dan site bertingkat, ADR-0017)
 **Keputusan terkait**: [docs/adr](../adr/README.md)
 
 Modul pertama dari ERP NoNameProject. Produk SaaS untuk banyak perusahaan, dan setiap perusahaan bisa punya satu atau banyak kantor.
@@ -37,11 +37,13 @@ Sistem harus bisa menjawab pertanyaan berikut:
 ```
 Tenant (pelanggan yang berlangganan)
   └─ Perusahaan (grup usaha bisa punya beberapa PT)
-       └─ Kantor/Site
+       └─ Kantor/Site (pohon: pusat > kanwil > cabang > capem, kedalaman bebas)
             └─ Lokasi (pohon: gedung > lantai > ruang, termasuk gudang)
 ```
 
 Pelanggan dengan satu kantor tetap punya satu site, jadi tidak ada mode khusus. Lihat ADR-0001 dan ADR-0002.
+
+**Site bisa bertingkat** (ADR-0017). Contoh: Kantor Pusat › Kanwil Jatim › Cabang Surabaya › Capem Sidoarjo. Induk site harus di perusahaan yang sama. Tingkatan ini dipakai untuk scope akses ("beserta bawahan") dan untuk approval berjenjang ("manajer di kantor induk").
 
 **Gudang adalah lokasi** dengan tipe `GUDANG`, bukan master terpisah (ADR-0014). Rak atau bin cukup jadi sublokasi di bawahnya. Contoh: `Kantor Pusat › Gudang Teknik › Rak T1`. Jadi hanya ada satu pohon tempat, dipakai bersama oleh aset dan stok.
 
@@ -99,13 +101,27 @@ Kontrak, SLA, dan purchase order belum masuk MVP.
 ### 3.9 Role dan hak akses
 
 ```
-Pengguna ──► Penugasan = (role, scope organisasi: tenant / perusahaan / site, departemen opsional)
+Pengguna ──► Penugasan = (role, scope organisasi: tenant / perusahaan / site [± beserta bawahan],
+                          departemen: semua / tertentu / ikuti departemen pegawai)
 Role     ──► daftar permission dari katalog sistem (+ cakupan data: semua / hanya miliknya)
 ```
 
 Contoh:
 - Andi = Supervisor @ Jakarta + Viewer @ Surabaya. Satu akun, hak berbeda per site
 - Kepala IT = Viewer @ PT Maju Jaya, departemen IT. Melihat aset IT di semua site, tapi tidak melihat aset departemen lain
+- Hendra = Manajer Site @ Kanwil Jatim beserta bawahan. Melihat Kanwil Jatim, Cabang Surabaya, Capem Sidoarjo, Cabang Malang, termasuk cabang baru yang ditambahkan nanti
+- Dewi = Supervisor @ Jakarta, departemen "ikuti pegawai". Saat Dewi dipindah dari IT ke Keuangan, aksesnya ikut pindah tanpa diubah admin
+
+**Model izin** (ADR-0017) terdiri dari enam lapis:
+
+| Lapis | Contoh | Bisa diatur lewat custom role? |
+|---|---|---|
+| 1. Tenant | PT A tidak melihat PT B | Tidak |
+| 2. Izin (role) | Teknisi tidak punya `wo.create` | Ya |
+| 3. Scope | Site, departemen, kepemilikan | Ya, lewat penugasan |
+| 4. Field | Nilai perolehan butuh `asset.cost.read` | Ya |
+| 5. Status data | WO `DITUTUP` tidak bisa diedit | Tidak (aturan domain) |
+| 6. Pemisahan tugas | Tidak boleh approve dokumen sendiri | Tidak |
 
 **Scope data** (ADR-0016) adalah irisan empat lapis:
 
@@ -292,7 +308,9 @@ Dokumen yang butuh approval di MVP: Work Order, WO Darurat (retroaktif), mutasi 
 | Pengingat + eskalasi | Desainer alur visual |
 
 Aturan:
-- Approver ditentukan lewat **role + site**, bukan nama orang
+- Approver ditentukan lewat **role + site**, bukan nama orang. Site bisa relatif: **site dokumen**, **kantor induk site dokumen** (naik N tingkat), atau **site tertentu**. Contoh satu aturan untuk semua cabang: Supervisor di site dokumen → Manajer di kantor induk → Manajer di kantor induk tingkat 2
+- Kandidat approver hanya pengguna yang penugasannya mencakup **site dan departemen dokumen**. Supervisor yang dibatasi ke departemen IT tidak menerima approval WO departemen Umum
+- Tidak ada kandidat di suatu langkah → langkah dieskalasi, tidak dilewati diam-diam
 - **Tidak boleh menyetujui dokumen sendiri**: langkah itu naik ke approver berikutnya
 - Aturan **dipotret** saat dokumen diajukan, jadi perubahan aturan tidak memengaruhi dokumen yang sedang berjalan
 - Ditolak → kembali ke pembuat, **alasan wajib diisi**, pengajuan ulang mulai dari langkah 1
@@ -307,7 +325,8 @@ Semua tabel bisnis punya `tenant_id` dan dilindungi RLS (ADR-0001).
 ```
 tenants
 companies            (tenant_id)
-sites                (company_id)
+sites                (company_id, parent_site_id nullable)
+site_paths           (ancestor_id, descendant_id, depth; closure table untuk "beserta bawahan")
 locations            (site_id, parent_location_id, type: GEDUNG/LANTAI/RUANGAN/AREA/GUDANG)
 departments          (company_id)
 employees            (company_id, site_id, department_id, employee_no, name, position,
@@ -317,6 +336,7 @@ permissions          (katalog sistem, bukan per tenant: code, has_data_scope, is
 roles                (tenant_id, name, is_builtin)
 role_permissions     (role_id, permission_code, data_scope: ALL/OWN)
 user_role_assignments (user_id, role_id, scope_type: TENANT/COMPANY/SITE, scope_id,
+                      include_descendants, department_mode: ALL/FIXED/FOLLOW_EMPLOYEE,
                       department_id nullable)
 vendors              (name, roles: SUPPLIER/SERVICE, tax_id, contact, is_active)
 
