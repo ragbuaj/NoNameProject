@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-11-30T14:43:11.423Z",
+  "exportedAt": "2026-11-30T16:49:22.972Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -51,7 +51,13 @@
     "mq-event-design": "na",
     "mr-failover-drill": "na",
     "mr-replication": "na",
-    "mr-dependencies": "na"
+    "mr-dependencies": "na",
+    "cm-validate-startup": "done",
+    "cm-separate-secrets": "done",
+    "cm-documented-keys": "done",
+    "ss-lockfile-ci": "done",
+    "ss-pin-actions": "done",
+    "ss-ci-least-privilege": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -102,6 +108,12 @@
     "mq-event-design": "Tidak ada message broker (ADR-0007)",
     "mr-failover-drill": "MVP single region; DR lewat backup & restore (db-backup-restore)",
     "mr-replication": "MVP single region tanpa replikasi lintas region",
-    "mr-dependencies": "MVP single region"
+    "mr-dependencies": "MVP single region",
+    "cm-validate-startup": "backend/internal/config/config.go:86 (LoadFrom, semua error dilaporkan sekaligus) + :111 (validate); dipanggil di backend/cmd/api/main.go:29, proses exit 1 kalau invalid. Test: backend/internal/config/config_test.go",
+    "cm-separate-secrets": "backend/internal/config/config.go:206 (secret dari DB_PASSWORD atau DB_PASSWORD_FILE), :34 (Secret selalu [redacted]); .env.example:29 placeholder saja, .env di-gitignore (.gitignore:2)",
+    "cm-documented-keys": ".env.example:1-35 tiap kunci punya penjelasan, nilai yang boleh, dan default; README.md bagian Konfigurasi",
+    "ss-lockfile-ci": "web/package-lock.json + .github/workflows/ci.yml:82 (npm ci); backend/go.sum + .github/workflows/ci.yml:42 (go mod verify, go mod tidy -diff)",
+    "ss-pin-actions": ".github/workflows/ci.yml:31,75 dst. semua action (checkout, setup-go, setup-node, golangci-lint-action) di-pin ke SHA commit lengkap",
+    "ss-ci-least-privilege": ".github/workflows/ci.yml:9-10 permissions contents: read untuk semua job, checkout persist-credentials: false; belum ada deploy sehingga tidak ada access key cloud tersimpan"
   }
 }
