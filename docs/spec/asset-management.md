@@ -1,7 +1,7 @@
 # Spec: Modul Asset Management (MVP)
 
 **Status**: disetujui untuk MVP
-**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014; role dan custom role, ADR-0015)
+**Tanggal**: 2026-11-30 (diperbarui 2026-11-30: gudang sebagai lokasi, master pegawai dan vendor, ADR-0014; role dan custom role, ADR-0015; scope data departemen, ADR-0016)
 **Keputusan terkait**: [docs/adr](../adr/README.md)
 
 Modul pertama dari ERP NoNameProject. Produk SaaS untuk banyak perusahaan, dan setiap perusahaan bisa punya satu atau banyak kantor.
@@ -99,16 +99,49 @@ Kontrak, SLA, dan purchase order belum masuk MVP.
 ### 3.9 Role dan hak akses
 
 ```
-Pengguna ──► Penugasan = (role, scope: tenant / perusahaan / site)
+Pengguna ──► Penugasan = (role, scope organisasi: tenant / perusahaan / site, departemen opsional)
 Role     ──► daftar permission dari katalog sistem (+ cakupan data: semua / hanya miliknya)
 ```
 
-Contoh: Andi = Supervisor @ Jakarta + Viewer @ Surabaya. Satu akun, hak berbeda per site.
+Contoh:
+- Andi = Supervisor @ Jakarta + Viewer @ Surabaya. Satu akun, hak berbeda per site
+- Kepala IT = Viewer @ PT Maju Jaya, departemen IT. Melihat aset IT di semua site, tapi tidak melihat aset departemen lain
 
-Pengecekan berlapis, semuanya di server:
+**Scope data** (ADR-0016) adalah irisan empat lapis:
+
+```
+Tenant (RLS) ∩ Organisasi ∩ Departemen (kalau diisi) ∩ Kepemilikan
+```
+
+Pengecekan, semuanya di server:
 1. **Tenant**: RLS PostgreSQL. Data tenant lain tidak terlihat sama sekali (404)
-2. **Permission + site**: user punya permission itu di site milik data?
-3. **Level data**: untuk permission "hanya miliknya", data harus milik/ditugaskan ke user
+2. **Permission + organisasi**: user punya permission itu di site milik data?
+3. **Departemen**: kalau penugasan berfilter departemen, data harus milik departemen itu
+4. **Kepemilikan**: untuk permission "hanya miliknya", data harus milik/ditugaskan ke user
+
+Site dan departemen setiap data:
+
+| Data | Site dari | Departemen dari |
+|---|---|---|
+| Aset, komponen | Lokasi aset saat ini (komponen ikut induk) | Departemen aset |
+| Laporan kerusakan, WO, jadwal PM | Aset target | Aset target |
+| Mutasi | Site asal **dan** tujuan | Aset |
+| Penghapusan aset, baris hasil opname | Aset | Aset |
+| Stok (saldo, transaksi) | Lokasi gudang | — (tidak ada) |
+| Sesi opname, lokasi | Site-nya | — |
+| Pegawai | Site tempat bekerja | Departemen pegawai |
+| Kategori, template, kode kerusakan, vendor, aturan approval, role | Seluruh tenant | — |
+
+Penugasan berfilter departemen **tidak** memberi akses ke data tanpa departemen (stok, sesi opname, lokasi). Kalau dibutuhkan, beri penugasan terpisah.
+
+"Hanya miliknya" berarti: WO ditugaskan ke saya, laporan kerusakan saya yang lapor, aset saya custodian-nya, pengajuan saya yang ajukan. Akun harus ditautkan ke pegawai untuk memakai cakupan ini.
+
+Kasus lintas site:
+- Aset yang sedang dimutasi tetap milik site asal sampai `DITERIMA`, dan site tujuan melihatnya sebagai "akan datang"
+- Riwayat aset terlihat penuh oleh siapa pun yang boleh melihat aset itu sekarang
+- Approver lintas site bisa menyetujui karena aturan approval, tanpa perlu scope lihat ke site tersebut
+
+Scope juga wajib diterapkan di pencarian, ekspor, laporan, notifikasi, cache, dan background job.
 
 Role bawaan (terkunci, bisa diduplikasi jadi custom role):
 
@@ -283,7 +316,8 @@ users                (akun Keycloak, employee_id nullable)
 permissions          (katalog sistem, bukan per tenant: code, has_data_scope, is_sensitive)
 roles                (tenant_id, name, is_builtin)
 role_permissions     (role_id, permission_code, data_scope: ALL/OWN)
-user_role_assignments (user_id, role_id, scope_type: TENANT/COMPANY/SITE, scope_id)
+user_role_assignments (user_id, role_id, scope_type: TENANT/COMPANY/SITE, scope_id,
+                      department_id nullable)
 vendors              (name, roles: SUPPLIER/SERVICE, tax_id, contact, is_active)
 
 asset_categories     (+ definisi field tambahan)
@@ -303,7 +337,8 @@ job_templates (+ tasks, planned parts, planned tools)
 maintenance_schedules (trigger: time fixed/floating, meter)
 
 work_requests
-work_orders          (is_emergency, status, vendor_id nullable, version)
+work_orders          (is_emergency, status, vendor_id nullable, site_id, department_id,
+                      version; site/departemen disalin dari aset untuk filter scope)
   wo_tasks / wo_parts (planned vs actual) / wo_tools (reservasi + pinjam)
   wo_labor (employee_id) / wo_status_history / failure_codes
 
