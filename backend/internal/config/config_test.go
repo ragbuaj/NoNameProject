@@ -1,0 +1,172 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"strings"
+	"testing"
+	"time"
+)
+
+func validEnv() map[string]string {
+	return map[string]string{
+		"DB_HOST":     "localhost",
+		"DB_NAME":     "nonameproject",
+		"DB_USER":     "app",
+		"DB_PASSWORD": "s3cret-value",
+	}
+}
+
+func envFrom(m map[string]string) Getenv {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
+	}
+}
+
+func noFiles(string) ([]byte, error) { return nil, fs.ErrNotExist }
+
+func TestLoadFrom_Defaults(t *testing.T) {
+	cfg, err := LoadFrom(envFrom(validEnv()), noFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Env != EnvDevelopment {
+		t.Errorf("Env = %q, want development", cfg.Env)
+	}
+	if cfg.HTTPAddr != ":8080" {
+		t.Errorf("HTTPAddr = %q, want :8080", cfg.HTTPAddr)
+	}
+	if cfg.ShutdownTimeout != 15*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 15s", cfg.ShutdownTimeout)
+	}
+	if cfg.DB.Port != 5432 || cfg.DB.SSLMode != "disable" {
+		t.Errorf("DB defaults = %d/%q, want 5432/disable", cfg.DB.Port, cfg.DB.SSLMode)
+	}
+	want := "postgres://app:s3cret-value@localhost:5432/nonameproject?sslmode=disable"
+	if got := cfg.DB.URL(); got != want {
+		t.Errorf("DB.URL() = %q, want %q", got, want)
+	}
+}
+
+func TestLoadFrom_Invalid(t *testing.T) {
+	tests := []struct {
+		name    string
+		set     map[string]string
+		unset   []string
+		wantErr string
+	}{
+		{name: "missing host", unset: []string{"DB_HOST"}, wantErr: "DB_HOST is required"},
+		{name: "missing password", unset: []string{"DB_PASSWORD"}, wantErr: "DB_PASSWORD (or DB_PASSWORD_FILE) is required"},
+		{name: "blank value counts as missing", set: map[string]string{"DB_NAME": "   "}, wantErr: "DB_NAME is required"},
+		{name: "bad env", set: map[string]string{"APP_ENV": "prod"}, wantErr: "APP_ENV must be"},
+		{name: "bad port text", set: map[string]string{"DB_PORT": "abc"}, wantErr: "DB_PORT must be a whole number"},
+		{name: "port out of range", set: map[string]string{"DB_PORT": "70000"}, wantErr: "DB_PORT must be between"},
+		{name: "bad http addr", set: map[string]string{"HTTP_ADDR": "8080"}, wantErr: "HTTP_ADDR must look like"},
+		{name: "bad log level", set: map[string]string{"LOG_LEVEL": "verbose"}, wantErr: "LOG_LEVEL must be"},
+		{name: "bad duration", set: map[string]string{"SHUTDOWN_TIMEOUT": "soon"}, wantErr: "SHUTDOWN_TIMEOUT must be a duration"},
+		{name: "zero duration", set: map[string]string{"SHUTDOWN_TIMEOUT": "0s"}, wantErr: "SHUTDOWN_TIMEOUT must be positive"},
+		{name: "bad sslmode", set: map[string]string{"DB_SSLMODE": "maybe"}, wantErr: "DB_SSLMODE must be"},
+		{
+			name:    "production without TLS",
+			set:     map[string]string{"APP_ENV": "production"},
+			wantErr: "DB_SSLMODE=disable is not allowed",
+		},
+		{
+			name:    "secret set twice",
+			set:     map[string]string{"DB_PASSWORD_FILE": "/run/secrets/db"},
+			wantErr: "set only one of DB_PASSWORD or DB_PASSWORD_FILE",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validEnv()
+			maps.Copy(env, tt.set)
+			for _, k := range tt.unset {
+				delete(env, k)
+			}
+
+			_, err := LoadFrom(envFrom(env), noFiles)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoadFrom_ReportsAllErrors(t *testing.T) {
+	_, err := LoadFrom(envFrom(map[string]string{"APP_ENV": "nope"}), noFiles)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"APP_ENV", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %s", err, want)
+		}
+	}
+}
+
+func TestLoadFrom_ParseErrorReportedOnce(t *testing.T) {
+	env := validEnv()
+	env["DB_PORT"] = "abc"
+	_, err := LoadFrom(envFrom(env), noFiles)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "DB_PORT must be between") {
+		t.Errorf("unparsable port also reported as out of range: %v", err)
+	}
+}
+
+func TestLoadFrom_SecretFromFile(t *testing.T) {
+	env := validEnv()
+	delete(env, "DB_PASSWORD")
+	env["DB_PASSWORD_FILE"] = "/run/secrets/db"
+
+	files := map[string]string{"/run/secrets/db": "from-file\n", "/run/secrets/empty": "  \n"}
+	readFile := func(name string) ([]byte, error) {
+		if v, ok := files[name]; ok {
+			return []byte(v), nil
+		}
+		return nil, fs.ErrNotExist
+	}
+
+	cfg, err := LoadFrom(envFrom(env), readFile)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := cfg.DB.Password.Reveal(); got != "from-file" {
+		t.Errorf("password = %q, want trimmed file content", got)
+	}
+
+	env["DB_PASSWORD_FILE"] = "/run/secrets/missing"
+	_, err = LoadFrom(envFrom(env), readFile)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: error = %v, want it to wrap fs.ErrNotExist", err)
+	}
+
+	env["DB_PASSWORD_FILE"] = "/run/secrets/empty"
+	_, err = LoadFrom(envFrom(env), readFile)
+	if err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("empty file: error = %v, want it to mention an empty file", err)
+	}
+}
+
+func TestSecret_NeverPrinted(t *testing.T) {
+	cfg, err := LoadFrom(envFrom(validEnv()), noFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
+		out := fmt.Sprintf(format, cfg)
+		if strings.Contains(out, "s3cret-value") {
+			t.Errorf("format %s leaked the password: %s", format, out)
+		}
+	}
+}
