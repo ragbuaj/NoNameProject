@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "kanongrid": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["D:/portfolio-project/KanonGrid/mcp/dist/server.js"],
+      "env": {}
+    }
+  }
+}
