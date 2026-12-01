@@ -102,7 +102,7 @@ func serve(t *testing.T, org Organization, method, path, body string) *httptest.
 		fixedResolver{auth.User{ID: uuid.New()}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, org, quiet)
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -120,7 +120,7 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 func TestOrganizationRoutesRequireAuth(t *testing.T) {
-	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, slog.New(slog.DiscardHandler))
+	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, slog.New(slog.DiscardHandler))
 	for _, p := range []string{"/api/v1/companies", "/api/v1/sites?company_id=" + companyID.String(), "/api/v1/departments"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, p, nil)
 		rec := httptest.NewRecorder()

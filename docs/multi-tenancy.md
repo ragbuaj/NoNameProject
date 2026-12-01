@@ -72,7 +72,7 @@ Aturan lain:
 - **Index untuk FK komposit**: tabel anak butuh index `(tenant_id, <kolom_fk>)`. Untuk `ON DELETE SET NULL`, sebut kolomnya saja (`SET NULL (location_id)`), kalau tidak PostgreSQL ikut mengosongkan `tenant_id`.
 - **Grant eksplisit** per tabel. Tidak ada `ALTER DEFAULT PRIVILEGES`, supaya tabel baru tidak otomatis terbuka.
 
-Test `TestEveryTableIsTenantIsolated` memeriksa katalog PostgreSQL dan gagal kalau ada tabel tanpa RLS/FORCE/policy `tenant_isolation` yang benar (restrictive, untuk semua perintah dan semua role, membandingkan dengan `current_tenant_id()`), view tanpa `security_invoker`, materialized view, foreign table, atau fungsi `SECURITY DEFINER` yang bisa dipanggil `app_runtime`. Tabel yang memang bukan data tenant (misalnya `goose_db_version`) harus masuk allowlist di test itu dan tidak boleh diberi grant ke `app_runtime`.
+Test `TestEveryTableIsTenantIsolated` memeriksa katalog PostgreSQL dan gagal kalau ada tabel tanpa RLS/FORCE/policy `tenant_isolation` yang benar (restrictive, untuk semua perintah dan semua role, membandingkan dengan `current_tenant_id()`), view tanpa `security_invoker`, materialized view, foreign table, atau fungsi `SECURITY DEFINER` yang bisa dipanggil `app_runtime`. Tabel yang memang bukan data tenant (misalnya `goose_db_version`) harus masuk allowlist di test itu dan tidak boleh diberi grant ke `app_runtime`. Katalog sistem bersama semua tenant (misalnya `permissions`, [hak-akses.md](hak-akses.md)) masuk allowlist terpisah dan hanya boleh diberi `SELECT`.
 
 ## Menulis query di Go
 

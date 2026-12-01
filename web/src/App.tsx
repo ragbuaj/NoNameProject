@@ -5,6 +5,7 @@ import { AccountPanel } from '@/auth/AccountPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { AccessPage } from '@/access/AccessPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
 
 type CheckState = 'loading' | 'up' | 'down'
@@ -38,6 +39,7 @@ function StatusBadge({ state }: { state: CheckState }) {
 // Pages are picked by path. There are two so far, so a router library is
 // not worth it yet.
 const ORG_PATH = '/master/organisasi'
+const ACCESS_PATH = '/pengaturan/role'
 
 function usePath(): [string, (to: string) => void] {
   const [path, setPath] = useState(window.location.pathname)
@@ -140,9 +142,28 @@ function Organization() {
   )
 }
 
+function Access() {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Pengaturan</p>
+        <h1 className="text-2xl font-semibold">Role & hak akses</h1>
+      </div>
+      {token ? (
+        <AccessPage token={token} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk mengelola role dan penugasan.</p>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const [path, go] = usePath()
   const onOrg = path === ORG_PATH
+  const onAccess = path === ACCESS_PATH
 
   return (
     <div className="min-h-svh bg-muted/40">
@@ -150,11 +171,14 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
           <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
             <span className="mr-3 font-semibold">NoNameProject</span>
-            <NavLink to="/" current={!onOrg} go={go}>
+            <NavLink to="/" current={!onOrg && !onAccess} go={go}>
               Beranda
             </NavLink>
             <NavLink to={ORG_PATH} current={onOrg} go={go}>
               Organisasi
+            </NavLink>
+            <NavLink to={ACCESS_PATH} current={onAccess} go={go}>
+              Role & hak akses
             </NavLink>
           </nav>
           <section aria-labelledby="account-heading" className="w-56 space-y-2">
@@ -165,7 +189,7 @@ export default function App() {
           </section>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : <Home />}</main>
+      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onAccess ? <Access /> : <Home />}</main>
     </div>
   )
 }

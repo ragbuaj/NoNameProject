@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-01T06:30:00.397Z",
+  "exportedAt": "2026-12-01T15:43:25.267Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -79,7 +79,11 @@
     "db-indexes": "done",
     "db-transactions": "done",
     "a11y-forms": "done",
-    "a11y-keyboard": "done"
+    "a11y-keyboard": "done",
+    "authz-server-side": "done",
+    "authz-least-privilege": "done",
+    "authz-model-choice": "done",
+    "authz-fresh-permissions": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -158,6 +162,10 @@
     "db-indexes": "Index untuk pola query + FK komposit: backend/migrations/00003_organization.sql:73 (anak site), :89 PK INCLUDE(depth) untuk subtree index-only, :101 (leluhur); users: 00002_users.sql",
     "db-transactions": "Semua akses lewat db.InTx (backend/internal/db/db.go); closure site_paths ditulis trigger di transaksi yang sama dengan perubahan induk: backend/migrations/00003_organization.sql (sites_paths_insert/move)",
     "a11y-forms": "Label terhubung, aria-invalid + aria-describedby, fokus ke field invalid pertama: web/src/org/RecordForm.tsx:21",
-    "a11y-keyboard": "Pohon site WAI-ARIA tree view (panah, Home/End, Enter/Spasi), tab dengan panah, semua aksi lewat button: web/src/org/SiteTree.tsx:171; dites OrganizationPage.test.tsx"
+    "a11y-keyboard": "Pohon site WAI-ARIA tree view (panah, Home/End, Enter/Spasi), tab dengan panah, semua aksi lewat button: web/src/org/SiteTree.tsx:171; dites OrganizationPage.test.tsx",
+    "authz-server-side": "Role/assignment rules checked in server: backend/internal/httpapi/access.go:89 (guard role.manage), backend/internal/db/access/access.go:246 (fresh re-check in write tx) + DB triggers in backend/migrations/00004_access_control.sql",
+    "authz-least-privilege": "Column-level grants for app_runtime (backend/migrations/00004_access_control.sql:68,135), RBAC with scope per site/department, no-escalation rule backend/internal/authz/grants.go:206",
+    "authz-model-choice": "RBAC + scope (tenant/company/site+descendants, department, OWN) per ADR-0017: backend/internal/authz/grants.go:128",
+    "authz-fresh-permissions": "Permissions not in token; loaded from DB with 60s cache invalidated on writes: backend/internal/db/access/grants.go:45,97"
   }
 }

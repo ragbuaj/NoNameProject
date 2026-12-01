@@ -92,14 +92,14 @@ func cleanup() {
 	defer cancel()
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `DELETE FROM public.departments`); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM public.departments WHERE tenant_id = public.current_tenant_id()`); err != nil {
 				return err
 			}
 			// Leaves first: the parent key refuses to delete a parent.
 			for {
 				tag, err := tx.Exec(ctx, `
 					DELETE FROM public.sites s
-					 WHERE NOT EXISTS (SELECT 1 FROM public.sites c WHERE c.parent_site_id = s.id)`)
+					 WHERE s.tenant_id = public.current_tenant_id() AND NOT EXISTS (SELECT 1 FROM public.sites c WHERE c.parent_site_id = s.id)`)
 				if err != nil {
 					return err
 				}
@@ -107,7 +107,7 @@ func cleanup() {
 					break
 				}
 			}
-			for _, sql := range []string{`DELETE FROM public.companies`, `DELETE FROM public.tenants WHERE id = public.current_tenant_id()`} {
+			for _, sql := range []string{`DELETE FROM public.companies WHERE tenant_id = public.current_tenant_id()`, `DELETE FROM public.roles WHERE tenant_id = public.current_tenant_id()`, `DELETE FROM public.tenants WHERE id = public.current_tenant_id()`} {
 				if _, err := tx.Exec(ctx, sql); err != nil {
 					return err
 				}
