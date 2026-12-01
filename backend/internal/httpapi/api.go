@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -10,9 +11,10 @@ import (
 
 // apiRoutes holds the /api routes. They run behind the auth middleware, so
 // every handler can rely on auth.PrincipalFrom and tenant.FromContext.
-func apiRoutes() http.Handler {
+func apiRoutes(org Organization, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/me", me)
+	orgHandlers{store: org, log: log}.register(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	})
