@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
+import { useAuth } from 'react-oidc-context'
 
 import { AccountPanel } from '@/auth/AccountPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { OrganizationPage } from '@/org/OrganizationPage'
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -33,7 +35,44 @@ function StatusBadge({ state }: { state: CheckState }) {
   return <Badge variant={variant}>{label[state]}</Badge>
 }
 
-export default function App() {
+// Pages are picked by path. There are two so far, so a router library is
+// not worth it yet.
+const ORG_PATH = '/master/organisasi'
+
+function usePath(): [string, (to: string) => void] {
+  const [path, setPath] = useState(window.location.pathname)
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname)
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const go = (to: string) => {
+    if (to === window.location.pathname) return
+    window.history.pushState({}, '', to)
+    setPath(to)
+  }
+  return [path, go]
+}
+
+function NavLink({ to, current, go, children }: { to: string; current: boolean; go: (to: string) => void; children: string }) {
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    go(to)
+  }
+  return (
+    <a
+      href={to}
+      onClick={onClick}
+      aria-current={current ? 'page' : undefined}
+      className="rounded-md px-3 py-2 text-sm hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-medium"
+    >
+      {children}
+    </a>
+  )
+}
+
+function Home() {
   const [checks, setChecks] = useState<Checks>({ backend: 'loading', database: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -53,7 +92,7 @@ export default function App() {
   }
 
   return (
-    <main className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
+    <div className="flex justify-center">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-xl">NoNameProject</CardTitle>
@@ -77,14 +116,56 @@ export default function App() {
           <Button className="w-full" variant="outline" onClick={recheck}>
             Periksa ulang
           </Button>
-          <section aria-labelledby="account-heading" className="space-y-2 border-t pt-4">
-            <h2 id="account-heading" className="text-sm font-medium">
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function Organization() {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Master data</p>
+        <h1 className="text-2xl font-semibold">Organisasi</h1>
+      </div>
+      {token ? (
+        <OrganizationPage token={token} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk mengelola perusahaan, site, dan departemen.</p>
+      )}
+    </div>
+  )
+}
+
+export default function App() {
+  const [path, go] = usePath()
+  const onOrg = path === ORG_PATH
+
+  return (
+    <div className="min-h-svh bg-muted/40">
+      <header className="border-b bg-background">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
+          <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
+            <span className="mr-3 font-semibold">NoNameProject</span>
+            <NavLink to="/" current={!onOrg} go={go}>
+              Beranda
+            </NavLink>
+            <NavLink to={ORG_PATH} current={onOrg} go={go}>
+              Organisasi
+            </NavLink>
+          </nav>
+          <section aria-labelledby="account-heading" className="w-56 space-y-2">
+            <h2 id="account-heading" className="sr-only">
               Akun
             </h2>
             <AccountPanel />
           </section>
-        </CardContent>
-      </Card>
-    </main>
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : <Home />}</main>
+    </div>
   )
 }

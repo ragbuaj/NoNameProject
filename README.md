@@ -32,6 +32,8 @@ Login memakai Keycloak dengan realm dev yang di-import otomatis. Akun demo: `ali
 
 > Keycloak dari sebelum issue #3 sudah punya volume data tanpa realm ini? Hapus volume `nonameproject_keycloak-data` sekali supaya realm ter-import (langkahnya di docs/auth.md).
 
+Master organisasi (perusahaan, site bertingkat, departemen) ada di menu **Organisasi** di web. Aturan pohon site dan API-nya dijelaskan di [docs/organisasi.md](docs/organisasi.md).
+
 > Punya `.env` lama dari sebelum migrasi pertama? Salin ulang dari `.env.example`: `DB_USER` sekarang login aplikasi (`nonameproject_app`), dan akun pemilik pindah ke `DB_MIGRATE_USER`/`DB_MIGRATE_PASSWORD`.
 
 Di Windows PowerShell, ganti `make dev` dengan:

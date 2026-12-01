@@ -21,14 +21,18 @@ type Pinger interface {
 //   - GET /readyz: readiness. The database answers a ping within 2 seconds.
 //   - /api/...: the application API. Every path under /api/, including ones
 //     that do not exist, goes through authn first, so a route added later is
-//     closed by default (401 without a valid token).
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, log *slog.Logger) http.Handler {
+//     closed by default (401 without a valid token). Organization master
+//     data (companies, sites, departments) is served from org.
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
 	}
+	if org == nil {
+		panic("httpapi: NewRouter needs the organization store")
+	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes()))
+	mux.Handle("/api/", authn(apiRoutes(org, log)))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
