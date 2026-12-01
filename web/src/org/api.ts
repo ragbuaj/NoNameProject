@@ -36,17 +36,21 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly fields: FieldErrors
+  /** Permission codes the caller lacks (error "escalation"). */
+  readonly permissions: string[]
 
-  constructor(status: number, code: string, fields: FieldErrors = {}) {
+  constructor(status: number, code: string, fields: FieldErrors = {}, permissions: string[] = []) {
     super(`API ${status} ${code}`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
+    this.permissions = permissions
   }
 }
 
-async function call<T>(token: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** Sends one API request with the access token; throws ApiError on a non-2xx answer. */
+export async function call<T>(token: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${token}` }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const res = await fetch(path, {
@@ -63,9 +67,10 @@ async function call<T>(token: string, method: string, path: string, body?: unkno
     // Not JSON (a proxy error page and the like); handled below.
   }
   if (!res.ok) {
-    const err = (data ?? {}) as { error?: unknown; fields?: unknown }
+    const err = (data ?? {}) as { error?: unknown; fields?: unknown; permissions?: unknown }
     const fields = err.fields && typeof err.fields === 'object' ? (err.fields as FieldErrors) : {}
-    throw new ApiError(res.status, typeof err.error === 'string' ? err.error : 'unknown', fields)
+    const permissions = Array.isArray(err.permissions) ? err.permissions.filter((p): p is string => typeof p === 'string') : []
+    throw new ApiError(res.status, typeof err.error === 'string' ? err.error : 'unknown', fields, permissions)
   }
   return data as T
 }

@@ -97,6 +97,8 @@ func cleanup() {
 	for _, id := range []tenant.ID{tenantA, tenantB, suspended} {
 		for _, sql := range []string{
 			`DELETE FROM public.users WHERE tenant_id = $1`,
+			// Every tenant gets built-in roles (00004).
+			`DELETE FROM public.roles WHERE tenant_id = $1`,
 			`DELETE FROM public.tenants WHERE id = $1`,
 		} {
 			if err := asOwner(ctx, id, sql, id.String()); err != nil {

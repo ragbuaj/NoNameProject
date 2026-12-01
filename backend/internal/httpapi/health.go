@@ -23,16 +23,19 @@ type Pinger interface {
 //     that do not exist, goes through authn first, so a route added later is
 //     closed by default (401 without a valid token). Organization master
 //     data (companies, sites, departments) is served from org.
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, log *slog.Logger) http.Handler {
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
+	}
+	if acc == nil {
+		panic("httpapi: NewRouter needs the access service")
 	}
 	if org == nil {
 		panic("httpapi: NewRouter needs the organization store")
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, log)))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, log)))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -4,6 +4,7 @@
 //	go run ./cmd/migrate status  # list applied and pending migrations
 //	go run ./cmd/migrate down    # roll back the latest one (development only)
 //	go run ./cmd/migrate seed-dev # demo tenants for the dev Keycloak users (development only)
+//	go run ./cmd/migrate grant-admin <tenant-id> <user-id> # first Admin Tenant of a tenant
 //
 // It connects as the table owner (DB_MIGRATE_USER), never as the app login.
 // In development, `up` also creates the app login (DB_USER) as a member of
@@ -19,6 +20,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/google/uuid"
+
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 )
@@ -31,9 +34,12 @@ func main() {
 	}
 }
 
-const usage = "usage: migrate up|status|down|seed-dev"
+const usage = "usage: migrate up|status|down|seed-dev|grant-admin <tenant-id> <user-id>"
 
 func run(log *slog.Logger, args []string) error {
+	if len(args) == 3 && args[0] == "grant-admin" {
+		return grantAdmin(log, args[1], args[2])
+	}
 	if len(args) != 1 {
 		return errors.New(usage)
 	}
@@ -67,6 +73,33 @@ func run(log *slog.Logger, args []string) error {
 		}
 		log.Info("app login ready", slog.String("user", cfg.AppUser), slog.String("role", db.AppRole))
 	}
+	return nil
+}
+
+// grantAdmin gives a user the built-in Admin Tenant role. A new tenant has
+// nobody who may assign roles, so the platform names the first admin; the
+// user must have signed in once (users row). Allowed in every environment
+// and logged, as a platform operation.
+func grantAdmin(log *slog.Logger, rawTenant, rawUser string) error {
+	tenantID, err := uuid.Parse(rawTenant)
+	if err != nil || tenantID == uuid.Nil {
+		return fmt.Errorf("grant-admin: invalid tenant id %q", rawTenant)
+	}
+	userID, err := uuid.Parse(rawUser)
+	if err != nil || userID == uuid.Nil {
+		return fmt.Errorf("grant-admin: invalid user id %q", rawUser)
+	}
+	cfg, err := config.LoadMigrate()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := db.GrantTenantAdmin(ctx, cfg.DB.URL(), tenantID, userID); err != nil {
+		return err
+	}
+	// AUDIT(#13): role_assignment.created by the platform (bootstrap).
+	log.Info("admin tenant granted", slog.String("tenant", tenantID.String()), slog.String("user", userID.String()))
 	return nil
 }
 

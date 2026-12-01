@@ -1,0 +1,140 @@
+// Client for roles and role assignments (/api/v1/roles, /role-assignments,
+// /permissions, /users). Every route needs role.manage over the whole
+// tenant; the backend checks it, this file only talks to it.
+
+import { ApiError, call, errorMessage } from '@/org/api'
+
+export type DataScope = 'ALL' | 'OWN'
+export type ScopeType = 'TENANT' | 'COMPANY' | 'SITE'
+export type DepartmentMode = 'ALL' | 'FIXED' | 'FOLLOW_EMPLOYEE'
+
+export interface Permission {
+  code: string
+  group: string
+  label: string
+  has_data_scope: boolean
+  is_sensitive: boolean
+}
+
+export interface RolePermission {
+  code: string
+  data_scope: DataScope
+}
+
+export interface Role {
+  id: string
+  name: string
+  description: string
+  builtin_key: string | null
+  permissions: RolePermission[]
+  assigned_users: number
+  version: number
+}
+
+export interface RoleInput {
+  name: string
+  description: string
+  permissions: RolePermission[]
+}
+
+export interface Assignment {
+  id: string
+  user_id: string
+  user_email: string
+  user_name: string
+  role_id: string
+  role_name: string
+  role_builtin_key: string | null
+  scope_type: ScopeType
+  scope_id: string | null
+  company_id: string | null
+  include_descendants: boolean
+  department_mode: DepartmentMode
+  department_id: string | null
+}
+
+export interface AssignmentInput {
+  user_id: string
+  role_id: string
+  scope_type: ScopeType
+  scope_id: string | null
+  include_descendants: boolean
+  department_mode: DepartmentMode
+  department_id: string | null
+}
+
+export interface User {
+  id: string
+  email: string
+  display_name: string
+  status: string
+}
+
+const q = encodeURIComponent
+
+export const accessApi = {
+  listPermissions: (t: string, signal?: AbortSignal) =>
+    call<{ items: Permission[] }>(t, 'GET', '/api/v1/permissions', undefined, signal).then((r) => r.items),
+  listRoles: (t: string, signal?: AbortSignal) =>
+    call<{ items: Role[] }>(t, 'GET', '/api/v1/roles', undefined, signal).then((r) => r.items),
+  createRole: (t: string, input: RoleInput) => call<Role>(t, 'POST', '/api/v1/roles', input),
+  updateRole: (t: string, r: Role, input: RoleInput) =>
+    call<Role>(t, 'PUT', `/api/v1/roles/${q(r.id)}`, { ...input, version: r.version }),
+  duplicateRole: (t: string, r: Role, name: string) =>
+    call<Role>(t, 'POST', `/api/v1/roles/${q(r.id)}/duplicate`, { name }),
+  deleteRole: (t: string, r: Role) => call<void>(t, 'DELETE', `/api/v1/roles/${q(r.id)}`),
+
+  listAssignments: (t: string, signal?: AbortSignal) =>
+    call<{ items: Assignment[] }>(t, 'GET', '/api/v1/role-assignments', undefined, signal).then((r) => r.items),
+  createAssignment: (t: string, input: AssignmentInput) => call<Assignment>(t, 'POST', '/api/v1/role-assignments', input),
+  deleteAssignment: (t: string, a: Assignment) => call<void>(t, 'DELETE', `/api/v1/role-assignments/${q(a.id)}`),
+
+  listUsers: (t: string, signal?: AbortSignal) =>
+    call<{ items: User[] }>(t, 'GET', '/api/v1/users', undefined, signal).then((r) => r.items),
+}
+
+const accessFieldText: Record<string, string> = {
+  required: 'Wajib diisi.',
+  not_found: 'Tidak ditemukan.',
+  own_not_allowed: 'Hak ini tidak bisa dibatasi "hanya miliknya".',
+  needs_company_scope: 'Departemen tertentu butuh cakupan perusahaan atau site.',
+  not_allowed: 'Tidak boleh diisi untuk pilihan ini.',
+  taken: 'Nama role ini sudah dipakai.',
+  too_long: 'Terlalu panjang.',
+  invalid_characters: 'Mengandung karakter yang tidak diizinkan.',
+}
+
+/** Indonesian text for a field error code of the role API. */
+export function accessFieldMessage(code: string | undefined): string | undefined {
+  if (!code) return undefined
+  return accessFieldText[code] ?? 'Isian tidak valid.'
+}
+
+/** Indonesian text for an error of the role API that is not about one field. */
+export function accessErrorMessage(err: unknown, permissionLabel: (code: string) => string = (c) => c): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'forbidden':
+        return 'Anda tidak punya hak mengelola role dan penugasan (butuh "Kelola role & penugasan" untuk seluruh tenant).'
+      case 'escalation': {
+        const missing = err.permissions.map(permissionLabel).join(', ')
+        return `Anda tidak bisa memberi atau mencabut hak yang tidak Anda miliki${missing ? `: ${missing}` : ''}.`
+      }
+      case 'builtin_locked':
+        return 'Role bawaan tidak bisa diubah atau dihapus. Duplikat dulu untuk membuat versi sendiri.'
+      case 'in_use':
+        return 'Role ini masih dipakai pengguna. Cabut penugasannya dulu.'
+      case 'last_admin':
+        return 'Harus tetap ada minimal satu Admin Tenant aktif.'
+      case 'sensitive_scope':
+        return 'Role ini berisi hak sensitif (pengguna, role, approval, pengaturan), jadi hanya boleh diberikan untuk seluruh tenant tanpa filter departemen.'
+      case 'duplicate':
+        return 'Penugasan yang sama sudah ada.'
+      case 'name_taken':
+        return 'Periksa kembali isian yang ditandai.'
+      case 'busy':
+        return 'Role sedang diubah orang lain. Coba lagi sebentar.'
+    }
+  }
+  return errorMessage(err)
+}

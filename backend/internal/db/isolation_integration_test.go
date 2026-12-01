@@ -137,6 +137,14 @@ func teardown() {
 		fmt.Fprintln(os.Stderr, "teardown:", err)
 	}
 	for _, id := range []tenant.ID{tenantA, tenantB} {
+		// Every tenant gets built-in roles (00004); they go first, in a
+		// statement of their own (a data-modifying CTE would run after the
+		// tenant delete and trip the role_permissions key).
+		if _, err := asOwner(ctx, owner, id, `
+			WITH gone AS (DELETE FROM public.roles WHERE tenant_id = $1 RETURNING 1)
+			SELECT count(*)::text FROM gone`, id.String()); err != nil {
+			fmt.Fprintln(os.Stderr, "teardown:", err)
+		}
 		if _, err := asOwner(ctx, owner, id, `DELETE FROM public.tenants WHERE id = $1 RETURNING id::text`, id.String()); err != nil {
 			fmt.Fprintln(os.Stderr, "teardown:", err)
 		}
@@ -503,6 +511,9 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 
 	// Tables the app role never gets privileges on.
 	allowed := map[string]bool{"public.goose_db_version": true}
+	// System catalogs shared by every tenant (no tenant data): the app may
+	// read them and nothing else.
+	globalReadOnly := map[string]bool{"public.permissions": true}
 
 	// A valid tenant_isolation policy is RESTRICTIVE, covers every command
 	// (polcmd '*') and every role (polroles {0} = PUBLIC), and both its
@@ -554,6 +565,18 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 		case allowed[r.name]:
 			if r.appUses {
 				t.Errorf("%s is allow-listed but %s has privileges on it", r.name, AppRole)
+			}
+		case globalReadOnly[r.name]:
+			var canRead, canWrite bool
+			if err := owner.QueryRow(ctx, `
+				SELECT pg_catalog.has_table_privilege($1, $2::regclass, 'SELECT'),
+				       pg_catalog.has_table_privilege($1, $2::regclass, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+				    OR pg_catalog.has_any_column_privilege($1, $2::regclass, 'INSERT, UPDATE, REFERENCES')`,
+				AppRole, r.name).Scan(&canRead, &canWrite); err != nil {
+				t.Fatal(err)
+			}
+			if !canRead || canWrite {
+				t.Errorf("global catalog %s: %s may read=%v write=%v, want read only", r.name, AppRole, canRead, canWrite)
 			}
 		case r.kind == "m":
 			t.Errorf("%s is a materialized view; RLS does not apply to it", r.name)
