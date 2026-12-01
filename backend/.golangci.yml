@@ -42,9 +42,9 @@ linters:
               desc: no ORM (ADR-0003); use internal/db (db.InTx)
     forbidigo:
       forbid:
-        # The tenant comes from a verified source only. Allowed in the auth
-        # middleware (add its path to the exclusion below), in tenant.Job,
-        # and in tests.
+        # The tenant comes from a verified source only. Allowed in
+        # internal/auth/tenantctx.go (tenant from a verified access token),
+        # in tenant.Job, and in tests.
         - pattern: ^tenant\.WithID$
           msg: set the tenant only from a verified token (auth middleware) or tenant.Job.Context
     revive:
@@ -57,6 +57,9 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, forbidigo]
+      # The one production caller of tenant.WithID; keep it to this file.
+      - path: internal/auth/tenantctx\.go
+        linters: [forbidigo]
 
 formatters:
   enable:

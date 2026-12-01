@@ -128,7 +128,10 @@ func (d *DB) InTx(ctx context.Context, fn func(ctx context.Context, tx Tx) error
 		return ErrNestedTx
 	}
 
-	tx, err := d.pool.Begin(ctx)
+	// Pinned to READ COMMITTED (each statement sees rows committed before
+	// it), whatever the database default is; code such as the users
+	// first-login upsert relies on it.
+	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("db: begin: %w", err)
 	}

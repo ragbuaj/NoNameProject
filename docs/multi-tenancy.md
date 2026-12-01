@@ -77,7 +77,8 @@ Test `TestEveryTableIsTenantIsolated` memeriksa katalog PostgreSQL dan gagal kal
 ## Menulis query di Go
 
 ```go
-ctx = tenant.WithID(ctx, tenantID) // sekali, dari token terverifikasi (issue #3)
+// Handler di bawah /api/ sudah menerima ctx berisi tenant dari token
+// terverifikasi (auth middleware, docs/auth.md). Jangan set sendiri.
 
 err := database.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
     // db.Tx cocok dengan interface DBTX hasil sqlc
@@ -90,7 +91,7 @@ if errors.Is(err, db.ErrNoRows) { ... }
 - Jangan memanggil `InTx` di dalam `InTx` (hasilnya `db.ErrNestedTx`); teruskan `tx` yang sudah ada.
 - Sebelum commit, `InTx` mengecek `app.tenant_id` masih sama. Kalau `fn` menggantinya, transaksi di-rollback dengan `db.ErrTenantChanged`.
 - Lint `depguard` melarang impor driver database (`pgx`, `pgconn`, `database/sql`, `lib/pq`, `sqlx`, `gorm`) di luar `internal/db/**`. Kode hasil sqlc ditaruh di bawah `internal/db/`.
-- Lint `forbidigo` melarang `tenant.WithID` di luar test. Auth middleware (#3) menambahkan path-nya sendiri ke pengecualian di `.golangci.yml`.
+- Lint `forbidigo` melarang `tenant.WithID` di luar test. Satu-satunya pengecualian di kode produksi adalah `internal/auth/tenantctx.go`, yang mengisi tenant dari token terverifikasi ([auth.md](auth.md)).
 - `app.tenant_id` hanya boleh disebut di `internal/db` (dijaga `TestTenantSettingOnlySetHere`, sebagai pengingat, bukan kontrol keamanan). `SET` biasa (bukan LOCAL) akan menempel di koneksi pool dan bocor ke request berikutnya.
 - Semua query memakai parameter (`$1`), tidak pernah menyambung string. SQL injection bisa memanggil `set_config` sendiri dan berpindah tenant.
 
@@ -116,7 +117,7 @@ CI menjalankan hal yang sama di job **Services**, terhadap PostgreSQL dari `dock
 
 ## Belum dicakup (issue berikutnya)
 
-- **Auth (#3)**: mengisi `tenant.WithID` dari klaim token Keycloak yang sudah diverifikasi. Lookup tenant sebelum login (misalnya dari slug) butuh fungsi sempit `SECURITY DEFINER` tersendiri.
+- **Lookup tenant sebelum login** (misalnya dari slug) butuh fungsi sempit `SECURITY DEFINER` tersendiri. Tenant dari token Keycloak sudah diisi oleh auth middleware, lihat [auth.md](auth.md).
 - **River**: tabel `river_*` tidak punya `tenant_id`. Client River dibuat di `internal/db` dan insert job dilakukan lewat transaksi `InTx` supaya tetap ada satu jalan ke database. Grant ke `app_runtime` diberikan eksplisit di migrasinya.
 - **Role pemilik non-superuser** (`app_owner`) untuk produksi, supaya `FORCE ROW LEVEL SECURITY` juga mengikat proses migrasi.
 - **Siklus hidup tenant** (buat, suspend, export, hapus) sebagai operasi platform.

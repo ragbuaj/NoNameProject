@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-11-30T17:41:49.263Z",
+  "exportedAt": "2026-12-01T05:50:55.658Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -60,7 +60,13 @@
     "ss-ci-least-privilege": "done",
     "mt-isolation-model": "done",
     "mt-enforce-filter": "done",
-    "authz-tenant-isolation": "done"
+    "authz-tenant-isolation": "done",
+    "mt-tenant-context": "done",
+    "authz-deny-by-default": "done",
+    "auth-short-lived-tokens": "done",
+    "auth-use-standards": "done",
+    "auth-password-hashing": "na",
+    "auth-secure-cookie": "na"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -120,6 +126,12 @@
     "ss-ci-least-privilege": ".github/workflows/ci.yml:9-10 permissions contents: read untuk semua job, checkout persist-credentials: false; belum ada deploy sehingga tidak ada access key cloud tersimpan",
     "mt-isolation-model": "Tabel bersama + tenant_id + RLS (ADR-0001): backend/migrations/00001_tenants_rls.sql:68 enable_tenant_rls(), pola di docs/multi-tenancy.md",
     "mt-enforce-filter": "RLS FORCE + policy RESTRICTIVE: backend/migrations/00001_tenants_rls.sql:87,95; helper SET LOCAL backend/internal/db/db.go:122,142; guard katalog backend/internal/db/isolation_integration_test.go:496",
-    "authz-tenant-isolation": "Semua akses lewat db.InTx (backend/internal/db/db.go:122) + depguard backend/.golangci.yml:26; test lintas tenant backend/internal/db/isolation_integration_test.go:257,304,371,391"
+    "authz-tenant-isolation": "Semua akses lewat db.InTx (backend/internal/db/db.go:122) + depguard backend/.golangci.yml:26; test lintas tenant backend/internal/db/isolation_integration_test.go:257,304,371,391",
+    "mt-tenant-context": "Tenant dari klaim tenant_id token terverifikasi: backend/internal/auth/middleware.go:88 -> backend/internal/auth/tenantctx.go:13 (satu-satunya tenant.WithID produksi, forbidigo backend/.golangci.yml); dibawa ke db.InTx, log, cache, job (#2)",
+    "authz-deny-by-default": "Semua path /api/ lewat auth middleware termasuk yang belum ada: backend/internal/httpapi/health.go:31; diuji backend/internal/httpapi/api_test.go:24 dan smoke test CI .github/workflows/ci.yml",
+    "auth-short-lived-tokens": "Access token 5 menit + refresh token sekali pakai: keycloak/realm-nonameproject-dev.json:20,23; verifikasi signature/exp/iss/aud/typ/azp di backend/internal/auth/verifier.go:106, alg dikunci RS256 backend/internal/auth/jwks.go:20; token web di memori web/src/auth/oidc.ts:44",
+    "auth-use-standards": "OIDC lewat Keycloak (ADR-0006): go-oidc backend/go.mod:6 + backend/internal/auth/verifier.go:106; web oidc-client-ts Authorization Code + PKCE S256 web/src/auth/oidc.ts:35, keycloak/realm-nonameproject-dev.json:46",
+    "auth-password-hashing": "Aplikasi tidak menyimpan password; login dan hashing ditangani Keycloak (ADR-0006, docs/auth.md)",
+    "auth-secure-cookie": "API memakai bearer token, tidak ada cookie sesi aplikasi; token di memori (web/src/auth/oidc.ts:44). Cookie sesi SSO milik Keycloak"
   }
 }

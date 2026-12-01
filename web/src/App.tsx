@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { AccountPanel } from '@/auth/AccountPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -76,6 +77,12 @@ export default function App() {
           <Button className="w-full" variant="outline" onClick={recheck}>
             Periksa ulang
           </Button>
+          <section aria-labelledby="account-heading" className="space-y-2 border-t pt-4">
+            <h2 id="account-heading" className="text-sm font-medium">
+              Akun
+            </h2>
+            <AccountPanel />
+          </section>
         </CardContent>
       </Card>
     </main>

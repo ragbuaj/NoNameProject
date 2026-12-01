@@ -3,6 +3,7 @@
 //	go run ./cmd/migrate up      # apply pending migrations
 //	go run ./cmd/migrate status  # list applied and pending migrations
 //	go run ./cmd/migrate down    # roll back the latest one (development only)
+//	go run ./cmd/migrate seed-dev # demo tenants for the dev Keycloak users (development only)
 //
 // It connects as the table owner (DB_MIGRATE_USER), never as the app login.
 // In development, `up` also creates the app login (DB_USER) as a member of
@@ -30,18 +31,24 @@ func main() {
 	}
 }
 
+const usage = "usage: migrate up|status|down|seed-dev"
+
 func run(log *slog.Logger, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: migrate up|status|down")
-	}
-	dir := db.Direction(args[0])
-	if !dir.Valid() {
-		return errors.New("usage: migrate up|status|down")
+		return errors.New(usage)
 	}
 
 	cfg, err := config.LoadMigrate()
 	if err != nil {
 		return err
+	}
+
+	if args[0] == "seed-dev" {
+		return seedDev(log, cfg)
+	}
+	dir := db.Direction(args[0])
+	if !dir.Valid() {
+		return errors.New(usage)
 	}
 	if dir == db.MigrateDown && cfg.Env != config.EnvDevelopment {
 		return fmt.Errorf("down is only allowed when APP_ENV=development, got %q", cfg.Env)
@@ -59,6 +66,24 @@ func run(log *slog.Logger, args []string) error {
 			return err
 		}
 		log.Info("app login ready", slog.String("user", cfg.AppUser), slog.String("role", db.AppRole))
+	}
+	return nil
+}
+
+// seedDev creates the demo tenants the dev Keycloak users belong to. Never
+// outside development: fixed, publicly known tenant ids must not reach a
+// real database.
+func seedDev(log *slog.Logger, cfg config.MigrateConfig) error {
+	if cfg.Env != config.EnvDevelopment {
+		return fmt.Errorf("seed-dev is only allowed when APP_ENV=development, got %q", cfg.Env)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := db.SeedDevTenants(ctx, cfg.DB.URL()); err != nil {
+		return err
+	}
+	for _, t := range db.DevTenants {
+		log.Info("dev tenant ready", slog.String("slug", t.Slug), slog.String("id", t.ID))
 	}
 	return nil
 }

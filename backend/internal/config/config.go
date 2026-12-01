@@ -46,7 +46,30 @@ type Config struct {
 	LogLevel        string
 	ShutdownTimeout time.Duration
 	DB              DBConfig
+	Auth            AuthConfig
 }
+
+// AuthConfig says which Keycloak access tokens the API accepts (ADR-0006).
+type AuthConfig struct {
+	// IssuerURL is the realm URL, exactly as it appears in the "iss" claim
+	// (what the browser sees, e.g. http://localhost:8180/realms/nonameproject).
+	IssuerURL string
+	// Audience must be in the token's "aud" claim.
+	Audience string
+	// JWKSURL is where the backend fetches the realm's signing keys. It
+	// defaults to the Keycloak path under IssuerURL; set it when the backend
+	// reaches Keycloak by another address than the browser does.
+	JWKSURL string
+	// Clients lists the client ids ("azp") whose tokens are accepted.
+	Clients []string
+	// AutoCreateUsers creates the user account on first login. Development
+	// only, until invitations exist (issue #4).
+	AutoCreateUsers bool
+}
+
+// DevOnlyClient is the realm's password-grant client for local smoke tests.
+// It skips MFA and brute-force protection, so staging and production refuse it.
+const DevOnlyClient = "nonameproject-dev-cli"
 
 // DBConfig describes the PostgreSQL connection.
 type DBConfig struct {
@@ -91,7 +114,7 @@ func LoadMigrateFrom(getenv Getenv, readFile ReadFile) (MigrateConfig, error) {
 	r := reader{getenv: getenv, readFile: readFile}
 
 	cfg := MigrateConfig{
-		Env: Environment(r.str("APP_ENV", string(EnvDevelopment))),
+		Env: Environment(r.required("APP_ENV")),
 		DB: DBConfig{
 			Host:     r.required("DB_HOST"),
 			Port:     r.integer("DB_PORT", 5432),
@@ -137,7 +160,7 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 	r := reader{getenv: getenv, readFile: readFile}
 
 	cfg := Config{
-		Env:             Environment(r.str("APP_ENV", string(EnvDevelopment))),
+		Env:             Environment(r.required("APP_ENV")),
 		HTTPAddr:        r.str("HTTP_ADDR", ":8080"),
 		LogLevel:        strings.ToLower(r.str("LOG_LEVEL", "info")),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 15*time.Second),
@@ -149,6 +172,16 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 			Password: r.secret("DB_PASSWORD"),
 			SSLMode:  r.str("DB_SSLMODE", "disable"),
 		},
+		Auth: AuthConfig{
+			IssuerURL:       strings.TrimRight(r.required("OIDC_ISSUER_URL"), "/"),
+			Audience:        r.str("OIDC_AUDIENCE", "nonameproject-api"),
+			JWKSURL:         r.str("OIDC_JWKS_URL", ""),
+			Clients:         r.list("OIDC_ALLOWED_CLIENTS", []string{"nonameproject-web"}),
+			AutoCreateUsers: r.boolean("AUTH_AUTO_CREATE_USERS", false),
+		},
+	}
+	if cfg.Auth.JWKSURL == "" && cfg.Auth.IssuerURL != "" {
+		cfg.Auth.JWKSURL = cfg.Auth.IssuerURL + "/protocol/openid-connect/certs"
 	}
 
 	cfg.validate(&r)
@@ -176,9 +209,50 @@ func (c Config) validate(r *reader) {
 	}
 
 	validateDB(r, c.Env, c.DB)
+	validateAuth(r, c.Env, c.Auth)
+}
+
+func validateAuth(r *reader, env Environment, a AuthConfig) {
+	for _, u := range []struct{ key, val string }{
+		{"OIDC_ISSUER_URL", a.IssuerURL},
+		{"OIDC_JWKS_URL", a.JWKSURL},
+	} {
+		if u.val == "" {
+			continue // already reported as required
+		}
+		parsed, err := url.Parse(u.val)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			r.fail("%s must be an absolute http(s) URL without credentials, query, or fragment, got %q", u.key, u.val)
+			continue
+		}
+		if env != EnvDevelopment && parsed.Scheme != "https" {
+			r.fail("%s must use https when APP_ENV=%s", u.key, env)
+		}
+	}
+
+	if a.Audience == "" {
+		r.fail("OIDC_AUDIENCE must not be empty")
+	}
+	if len(a.Clients) == 0 {
+		r.fail("OIDC_ALLOWED_CLIENTS must name at least one client")
+	}
+	if env != EnvDevelopment {
+		for _, c := range a.Clients {
+			if c == DevOnlyClient {
+				r.fail("OIDC_ALLOWED_CLIENTS must not include %s when APP_ENV=%s", DevOnlyClient, env)
+			}
+		}
+		if a.AutoCreateUsers {
+			r.fail("AUTH_AUTO_CREATE_USERS is only allowed when APP_ENV=development")
+		}
+	}
 }
 
 func validateEnv(r *reader, env Environment) {
+	if env == "" {
+		return // reported as required; there is no default, so a forgotten APP_ENV never means development
+	}
 	switch env {
 	case EnvDevelopment, EnvStaging, EnvProduction:
 	default:
@@ -257,6 +331,34 @@ func (r *reader) duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+func (r *reader) boolean(key string, def bool) bool {
+	v, ok := r.lookup(key)
+	if !ok {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		r.fail("%s must be true or false, got %q", key, v)
+		return def
+	}
+	return b
+}
+
+// list reads a comma-separated value; blank items are dropped.
+func (r *reader) list(key string, def []string) []string {
+	v, ok := r.lookup(key)
+	if !ok {
+		return def
+	}
+	var out []string
+	for item := range strings.SplitSeq(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // secret reads KEY, or the file named by KEY_FILE (Docker/Kubernetes secrets).

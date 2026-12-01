@@ -27,11 +27,13 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Identity provider (ADR-0006). Dev mode keeps its own data in a local volume;
-  # realms and clients are added in the auth issue.
+  # Identity provider (ADR-0006). Dev mode keeps its own data in a local volume.
+  # On start it imports keycloak/realm-nonameproject-dev.json (realm, web client,
+  # demo users), but only if the realm does not exist yet; see docs/auth.md to
+  # re-import after changing the file.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
-    command: ["start-dev"]
+    command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env (copy .env.example)}
@@ -40,6 +42,7 @@ services:
       - "127.0.0.1:8180:8080"
     volumes:
       - keycloak-data:/opt/keycloak/data
+      - ./keycloak/realm-nonameproject-dev.json:/opt/keycloak/data/import/realm-nonameproject-dev.json:ro
     healthcheck:
       # The image has no curl; bash can open a TCP socket to the management port.
       test:

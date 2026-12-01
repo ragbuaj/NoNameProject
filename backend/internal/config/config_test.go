@@ -12,10 +12,13 @@ import (
 
 func validEnv() map[string]string {
 	return map[string]string{
+		"APP_ENV":     "development",
 		"DB_HOST":     "localhost",
 		"DB_NAME":     "nonameproject",
 		"DB_USER":     "app",
 		"DB_PASSWORD": "s3cret-value",
+
+		"OIDC_ISSUER_URL": "http://localhost:8180/realms/nonameproject",
 	}
 }
 
@@ -79,6 +82,32 @@ func TestLoadFrom_Invalid(t *testing.T) {
 			set:     map[string]string{"DB_PASSWORD_FILE": "/run/secrets/db"},
 			wantErr: "set only one of DB_PASSWORD or DB_PASSWORD_FILE",
 		},
+		{name: "missing env (no silent development default)", unset: []string{"APP_ENV"}, wantErr: "APP_ENV is required"},
+		{name: "missing issuer", unset: []string{"OIDC_ISSUER_URL"}, wantErr: "OIDC_ISSUER_URL is required"},
+		{name: "issuer not a URL", set: map[string]string{"OIDC_ISSUER_URL": "keycloak"}, wantErr: "OIDC_ISSUER_URL must be an absolute"},
+		{name: "jwks with credentials", set: map[string]string{"OIDC_JWKS_URL": "http://u:p@keycloak/certs"}, wantErr: "OIDC_JWKS_URL must be an absolute"},
+		{name: "empty client list", set: map[string]string{"OIDC_ALLOWED_CLIENTS": " , "}, wantErr: "OIDC_ALLOWED_CLIENTS must name"},
+		{name: "bad bool", set: map[string]string{"AUTH_AUTO_CREATE_USERS": "yes please"}, wantErr: "AUTH_AUTO_CREATE_USERS must be true or false"},
+		{
+			name:    "production issuer over http",
+			set:     map[string]string{"APP_ENV": "production", "DB_SSLMODE": "require"},
+			wantErr: "OIDC_ISSUER_URL must use https",
+		},
+		{
+			name: "production with dev-only client",
+			set: map[string]string{
+				"APP_ENV": "production", "DB_SSLMODE": "require", "OIDC_ISSUER_URL": "https://id.example.com/realms/x",
+				"OIDC_ALLOWED_CLIENTS": "nonameproject-web,nonameproject-dev-cli",
+			},
+			wantErr: "must not include nonameproject-dev-cli",
+		},
+		{
+			name: "staging with auto-created users",
+			set: map[string]string{
+				"APP_ENV": "staging", "OIDC_ISSUER_URL": "https://id.example.com/realms/x", "AUTH_AUTO_CREATE_USERS": "true",
+			},
+			wantErr: "AUTH_AUTO_CREATE_USERS is only allowed",
+		},
 	}
 
 	for _, tt := range tests {
@@ -97,6 +126,25 @@ func TestLoadFrom_Invalid(t *testing.T) {
 				t.Errorf("error = %q, want it to contain %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestLoadFrom_AuthDefaults(t *testing.T) {
+	env := validEnv()
+	env["OIDC_ISSUER_URL"] = "http://localhost:8180/realms/nonameproject/"
+	cfg, err := LoadFrom(envFrom(env), noFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	a := cfg.Auth
+	if a.IssuerURL != "http://localhost:8180/realms/nonameproject" {
+		t.Errorf("IssuerURL = %q, want the trailing slash trimmed", a.IssuerURL)
+	}
+	if a.JWKSURL != "http://localhost:8180/realms/nonameproject/protocol/openid-connect/certs" {
+		t.Errorf("JWKSURL = %q", a.JWKSURL)
+	}
+	if a.Audience != "nonameproject-api" || len(a.Clients) != 1 || a.Clients[0] != "nonameproject-web" || a.AutoCreateUsers {
+		t.Errorf("auth defaults = %+v", a)
 	}
 }
 
