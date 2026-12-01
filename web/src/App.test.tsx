@@ -4,6 +4,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
 
+// Signed out; AccountPanel has its own tests.
+vi.mock('react-oidc-context', () => ({
+  hasAuthParams: () => false,
+  useAuth: () => ({
+    isLoading: false,
+    isAuthenticated: false,
+    activeNavigator: undefined,
+    error: undefined,
+    user: null,
+    events: { addAccessTokenExpired: () => () => {} },
+    removeUser: async () => undefined,
+    signinSilent: async () => null,
+    signinRedirect: async () => undefined,
+    signoutRedirect: async () => undefined,
+  }),
+}))
+
 function mockFetch(responses: Record<string, number | Error>) {
   const fn = vi.fn(async (input: RequestInfo | URL) => {
     const path = typeof input === 'string' ? input : input.toString()

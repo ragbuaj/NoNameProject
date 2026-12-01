@@ -128,6 +128,7 @@ jobs:
         run: |
           set -a; . ./.env; set +a
           cd backend && go run ./cmd/migrate up
+          go run ./cmd/migrate seed-dev
 
       - name: Tenant isolation tests (real PostgreSQL)
         run: |
@@ -141,6 +142,40 @@ jobs:
           ./backend/bin/api > api.log 2>&1 &
           curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/healthz
           curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/readyz
+
+      # Real Keycloak tokens against the real backend: the imported realm
+      # issues tokens the API accepts (sub, aud, tenant_id present), and
+      # missing or tampered tokens are refused. The demo passwords are
+      # public dev values from keycloak/realm-nonameproject-dev.json.
+      - name: Login smoke test (Keycloak token -> API)
+        run: |
+          set -euo pipefail
+          api=http://localhost:8080/api/v1/me
+          token() {
+            curl -fsS http://localhost:8180/realms/nonameproject/protocol/openid-connect/token \
+              --data-urlencode grant_type=password \
+              --data-urlencode client_id=nonameproject-dev-cli \
+              --data-urlencode "username=$1" \
+              --data-urlencode "password=dev-password-$1" \
+              --data-urlencode scope=openid | jq -r .access_token
+          }
+          status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+          test "$(status "$api")" = 401
+          alice=$(token alice)
+          bob=$(token bob)
+          curl -fsS -H "Authorization: Bearer $alice" "$api" | jq -e '.tenant_id == "a0000000-0000-4000-8000-00000000000a" and (.id | length) == 36'
+          curl -fsS -H "Authorization: Bearer $bob" "$api" | jq -e '.tenant_id == "b0000000-0000-4000-8000-00000000000b"'
+          # A second call reuses the account created on the first one.
+          first=$(curl -fsS -H "Authorization: Bearer $alice" "$api" | jq -r .id)
+          again=$(curl -fsS -H "Authorization: Bearer $alice" "$api" | jq -r .id)
+          test "$first" = "$again"
+          # Flip a character inside the signature (the last one only carries
+          # base64 padding bits, so changing it would not change the bytes).
+          c=${alice: -20:1}; [ "$c" = A ] && r=B || r=A
+          test "$(status -H "Authorization: Bearer ${alice:0:${#alice}-20}$r${alice: -19}" "$api")" = 401
+          test "$(status -H "Authorization: Bearer $alice" http://localhost:8080/api/v1/unknown)" = 404
+          test "$(status http://localhost:8080/api/v1/unknown)" = 401
 
       - name: Show logs on failure
         if: failure()

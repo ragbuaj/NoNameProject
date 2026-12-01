@@ -26,7 +26,11 @@ make up                       # PostgreSQL, Keycloak, MinIO + migrasi database
 make dev                      # backend + web sekaligus, Ctrl+C menghentikan keduanya
 ```
 
-`make up` sama dengan `docker compose up -d --wait` lalu `make migrate` (`go run ./cmd/migrate up`). Migrasi berjalan sebagai pemilik tabel (`DB_MIGRATE_USER`), sedangkan backend login sebagai `DB_USER` yang tunduk pada Row-Level Security. Pola isolasi tenant dijelaskan di [docs/multi-tenancy.md](docs/multi-tenancy.md).
+`make up` sama dengan `docker compose up -d --wait` lalu `make migrate` (`go run ./cmd/migrate up` dan `seed-dev` untuk tenant demo). Migrasi berjalan sebagai pemilik tabel (`DB_MIGRATE_USER`), sedangkan backend login sebagai `DB_USER` yang tunduk pada Row-Level Security. Pola isolasi tenant dijelaskan di [docs/multi-tenancy.md](docs/multi-tenancy.md).
+
+Login memakai Keycloak dengan realm dev yang di-import otomatis. Akun demo: `alice` / `dev-password-alice` (tenant demo-a) dan `bob` / `dev-password-bob` (tenant demo-b). Detail alur token dan setting ada di [docs/auth.md](docs/auth.md).
+
+> Keycloak dari sebelum issue #3 sudah punya volume data tanpa realm ini? Hapus volume `nonameproject_keycloak-data` sekali supaya realm ter-import (langkahnya di docs/auth.md).
 
 > Punya `.env` lama dari sebelum migrasi pertama? Salin ulang dari `.env.example`: `DB_USER` sekarang login aplikasi (`nonameproject_app`), dan akun pemilik pindah ke `DB_MIGRATE_USER`/`DB_MIGRATE_PASSWORD`.
 

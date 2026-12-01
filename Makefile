@@ -22,8 +22,9 @@ up: env ## Start PostgreSQL, Keycloak, and MinIO, wait until ready, then migrate
 	docker compose up -d --wait
 	$(MAKE) migrate
 
-migrate: env ## Apply database migrations (and create the dev app login)
+migrate: env ## Apply database migrations (and create the dev app login and demo tenants)
 	cd backend && go run ./cmd/migrate up
+	cd backend && go run ./cmd/migrate seed-dev
 
 down: ## Stop the services (data volumes are kept)
 	docker compose down

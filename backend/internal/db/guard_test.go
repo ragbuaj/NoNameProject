@@ -35,7 +35,9 @@ func TestTenantSettingOnlySetHere(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if filepath.Dir(abs) == self {
+		// internal/db and its subpackages (users, generated queries) are
+		// the database layer.
+		if dir := filepath.Dir(abs); dir == self || strings.HasPrefix(dir, self+string(filepath.Separator)) {
 			return nil
 		}
 		b, err := os.ReadFile(path) //nolint:gosec // walking our own source tree

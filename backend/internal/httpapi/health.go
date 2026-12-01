@@ -19,8 +19,16 @@ type Pinger interface {
 //   - GET /healthz: liveness. The process is up; no dependency is checked,
 //     so a database outage does not make the orchestrator restart the app.
 //   - GET /readyz: readiness. The database answers a ping within 2 seconds.
-func NewRouter(db Pinger, log *slog.Logger) http.Handler {
+//   - /api/...: the application API. Every path under /api/, including ones
+//     that do not exist, goes through authn first, so a route added later is
+//     closed by default (401 without a valid token).
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, log *slog.Logger) http.Handler {
+	if authn == nil {
+		panic("httpapi: NewRouter needs the auth middleware")
+	}
 	mux := http.NewServeMux()
+
+	mux.Handle("/api/", authn(apiRoutes()))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
@@ -45,9 +47,22 @@ func run() error {
 	}
 	defer database.Close()
 
+	// Keycloak keys are fetched on the first request, so the app also starts
+	// while Keycloak is still booting.
+	verifier := auth.NewVerifier(auth.VerifierConfig{
+		IssuerURL: cfg.Auth.IssuerURL,
+		Audience:  cfg.Auth.Audience,
+		JWKSURL:   cfg.Auth.JWKSURL,
+		Clients:   cfg.Auth.Clients,
+	})
+	if cfg.Auth.AutoCreateUsers {
+		log.Warn("AUTH_AUTO_CREATE_USERS is on: any valid token of an existing tenant creates a user (development only)")
+	}
+	authn := auth.Middleware(verifier, users.NewStore(database, cfg.Auth.AutoCreateUsers), log)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, log),
+		Handler:           httpapi.NewRouter(database, authn, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
