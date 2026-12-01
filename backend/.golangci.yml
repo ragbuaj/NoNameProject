@@ -2,12 +2,16 @@ version: "2"
 
 run:
   timeout: 5m
+  build-tags:
+    - integration # lint the database integration tests too
 
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
   enable:
     - bodyclose
+    - depguard
     - errorlint
+    - forbidigo
     - gosec
     - misspell
     - noctx
@@ -15,6 +19,34 @@ linters:
     - sloglint
     - unconvert
   settings:
+    depguard:
+      rules:
+        # Tenant isolation (docs/multi-tenancy.md): only internal/db talks to
+        # PostgreSQL, so every query goes through db.InTx and its SET LOCAL.
+        database-access:
+          files:
+            - $all
+            - "!**/internal/db/**"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: use internal/db (db.InTx); it sets the tenant for every query
+            - pkg: github.com/jackc/pgconn
+              desc: use internal/db (db.InTx); it sets the tenant for every query
+            - pkg: database/sql
+              desc: use internal/db (db.InTx); it sets the tenant for every query
+            - pkg: github.com/lib/pq
+              desc: use internal/db (db.InTx); it sets the tenant for every query
+            - pkg: github.com/jmoiron/sqlx
+              desc: use internal/db (db.InTx); it sets the tenant for every query
+            - pkg: gorm.io
+              desc: no ORM (ADR-0003); use internal/db (db.InTx)
+    forbidigo:
+      forbid:
+        # The tenant comes from a verified source only. Allowed in the auth
+        # middleware (add its path to the exclusion below), in tenant.Job,
+        # and in tests.
+        - pattern: ^tenant\.WithID$
+          msg: set the tenant only from a verified token (auth middleware) or tenant.Job.Context
     revive:
       rules:
         - name: exported
@@ -24,7 +56,7 @@ linters:
       - std-error-handling
     rules:
       - path: _test\.go
-        linters: [gosec]
+        linters: [gosec, forbidigo]
 
 formatters:
   enable:

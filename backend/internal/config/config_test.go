@@ -170,3 +170,66 @@ func TestSecret_NeverPrinted(t *testing.T) {
 		}
 	}
 }
+
+func validMigrateEnv() map[string]string {
+	m := validEnv()
+	m["DB_MIGRATE_USER"] = "owner"
+	m["DB_MIGRATE_PASSWORD"] = "owner-secret"
+	return m
+}
+
+func TestLoadMigrateFrom_UsesOwnerAccount(t *testing.T) {
+	cfg, err := LoadMigrateFrom(envFrom(validMigrateEnv()), noFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DB.User != "owner" || cfg.DB.Password.Reveal() != "owner-secret" {
+		t.Errorf("DB account = %q, want the migrate owner", cfg.DB.User)
+	}
+	if cfg.AppUser != "app" || cfg.AppPassword.Reveal() != "s3cret-value" {
+		t.Errorf("app login = %q, want DB_USER/DB_PASSWORD", cfg.AppUser)
+	}
+}
+
+func TestLoadMigrateFrom_Invalid(t *testing.T) {
+	tests := []struct {
+		name    string
+		set     map[string]string
+		unset   []string
+		wantErr string
+	}{
+		{"owner missing", nil, []string{"DB_MIGRATE_USER"}, "DB_MIGRATE_USER is required"},
+		{"owner password missing", nil, []string{"DB_MIGRATE_PASSWORD"}, "DB_MIGRATE_PASSWORD (or DB_MIGRATE_PASSWORD_FILE) is required"},
+		{"app is owner", map[string]string{"DB_USER": "owner"}, nil, "must differ"},
+		{"dev needs app password", nil, []string{"DB_PASSWORD"}, "DB_PASSWORD (or DB_PASSWORD_FILE) is required"},
+		{"bad env", map[string]string{"APP_ENV": "qa"}, nil, "APP_ENV must be"},
+		{"prod without tls", map[string]string{"APP_ENV": "production"}, nil, "DB_SSLMODE=disable is not allowed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validMigrateEnv()
+			maps.Copy(env, tt.set)
+			for _, k := range tt.unset {
+				delete(env, k)
+			}
+			_, err := LoadMigrateFrom(envFrom(env), noFiles)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoadMigrateFrom_ProductionSkipsAppPassword(t *testing.T) {
+	env := validMigrateEnv()
+	env["APP_ENV"] = "production"
+	env["DB_SSLMODE"] = "verify-full"
+	delete(env, "DB_PASSWORD")
+	cfg, err := LoadMigrateFrom(envFrom(env), noFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.AppPassword != "" {
+		t.Error("production must not read the app password")
+	}
+}

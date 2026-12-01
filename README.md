@@ -22,9 +22,13 @@ ERP SaaS. Modul pertama: asset management. Spesifikasi ada di [`docs/spec/asset-
 
 ```bash
 cp .env.example .env          # isi nilai lokal; .env tidak di-commit
-docker compose up -d --wait   # PostgreSQL, Keycloak, MinIO
+make up                       # PostgreSQL, Keycloak, MinIO + migrasi database
 make dev                      # backend + web sekaligus, Ctrl+C menghentikan keduanya
 ```
+
+`make up` sama dengan `docker compose up -d --wait` lalu `make migrate` (`go run ./cmd/migrate up`). Migrasi berjalan sebagai pemilik tabel (`DB_MIGRATE_USER`), sedangkan backend login sebagai `DB_USER` yang tunduk pada Row-Level Security. Pola isolasi tenant dijelaskan di [docs/multi-tenancy.md](docs/multi-tenancy.md).
+
+> Punya `.env` lama dari sebelum migrasi pertama? Salin ulang dari `.env.example`: `DB_USER` sekarang login aplikasi (`nonameproject_app`), dan akun pemilik pindah ke `DB_MIGRATE_USER`/`DB_MIGRATE_PASSWORD`.
 
 Di Windows PowerShell, ganti `make dev` dengan:
 
@@ -62,6 +66,8 @@ APP_ENV must be development, staging, or production, got \"prod\""
 ```bash
 make help       # daftar perintah
 make check      # lint + test + build + cek lisensi, sama dengan CI
+make migrate    # terapkan migrasi database yang belum jalan
+make test-integration  # test isolasi tenant terhadap PostgreSQL compose
 make down       # hentikan layanan docker (data tetap ada)
 ```
 
@@ -71,7 +77,7 @@ make down       # hentikan layanan docker (data tetap ada)
 
 - **Backend**: `go mod verify`, golangci-lint, `go test -race`, build, cek lisensi dengan `go-licenses`.
 - **Web**: `npm ci` (patuh lockfile), oxlint, typecheck, Vitest, build, cek lisensi (`web/scripts/check-licenses.mjs`).
-- **Services**: menolak image yang tidak di-pin, menjalankan `docker compose up --wait`, lalu memastikan backend bisa terhubung ke database lewat `/readyz`.
+- **Services**: menolak image yang tidak di-pin, menjalankan `docker compose up --wait`, migrasi, test isolasi tenant (`-tags integration`), lalu memastikan backend bisa terhubung ke database lewat `/readyz`.
 
 Semua action di-pin ke SHA commit, dan token CI hanya punya izin baca.
 

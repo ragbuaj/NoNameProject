@@ -18,8 +18,12 @@ help: ## Show the available commands
 env: ## Create .env from .env.example if it is missing
 	@test -f .env || { cp .env.example .env && echo "created .env from .env.example"; }
 
-up: env ## Start PostgreSQL, Keycloak, and MinIO and wait until they are ready
+up: env ## Start PostgreSQL, Keycloak, and MinIO, wait until ready, then migrate
 	docker compose up -d --wait
+	$(MAKE) migrate
+
+migrate: env ## Apply database migrations (and create the dev app login)
+	cd backend && go run ./cmd/migrate up
 
 down: ## Stop the services (data volumes are kept)
 	docker compose down
@@ -48,6 +52,9 @@ lint: web/node_modules ## Lint backend and web
 test: web/node_modules ## Test backend and web
 	cd backend && go test -race ./...
 	cd web && npm test
+
+test-integration: env ## Tenant isolation tests against the compose PostgreSQL (needs `make up`)
+	cd backend && go test -race -count=1 -tags integration ./...
 
 build: web/node_modules ## Build backend binary and web bundle
 	cd backend && go build -o bin/api ./cmd/api

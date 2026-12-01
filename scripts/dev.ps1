@@ -35,6 +35,9 @@ if (-not (Test-Path web/node_modules)) {
 
 Push-Location backend
 try {
+  # Idempotent: applies pending migrations and creates the dev app login.
+  go run ./cmd/migrate up
+  if ($LASTEXITCODE -ne 0) { throw 'database migration failed (is docker compose up?)' }
   go build -o bin/api.exe ./cmd/api
   if ($LASTEXITCODE -ne 0) { throw 'backend build failed' }
 } finally { Pop-Location }
