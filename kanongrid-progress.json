@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-01T15:43:25.267Z",
+  "exportedAt": "2026-12-02T20:46:02.956Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -83,7 +83,9 @@
     "authz-server-side": "done",
     "authz-least-privilege": "done",
     "authz-model-choice": "done",
-    "authz-fresh-permissions": "done"
+    "authz-fresh-permissions": "done",
+    "priv-minimization": "done",
+    "api-pagination": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -166,6 +168,8 @@
     "authz-server-side": "Role/assignment rules checked in server: backend/internal/httpapi/access.go:89 (guard role.manage), backend/internal/db/access/access.go:246 (fresh re-check in write tx) + DB triggers in backend/migrations/00004_access_control.sql",
     "authz-least-privilege": "Column-level grants for app_runtime (backend/migrations/00004_access_control.sql:68,135), RBAC with scope per site/department, no-escalation rule backend/internal/authz/grants.go:206",
     "authz-model-choice": "RBAC + scope (tenant/company/site+descendants, department, OWN) per ADR-0017: backend/internal/authz/grants.go:128",
-    "authz-fresh-permissions": "Permissions not in token; loaded from DB with 60s cache invalidated on writes: backend/internal/db/access/grants.go:45,97"
+    "authz-fresh-permissions": "Permissions not in token; loaded from DB with 60s cache invalidated on writes: backend/internal/db/access/grants.go:45,97",
+    "priv-minimization": "Data pegawai hanya nomor induk, nama, jabatan, tempat kerja (tanpa NIK/tanggal lahir/alamat): backend/migrations/00005_employees.sql:7,20-52; respons no-store backend/internal/httpapi/employees.go:293; docs/pegawai.md",
+    "api-pagination": "Keyset pagination (name, id) dengan limit 50/maks 200: backend/internal/db/employees/employees.go:142-180; limit divalidasi backend/internal/httpapi/employees.go:172"
   }
 }

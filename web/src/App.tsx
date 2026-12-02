@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AccessPage } from '@/access/AccessPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
+import { EmployeesPage } from '@/employees/EmployeesPage'
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -36,9 +37,10 @@ function StatusBadge({ state }: { state: CheckState }) {
   return <Badge variant={variant}>{label[state]}</Badge>
 }
 
-// Pages are picked by path. There are two so far, so a router library is
+// Pages are picked by path. There are three so far, so a router library is
 // not worth it yet.
 const ORG_PATH = '/master/organisasi'
+const EMPLOYEES_PATH = '/master/pegawai'
 const ACCESS_PATH = '/pengaturan/role'
 
 function usePath(): [string, (to: string) => void] {
@@ -142,6 +144,24 @@ function Organization() {
   )
 }
 
+function Employees() {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Master data</p>
+        <h1 className="text-2xl font-semibold">Pegawai</h1>
+      </div>
+      {token ? (
+        <EmployeesPage token={token} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk mengelola pegawai.</p>
+      )}
+    </div>
+  )
+}
+
 function Access() {
   const auth = useAuth()
   const token = auth.user?.access_token
@@ -164,6 +184,7 @@ export default function App() {
   const [path, go] = usePath()
   const onOrg = path === ORG_PATH
   const onAccess = path === ACCESS_PATH
+  const onEmployees = path === EMPLOYEES_PATH
 
   return (
     <div className="min-h-svh bg-muted/40">
@@ -171,11 +192,14 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
           <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
             <span className="mr-3 font-semibold">NoNameProject</span>
-            <NavLink to="/" current={!onOrg && !onAccess} go={go}>
+            <NavLink to="/" current={!onOrg && !onAccess && !onEmployees} go={go}>
               Beranda
             </NavLink>
             <NavLink to={ORG_PATH} current={onOrg} go={go}>
               Organisasi
+            </NavLink>
+            <NavLink to={EMPLOYEES_PATH} current={onEmployees} go={go}>
+              Pegawai
             </NavLink>
             <NavLink to={ACCESS_PATH} current={onAccess} go={go}>
               Role & hak akses
@@ -189,7 +213,7 @@ export default function App() {
           </section>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onAccess ? <Access /> : <Home />}</main>
+      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onEmployees ? <Employees /> : onAccess ? <Access /> : <Home />}</main>
     </div>
   )
 }
