@@ -16,6 +16,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
@@ -69,7 +70,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -36,6 +36,8 @@ Master organisasi (perusahaan, site bertingkat, departemen) ada di menu **Organi
 
 Role dan hak akses (role bawaan, custom role, penugasan per perusahaan/site/departemen) ada di menu **Role & hak akses**. Aturan dan API-nya di [docs/hak-akses.md](docs/hak-akses.md). Tenant baru butuh admin pertama: `go run ./cmd/migrate grant-admin <tenant-id> <user-id>`.
 
+Master pegawai dan tautannya ke akun pengguna ada di menu **Pegawai**. Aturan dan API-nya di [docs/pegawai.md](docs/pegawai.md).
+
 > Punya `.env` lama dari sebelum migrasi pertama? Salin ulang dari `.env.example`: `DB_USER` sekarang login aplikasi (`nonameproject_app`), dan akun pemilik pindah ke `DB_MIGRATE_USER`/`DB_MIGRATE_PASSWORD`.
 
 Di Windows PowerShell, ganti `make dev` dengan:

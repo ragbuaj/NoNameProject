@@ -23,7 +23,7 @@ Kolom cakupan penugasan (spec menyebutnya `scope_type` + `scope_id`):
 | `COMPANY` | perusahaan | kosong | selalu `false` |
 | `SITE` | perusahaan milik site (diisi server) | site | boleh `true` = beserta semua site bawahan, termasuk yang ditambah nanti |
 
-`department_mode`: `ALL` (semua departemen), `FIXED` + `department_id` (satu departemen milik perusahaan cakupan, dijaga FK komposit), atau `FOLLOW_EMPLOYEE` (default, ikut departemen pegawai yang tertaut ke akun). `FOLLOW_EMPLOYEE` baru disimpan dan divalidasi bentuknya; penerapannya di #10 setelah tabel pegawai (#7) ada. Akun tanpa pegawai harus dianggap **tidak punya departemen** (tolak), bukan semua departemen.
+`department_mode`: `ALL` (semua departemen), `FIXED` + `department_id` (satu departemen milik perusahaan cakupan, dijaga FK komposit), atau `FOLLOW_EMPLOYEE` (default, ikut departemen pegawai yang tertaut ke akun). `FOLLOW_EMPLOYEE` baru disimpan dan divalidasi bentuknya; penerapannya di #10, memakai pegawai di [pegawai.md](pegawai.md). Akun tanpa pegawai harus dianggap **tidak punya departemen** (tolak), bukan semua departemen.
 
 Penugasan tidak bisa di-`UPDATE`: ubah = hapus + buat baru, jadi setiap perubahan lewat aturan yang sama.
 
@@ -120,7 +120,7 @@ Menu **Role & hak akses** (desktop-first): tab **Role** (daftar role dengan juml
 ## Belum dicakup
 
 - `authz.Can` / `authz.Filter` dan cek izin per endpoint organisasi (komentar `AUTHZ(#9/#10)`): #10.
-- Penerapan `FOLLOW_EMPLOYEE`: #10 setelah pegawai (#7). Saat itu, mengubah departemen pegawai harus dicek izin untuk departemen lama dan baru.
+- Penerapan `FOLLOW_EMPLOYEE`: #10; tabel pegawai sudah ada ([pegawai.md](pegawai.md)). Mengubah departemen pegawai yang tertaut akun butuh `user.manage`; pegawai nonaktif harus dianggap tidak punya departemen.
 - Audit log: #13.
 - Pratinjau "apa yang bisa dilakukan user ini" dan peringatan penugasan yang terlalu luas (mitigasi risiko ADR-0015/0017).
 - Invalidasi cache lintas instance (sekarang dibatasi TTL 1 menit, jadi akses yang dicabut masih bisa dipakai paling lama ±1 menit di instance lain). Kandidat: `pg_notify` saat commit.

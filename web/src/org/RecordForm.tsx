@@ -8,14 +8,16 @@ import { inputClass, validate } from './form'
 interface FieldProps {
   label: string
   error?: string
+  /** Replaces the default text of the error code. */
+  errorText?: string
   hint?: string
   children: (props: { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }) => ReactNode
 }
 
-export function Field({ label, error, hint, children }: FieldProps) {
+export function Field({ label, error, errorText, hint, children }: FieldProps) {
   const id = useId()
   const msgId = `${id}-msg`
-  const message = fieldMessage(error) ?? hint
+  const message = (error ? (errorText ?? fieldMessage(error)) : undefined) ?? hint
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="text-sm font-medium">
