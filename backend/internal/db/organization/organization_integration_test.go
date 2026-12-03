@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
@@ -164,7 +165,7 @@ func mustSite(t *testing.T, s *Store, ctx context.Context, company uuid.UUID, pa
 // move re-reads the site so the version is current, then changes only its
 // parent.
 func move(s *Store, ctx context.Context, x Site, parent *uuid.UUID) (Site, error) {
-	cur, err := s.GetSite(ctx, x.ID)
+	cur, err := s.GetSite(ctx, all(SiteData), x.ID)
 	if err != nil {
 		return Site{}, err
 	}
@@ -212,7 +213,7 @@ func sorted(ids ...uuid.UUID) []uuid.UUID {
 
 func subtree(t *testing.T, s *Store, ctx context.Context, id uuid.UUID) []uuid.UUID {
 	t.Helper()
-	ids, err := s.SiteSubtree(ctx, id)
+	ids, err := s.SiteSubtree(ctx, all(SiteData), id)
 	if err != nil {
 		t.Fatalf("subtree: %v", err)
 	}
@@ -579,19 +580,19 @@ func TestTenantsCannotSeeOrLinkEachOthersOrganization(t *testing.T) {
 	}
 
 	b := ctxB()
-	if _, err := s.GetCompany(b, coA.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.GetCompany(b, all(CompanyData), coA.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("B get A's company: err = %v, want ErrNotFound", err)
 	}
-	if _, err := s.GetSite(b, siteA.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.GetSite(b, all(SiteData), siteA.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("B get A's site: err = %v, want ErrNotFound", err)
 	}
-	if _, err := s.GetDepartment(b, deptA.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.GetDepartment(b, all(DepartmentData), deptA.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("B get A's department: err = %v, want ErrNotFound", err)
 	}
-	if _, err := s.SiteSubtree(b, siteA.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SiteSubtree(b, all(SiteData), siteA.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("B subtree of A's site: err = %v, want ErrNotFound", err)
 	}
-	if _, err := s.ListSites(b, coA.ID); !errors.Is(err, ErrCompanyNotFound) {
+	if _, err := s.ListSites(b, all(SiteData), coA.ID); !errors.Is(err, ErrCompanyNotFound) {
 		t.Errorf("B list A's sites: err = %v, want ErrCompanyNotFound", err)
 	}
 	if _, err := s.CreateSite(b, coA.ID, SiteInput{Code: "X", Name: "X"}); !errors.Is(err, ErrCompanyNotFound) {
@@ -610,7 +611,7 @@ func TestTenantsCannotSeeOrLinkEachOthersOrganization(t *testing.T) {
 	if _, err := s.CreateSite(b, coB.ID, SiteInput{ParentSiteID: &siteA.ID, Code: "Y", Name: "Y"}); !errors.Is(err, ErrInvalidParent) {
 		t.Errorf("B site under A's site: err = %v, want ErrInvalidParent", err)
 	}
-	list, err := s.ListCompanies(b)
+	list, err := s.ListCompanies(b, all(CompanyData))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,4 +620,11 @@ func TestTenantsCannotSeeOrLinkEachOthersOrganization(t *testing.T) {
 			t.Errorf("B lists A's company")
 		}
 	}
+}
+
+// all is the scope of a tenant-wide reader.
+func all(t authz.DataType) authz.Scoped {
+	const p = authz.OrgRead
+	return authz.NewGrants([]authz.Grant{{Permission: p, DataScope: authz.DataScopeAll,
+		Scope: authz.Scope{Type: authz.ScopeTenant, DepartmentMode: authz.DeptAll}}}).Filter(p, t)
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
@@ -21,8 +20,8 @@ import (
 // Employees is the employee store the handlers use (*employees.Store in
 // production, a fake in unit tests).
 type Employees interface {
-	List(ctx context.Context, f employees.Filter) (employees.Page, error)
-	Get(ctx context.Context, id uuid.UUID) (employees.Employee, error)
+	List(ctx context.Context, scope authz.Scoped, f employees.Filter) (employees.Page, error)
+	Get(ctx context.Context, scope authz.Scoped, id uuid.UUID) (employees.Employee, error)
 	Create(ctx context.Context, actor, companyID uuid.UUID, in employees.Input) (employees.Employee, error)
 	Update(ctx context.Context, actor, id uuid.UUID, version int32, in employees.Input) (employees.Employee, error)
 	Link(ctx context.Context, actor, employeeID, userID uuid.UUID) (employees.Employee, error)
@@ -31,45 +30,41 @@ type Employees interface {
 }
 
 // employeeHandlers serves /api/v1/employees. Employee records are personal
-// data, so every route is closed by default: reading and editing need
-// masterdata.manage, the account link needs user.manage, both over the whole
-// tenant. Narrower, scoped reading comes with authz.Can/Filter (#10).
+// data: reading and editing need masterdata.manage and reach only the sites
+// and departments of that grant; the account link needs user.manage over the
+// whole tenant.
 type employeeHandlers struct {
 	store  Employees
-	grants Access
+	access Access
 	log    *slog.Logger
 }
 
-func (h employeeHandlers) register(mux *http.ServeMux) {
-	data := func(next actorHandler) http.HandlerFunc { return h.guard(authz.MasterdataManage, next) }
-	link := func(next actorHandler) http.HandlerFunc { return h.guard(authz.UserManage, next) }
+func (h employeeHandlers) register(rs *routes) {
+	data := held(authz.MasterdataManage)
+	link := tenantWide(authz.UserManage)
 
-	mux.HandleFunc("GET /api/v1/employees", data(h.list))
-	mux.HandleFunc("POST /api/v1/employees", data(h.create))
-	mux.HandleFunc("GET /api/v1/employees/{id}", data(h.get))
-	mux.HandleFunc("PUT /api/v1/employees/{id}", data(h.update))
-	mux.HandleFunc("PUT /api/v1/employees/{id}/user", link(h.link))
-	mux.HandleFunc("DELETE /api/v1/employees/{id}/user", link(h.unlink))
-	mux.HandleFunc("GET /api/v1/employee-linkable-users", link(h.linkableUsers))
+	rs.handle("GET /api/v1/employees", data, h.list)
+	rs.handle("POST /api/v1/employees", data, h.create)
+	rs.handle("GET /api/v1/employees/{id}", data, h.get)
+	rs.handle("PUT /api/v1/employees/{id}", data, h.update)
+	rs.handle("PUT /api/v1/employees/{id}/user", link, h.link)
+	rs.handle("DELETE /api/v1/employees/{id}/user", link, h.unlink)
+	rs.handle("GET /api/v1/employee-linkable-users", link, h.linkableUsers)
 }
 
-func (h employeeHandlers) guard(need authz.Permission, next actorHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := auth.PrincipalFrom(r.Context())
-		if !ok {
-			writeErr(w, http.StatusUnauthorized, "unauthorized")
-			return
+// employeeView is the field layer for employees: the linked account's email
+// and name are account data, shown only to a tenant-wide holder of
+// masterdata.manage or user.manage. Others see that a link exists.
+func employeeView(ctx context.Context) func(employees.Employee) employeeJSON {
+	g := authz.GrantsFrom(ctx)
+	account := g.HasTenantWide(authz.MasterdataManage, authz.DataScopeAll) ||
+		g.HasTenantWide(authz.UserManage, authz.DataScopeAll)
+	return func(e employees.Employee) employeeJSON {
+		out := toEmployeeJSON(e)
+		if !account && out.User != nil {
+			out.User = &employeeUserJSON{ID: out.User.ID}
 		}
-		g, err := h.grants.Grants(r.Context(), p.User.ID)
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
-		if !g.HasTenantWide(need, authz.DataScopeAll) {
-			writeErr(w, http.StatusForbidden, "forbidden")
-			return
-		}
-		next(w, r, p.User.ID)
+		return out
 	}
 }
 
@@ -185,12 +180,12 @@ func (h employeeHandlers) list(w http.ResponseWriter, r *http.Request, _ uuid.UU
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid_request", Fields: errs})
 		return
 	}
-	page, err := h.store.List(r.Context(), f)
+	page, err := h.store.List(r.Context(), authz.Filter(r.Context(), authz.MasterdataManage, employees.Data("e")), f)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": mapSlice(page.Items, toEmployeeJSON), "next_cursor": page.Next})
+	writeJSON(w, http.StatusOK, map[string]any{"items": mapSlice(page.Items, employeeView(r.Context())), "next_cursor": page.Next})
 }
 
 func (h employeeHandlers) get(w http.ResponseWriter, r *http.Request, _ uuid.UUID) {
@@ -198,12 +193,12 @@ func (h employeeHandlers) get(w http.ResponseWriter, r *http.Request, _ uuid.UUI
 	if !ok {
 		return
 	}
-	e, err := h.store.Get(r.Context(), id)
+	e, err := h.store.Get(r.Context(), authz.Filter(r.Context(), authz.MasterdataManage, employees.Data("e")), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmployeeJSON(e))
+	writeJSON(w, http.StatusOK, employeeView(r.Context())(e))
 }
 
 func (h employeeHandlers) create(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
@@ -226,8 +221,9 @@ func (h employeeHandlers) create(w http.ResponseWriter, r *http.Request, actor u
 		h.fail(w, r, err)
 		return
 	}
+	h.access.Invalidate(r.Context())
 	w.Header().Set("Location", "/api/v1/employees/"+e.ID.String())
-	writeJSON(w, http.StatusCreated, toEmployeeJSON(e))
+	writeJSON(w, http.StatusCreated, employeeView(r.Context())(e))
 }
 
 func (h employeeHandlers) update(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
@@ -257,7 +253,8 @@ func (h employeeHandlers) update(w http.ResponseWriter, r *http.Request, actor u
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmployeeJSON(e))
+	h.access.Invalidate(r.Context())
+	writeJSON(w, http.StatusOK, employeeView(r.Context())(e))
 }
 
 func (h employeeHandlers) link(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
@@ -278,7 +275,8 @@ func (h employeeHandlers) link(w http.ResponseWriter, r *http.Request, actor uui
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmployeeJSON(e))
+	h.access.Invalidate(r.Context())
+	writeJSON(w, http.StatusOK, employeeView(r.Context())(e))
 }
 
 func (h employeeHandlers) unlink(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
@@ -290,6 +288,7 @@ func (h employeeHandlers) unlink(w http.ResponseWriter, r *http.Request, actor u
 		h.fail(w, r, err)
 		return
 	}
+	h.access.Invalidate(r.Context())
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }

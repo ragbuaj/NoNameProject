@@ -23,7 +23,7 @@ Kolom cakupan penugasan (spec menyebutnya `scope_type` + `scope_id`):
 | `COMPANY` | perusahaan | kosong | selalu `false` |
 | `SITE` | perusahaan milik site (diisi server) | site | boleh `true` = beserta semua site bawahan, termasuk yang ditambah nanti |
 
-`department_mode`: `ALL` (semua departemen), `FIXED` + `department_id` (satu departemen milik perusahaan cakupan, dijaga FK komposit), atau `FOLLOW_EMPLOYEE` (default, ikut departemen pegawai yang tertaut ke akun). `FOLLOW_EMPLOYEE` baru disimpan dan divalidasi bentuknya; penerapannya di #10, memakai pegawai di [pegawai.md](pegawai.md). Akun tanpa pegawai harus dianggap **tidak punya departemen** (tolak), bukan semua departemen.
+`department_mode`: `ALL` (semua departemen), `FIXED` + `department_id` (satu departemen milik perusahaan cakupan, dijaga FK komposit), atau `FOLLOW_EMPLOYEE` (default, ikut departemen pegawai yang tertaut ke akun). `FOLLOW_EMPLOYEE` diterapkan oleh `authz.Can`/`Filter` ([authz.md](authz.md)) memakai pegawai di [pegawai.md](pegawai.md). Akun tanpa pegawai aktif dianggap **tidak punya departemen** (tolak), bukan semua departemen.
 
 Penugasan tidak bisa di-`UPDATE`: ubah = hapus + buat baru, jadi setiap perubahan lewat aturan yang sama.
 
@@ -84,7 +84,7 @@ grants.HasTenantWide(authz.RoleManage, authz.DataScopeAll)
 - `access.LoadGrants(ctx, tx, user)` membaca penugasan + permission dalam transaksi pemanggil, dan menurunkan cakupan ke daftar site lewat `site_paths`. User nonaktif tidak dapat apa-apa.
 - `access.Resolver` meng-cache hasilnya ±1 menit. Tulis lewat `Store` langsung membuang cache tenant itu di instance yang sama; instance lain menyusul saat cache habis. Pemindahan site dan perubahan status user juga berlaku paling lambat ±1 menit.
 - Jangan panggil `Resolver.Grants` di dalam `db.InTx` (ia membuka transaksi sendiri); di dalam transaksi pakai `LoadGrants`.
-- `authz.Can`/`authz.Filter` (#10) dibangun di atas `AtSite` dan `For`. Setiap grant tetap membawa departemen dan cakupan datanya sendiri, jadi `Filter` membuat satu klausa per grant lalu meng-OR-kannya.
+- `authz.Can`/`authz.Filter` ([authz.md](authz.md)) memakai grant ini. Setiap grant tetap membawa departemen dan cakupan datanya sendiri, jadi `Filter` membuat satu klausa per grant lalu meng-OR-kannya.
 
 ## API (`/api/v1`)
 
@@ -119,13 +119,10 @@ Menu **Role & hak akses** (desktop-first): tab **Role** (daftar role dengan juml
 
 ## Belum dicakup
 
-- `authz.Can` / `authz.Filter` dan cek izin per endpoint organisasi (komentar `AUTHZ(#9/#10)`): #10.
-- Penerapan `FOLLOW_EMPLOYEE`: #10; tabel pegawai sudah ada ([pegawai.md](pegawai.md)). Mengubah departemen pegawai yang tertaut akun butuh `user.manage`; pegawai nonaktif harus dianggap tidak punya departemen.
 - Audit log: #13.
 - Pratinjau "apa yang bisa dilakukan user ini" dan peringatan penugasan yang terlalu luas (mitigasi risiko ADR-0015/0017).
 - Invalidasi cache lintas instance (sekarang dibatasi TTL 1 menit, jadi akses yang dicabut masih bisa dipakai paling lama ±1 menit di instance lain). Kandidat: `pg_notify` saat commit.
-- **Endpoint organisasi belum dicek izinnya** (#10). Ini makin penting sekarang: memindah site mengubah cakupan penugasan "beserta bawahan".
-- `AtSite`, `For`, dan `Has` mengembalikan grant `FOLLOW_EMPLOYEE` apa adanya. Pemanggil (`Can`/`Filter` di #10) **wajib** menerapkan departemen tiap grant; jangan pakai `len(AtSite(...)) > 0` sebagai jawaban akhir.
+- `AtSite`, `For`, dan `Has` mengembalikan grant `FOLLOW_EMPLOYEE` apa adanya. Untuk keputusan akses selalu pakai `authz.Can`/`Filter` ([authz.md](authz.md)); jangan pakai `len(AtSite(...)) > 0` sebagai jawaban.
 - Penugasan bisa berbalapan dengan pemindahan site (lock pohon site belum diambil di `Store.write`). Jendelanya kecil; urutan lock yang benar: authz dulu, lalu pohon site.
 - Siapa pun yang mengubah `users.status` atau penugasan di luar `Store` (misalnya pengelolaan pengguna di #4) harus memanggil `lock_tenant_authz` sebagai statement pertama, dengan `lock_timeout`.
 - Role bawaan baru di migrasi mendatang harus lebih dulu mengganti nama custom role yang namanya bentrok, dan cek "7 role" di backfill ikut diubah.

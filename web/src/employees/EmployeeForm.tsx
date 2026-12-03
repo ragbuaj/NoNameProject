@@ -125,6 +125,9 @@ export function EmployeeForm({
           onChange={(e) => setValue({ ...value, [field]: e.target.value })}
         >
           <option value="">Pilih…</option>
+          {value[field] && !options.some((o) => o.id === value[field]) && (
+            <option value={value[field]}>Di luar cakupan Anda</option>
+          )}
           {options
             .filter((o) => o.company_id === companyId)
             .map((o) => (

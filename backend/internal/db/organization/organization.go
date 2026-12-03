@@ -12,12 +12,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 )
 
@@ -135,11 +137,12 @@ func scanCompany(row pgx.Row) (Company, error) {
 	return c, err
 }
 
-// ListCompanies returns every company of the tenant, ordered by code.
-func (s *Store) ListCompanies(ctx context.Context) ([]Company, error) {
+// ListCompanies returns the companies in scope, ordered by code.
+func (s *Store) ListCompanies(ctx context.Context, scope authz.Scoped) ([]Company, error) {
+	cond, args := where(scope)
 	var out []Company
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+companyColumns+` FROM public.companies ORDER BY code`)
+		rows, err := tx.Query(ctx, `SELECT `+companyColumns+` FROM public.companies WHERE `+cond+` ORDER BY code`, args...)
 		if err != nil {
 			return err
 		}
@@ -152,12 +155,13 @@ func (s *Store) ListCompanies(ctx context.Context) ([]Company, error) {
 	return out, nil
 }
 
-// GetCompany returns one company or ErrNotFound.
-func (s *Store) GetCompany(ctx context.Context, id uuid.UUID) (Company, error) {
+// GetCompany returns one company in scope, else ErrNotFound.
+func (s *Store) GetCompany(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Company, error) {
+	cond, args := where(scope, id)
 	var c Company
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		c, err = scanCompany(tx.QueryRow(ctx, `SELECT `+companyColumns+` FROM public.companies WHERE id = $1`, id))
+		c, err = scanCompany(tx.QueryRow(ctx, `SELECT `+companyColumns+` FROM public.companies WHERE id = $1 AND `+cond, args...))
 		return err
 	})
 	return c, mapRead(err, "get company")
@@ -215,13 +219,14 @@ func scanSite(row pgx.Row) (Site, error) {
 
 // ListSites returns every site of a company, ordered by code; the caller
 // builds the tree from ParentSiteID. Errors: ErrCompanyNotFound.
-func (s *Store) ListSites(ctx context.Context, companyID uuid.UUID) ([]Site, error) {
+func (s *Store) ListSites(ctx context.Context, scope authz.Scoped, companyID uuid.UUID) ([]Site, error) {
+	cond, args := where(scope, companyID)
 	var out []Site
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		if err := companyExists(ctx, tx, companyID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+siteColumns+` FROM public.sites WHERE company_id = $1 ORDER BY code`, companyID)
+		rows, err := tx.Query(ctx, `SELECT `+siteColumns+` FROM public.sites WHERE company_id = $1 AND `+cond+` ORDER BY code`, args...)
 		if err != nil {
 			return err
 		}
@@ -237,12 +242,13 @@ func (s *Store) ListSites(ctx context.Context, companyID uuid.UUID) ([]Site, err
 	return out, nil
 }
 
-// GetSite returns one site or ErrNotFound.
-func (s *Store) GetSite(ctx context.Context, id uuid.UUID) (Site, error) {
+// GetSite returns one site in scope, else ErrNotFound.
+func (s *Store) GetSite(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Site, error) {
+	cond, args := where(scope, id)
 	var x Site
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		x, err = scanSite(tx.QueryRow(ctx, `SELECT `+siteColumns+` FROM public.sites WHERE id = $1`, id))
+		x, err = scanSite(tx.QueryRow(ctx, `SELECT `+siteColumns+` FROM public.sites WHERE id = $1 AND `+cond, args...))
 		return err
 	})
 	return x, mapRead(err, "get site")
@@ -301,17 +307,32 @@ func (s *Store) DeleteSite(ctx context.Context, id uuid.UUID) error {
 	return s.deleteRow(ctx, "sites", id)
 }
 
-// SiteSubtree returns id and the ids of every site below it, nearest first.
+// SiteSubtree returns id and the ids of every site below it that are in
+// scope, nearest first. id itself must be in scope.
 // Errors: ErrNotFound.
-func (s *Store) SiteSubtree(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+func (s *Store) SiteSubtree(ctx context.Context, scope authz.Scoped, id uuid.UUID) ([]uuid.UUID, error) {
 	var out []uuid.UUID
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		out, err = SubtreeIDs(ctx, tx, []uuid.UUID{id})
-		if err == nil && len(out) == 0 {
+		ids, err := SubtreeIDs(ctx, tx, []uuid.UUID{id})
+		if err != nil {
+			return err
+		}
+		cond, args := where(scope, ids)
+		rows, err := tx.Query(ctx, `SELECT id FROM public.sites WHERE id = ANY($1) AND `+cond, args...)
+		if err != nil {
+			return err
+		}
+		visible, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(visible, id) {
 			return ErrNotFound
 		}
-		return err
+		// Keep the nearest-first order of ids.
+		out = slices.DeleteFunc(ids, func(x uuid.UUID) bool { return !slices.Contains(visible, x) })
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -355,13 +376,14 @@ func scanDepartment(row pgx.Row) (Department, error) {
 
 // ListDepartments returns every department of a company, ordered by code.
 // Errors: ErrCompanyNotFound.
-func (s *Store) ListDepartments(ctx context.Context, companyID uuid.UUID) ([]Department, error) {
+func (s *Store) ListDepartments(ctx context.Context, scope authz.Scoped, companyID uuid.UUID) ([]Department, error) {
+	cond, args := where(scope, companyID)
 	var out []Department
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		if err := companyExists(ctx, tx, companyID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+departmentColumns+` FROM public.departments WHERE company_id = $1 ORDER BY code`, companyID)
+		rows, err := tx.Query(ctx, `SELECT `+departmentColumns+` FROM public.departments WHERE company_id = $1 AND `+cond+` ORDER BY code`, args...)
 		if err != nil {
 			return err
 		}
@@ -377,12 +399,13 @@ func (s *Store) ListDepartments(ctx context.Context, companyID uuid.UUID) ([]Dep
 	return out, nil
 }
 
-// GetDepartment returns one department or ErrNotFound.
-func (s *Store) GetDepartment(ctx context.Context, id uuid.UUID) (Department, error) {
+// GetDepartment returns one department in scope, else ErrNotFound.
+func (s *Store) GetDepartment(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Department, error) {
+	cond, args := where(scope, id)
 	var d Department
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		d, err = scanDepartment(tx.QueryRow(ctx, `SELECT `+departmentColumns+` FROM public.departments WHERE id = $1`, id))
+		d, err = scanDepartment(tx.QueryRow(ctx, `SELECT `+departmentColumns+` FROM public.departments WHERE id = $1 AND `+cond, args...))
 		return err
 	})
 	return d, mapRead(err, "get department")

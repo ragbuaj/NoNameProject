@@ -79,7 +79,7 @@ Menu **Organisasi** (`/master/organisasi`, desktop-first): daftar perusahaan di 
 
 ## Belum dicakup
 
-- **Cek izin per aksi**: belum ada. Role dan penugasan sudah ada ([hak-akses.md](hak-akses.md)); penerapannya di endpoint organisasi menunggu #10. Sekarang setiap pengguna yang login di tenant itu bisa membaca dan mengubah data organisasi. Tempat cek izin ditandai komentar `AUTHZ(#9/#10)` di `backend/internal/httpapi/organization.go` (`org.read` / `org.manage`). Pemindahan site mengubah siapa yang melihat subtree, jadi mungkin perlu izin tersendiri.
+- Cek izin per aksi dan scope data: lihat [authz.md](authz.md).
 - **Audit log** perubahan master data (modul audit belum ada).
 - **Pagination** daftar site: sekarang satu perusahaan dikirim utuh untuk menggambar pohon.
 - **Lokasi** (gedung › lantai › ruang, gudang) di bawah site: issue terpisah.

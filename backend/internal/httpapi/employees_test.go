@@ -22,6 +22,7 @@ var employeeID = uuid.MustParse("0190a000-0000-7000-8000-0000000000e1")
 type fakeEmployees struct {
 	err    error
 	calls  int
+	scope  authz.Scoped
 	filter employees.Filter
 }
 
@@ -29,12 +30,15 @@ func (f *fakeEmployees) one() (employees.Employee, error) {
 	f.calls++
 	return employees.Employee{ID: employeeID, EmployeeNo: "E-1", Name: "Budi", Version: 1}, f.err
 }
-func (f *fakeEmployees) List(_ context.Context, in employees.Filter) (employees.Page, error) {
+func (f *fakeEmployees) List(_ context.Context, s authz.Scoped, in employees.Filter) (employees.Page, error) {
+	f.scope = s
 	f.calls++
 	f.filter = in
 	return employees.Page{Items: []employees.Employee{{ID: employeeID}}}, f.err
 }
-func (f *fakeEmployees) Get(context.Context, uuid.UUID) (employees.Employee, error) { return f.one() }
+func (f *fakeEmployees) Get(context.Context, authz.Scoped, uuid.UUID) (employees.Employee, error) {
+	return f.one()
+}
 func (f *fakeEmployees) Create(context.Context, uuid.UUID, uuid.UUID, employees.Input) (employees.Employee, error) {
 	return f.one()
 }
@@ -78,30 +82,30 @@ func serveEmployees(t *testing.T, g authz.Grants, f *fakeEmployees, method, path
 	return rec
 }
 
-// Deny by default: personal data needs masterdata.manage over the whole
-// tenant, the account link needs user.manage.
+// Deny by default: personal data needs masterdata.manage, the account link
+// needs user.manage over the whole tenant.
 func TestEmployeeRoutesAreClosed(t *testing.T) {
 	one := "/api/v1/employees/" + employeeID.String()
-	dataRoutes := []route{
+	dataRoutes := []routeCase{
 		{http.MethodGet, "/api/v1/employees"}, {http.MethodPost, "/api/v1/employees"},
 		{http.MethodGet, one}, {http.MethodPut, one},
 	}
-	linkRoutes := []route{
+	linkRoutes := []routeCase{
 		{http.MethodPut, one + "/user"}, {http.MethodDelete, one + "/user"},
 		{http.MethodGet, "/api/v1/employee-linkable-users"},
 	}
 	narrow := authz.NewGrants([]authz.Grant{
-		{Permission: authz.MasterdataManage, DataScope: authz.DataScopeAll,
+		{Permission: authz.UserManage, DataScope: authz.DataScopeAll,
 			Scope: authz.Scope{Type: authz.ScopeCompany, CompanyID: companyID, DepartmentMode: authz.DeptAll}},
 	})
 	cases := []struct {
 		name   string
 		grants authz.Grants
-		routes []route
+		routes []routeCase
 	}{
 		{"no grants, data", authz.Grants{}, dataRoutes},
 		{"no grants, link", authz.Grants{}, linkRoutes},
-		{"company scope only", narrow, dataRoutes},
+		{"company scoped user.manage cannot link", narrow, linkRoutes},
 		{"user.manage cannot read data", tenantGrants(authz.UserManage), dataRoutes},
 		{"masterdata.manage cannot link", tenantGrants(authz.MasterdataManage), linkRoutes},
 	}
@@ -169,6 +173,39 @@ func TestEmployeeStoreErrors(t *testing.T) {
 			"/api/v1/employees/"+employeeID.String()+"/user", body)
 		if rec.Code != want {
 			t.Errorf("%v = %d, want %d", err, rec.Code, want)
+		}
+	}
+}
+
+// A holder of masterdata.manage for one site reads employees there, with the
+// list narrowed in the query and the linked account's details withheld.
+func TestScopedEmployeeReader(t *testing.T) {
+	scoped := authz.NewGrants([]authz.Grant{{Permission: authz.MasterdataManage, DataScope: authz.DataScopeAll,
+		Scope: authz.Scope{Type: authz.ScopeSite, CompanyID: companyID, SiteID: siteID, DepartmentMode: authz.DeptAll},
+		Sites: []uuid.UUID{siteID}}})
+	f := &fakeEmployees{}
+	rec := serveEmployees(t, scoped, f, http.MethodGet, "/api/v1/employees", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", rec.Code, rec.Body)
+	}
+	sql := f.scope.SQL(func(any) string { return "$1" })
+	if sql != "((e.site_id = ANY($1)))" {
+		t.Fatalf("scope = %q", sql)
+	}
+}
+
+func TestEmployeeViewHidesAccountFromScopedReaders(t *testing.T) {
+	uid := actorID
+	e := employees.Employee{ID: employeeID, UserID: &uid, UserEmail: "a@example.test", UserName: "A"}
+	scoped := authz.NewGrants([]authz.Grant{{Permission: authz.MasterdataManage, DataScope: authz.DataScopeAll,
+		Scope: authz.Scope{Type: authz.ScopeCompany, CompanyID: companyID, DepartmentMode: authz.DeptAll}}})
+	for _, c := range []struct {
+		grants authz.Grants
+		email  string
+	}{{scoped, ""}, {tenantGrants(authz.MasterdataManage), "a@example.test"}} {
+		got := employeeView(authz.WithGrants(t.Context(), c.grants))(e)
+		if got.User == nil || got.User.ID != uid || got.User.Email != c.email {
+			t.Errorf("user = %+v, want id with email %q", got.User, c.email)
 		}
 	}
 }

@@ -97,7 +97,7 @@ export function OrganizationPage({ token }: { token: string }) {
         <CardContent className="space-y-3">
           <Status state={companies} onRetry={reloadCompanies} />
           {companies.kind === 'ok' && list.length === 0 && mode !== 'new' && (
-            <p className="text-sm text-muted-foreground">Belum ada perusahaan. Tambahkan perusahaan pertama.</p>
+            <p className="text-sm text-muted-foreground">Belum ada perusahaan yang bisa Anda lihat.</p>
           )}
           <nav aria-label="Daftar perusahaan">
             <ul className="space-y-1">
@@ -383,6 +383,9 @@ function SiteForm({
               onChange={(e) => set({ ...value, parent_site_id: e.target.value || null })}
             >
               <option value="">— Tanpa induk (site utama) —</option>
+              {value.parent_site_id && !sites.some((s) => s.id === value.parent_site_id) && (
+                <option value={value.parent_site_id}>Induk di luar cakupan Anda</option>
+              )}
               {ordered
                 .filter((s) => !blocked.has(s.id))
                 .map((s) => (

@@ -3,8 +3,8 @@
 // decide what those grants cover. It does not touch the database; the
 // grants are loaded by internal/db/access.
 //
-// Issue #10 builds Can (one record) and Filter (a list query) on top of
-// Grants.AtSite and Grants.SitesFor.
+// Can (one record) and Filter (a list query) in scope.go are the only way to
+// ask what a user may reach; see docs/authz.md.
 package authz
 
 import "slices"
