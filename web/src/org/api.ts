@@ -147,8 +147,8 @@ export function errorMessage(err: unknown): string {
     case 'code_taken':
       return 'Periksa kembali isian yang ditandai.'
     default:
-      return err.status === 401 || err.status === 403
-        ? 'Sesi tidak berlaku. Masuk lagi.'
-        : 'Terjadi kesalahan di server. Coba lagi nanti.'
+      if (err.status === 401) return 'Sesi tidak berlaku. Masuk lagi.'
+      if (err.status === 403) return 'Anda tidak punya izin untuk data atau tindakan ini.'
+      return 'Terjadi kesalahan di server. Coba lagi nanti.'
   }
 }

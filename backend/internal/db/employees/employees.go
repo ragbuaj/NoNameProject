@@ -138,8 +138,9 @@ func get(ctx context.Context, tx db.Tx, id uuid.UUID) (Employee, error) {
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// List returns employees ordered by name, one page at a time.
-func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
+// List returns the employees in scope (authz.Filter over Data("e")) ordered
+// by name, one page at a time. Search and cursor stay inside scope.
+func (s *Store) List(ctx context.Context, scope authz.Scoped, f Filter) (Page, error) {
 	limit := f.Limit
 	switch {
 	case limit <= 0:
@@ -157,6 +158,7 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
+	where = append(where, scope.SQL(arg))
 	if f.CompanyID != uuid.Nil {
 		where = append(where, "e.company_id = "+arg(f.CompanyID))
 	}
@@ -168,7 +170,7 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 		where = append(where, "(e.name ILIKE "+p+" OR e.employee_no ILIKE "+p+")")
 	}
 	if f.After != uuid.Nil {
-		where = append(where, "(e.name, e.id) > (SELECT c.name, c.id FROM public.employees c WHERE c.id = "+arg(f.After)+")")
+		where = append(where, "(e.name, e.id) > (SELECT e.name, e.id FROM public.employees e WHERE e.id = "+arg(f.After)+" AND "+scope.SQL(arg)+")")
 	}
 	query := selectEmployee
 	if len(where) > 0 {
@@ -196,15 +198,47 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	return page, nil
 }
 
-// Get returns one employee or ErrNotFound.
-func (s *Store) Get(ctx context.Context, id uuid.UUID) (Employee, error) {
+// Get returns one employee in scope, else ErrNotFound.
+func (s *Store) Get(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Employee, error) {
+	args := []any{id}
+	cond := scope.SQL(func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	})
 	var e Employee
 	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		e, err = get(ctx, tx, id)
+		e, err = scanEmployee(tx.QueryRow(ctx, selectEmployee+` WHERE e.id = $1 AND `+cond, args...))
+		if errors.Is(err, db.ErrNoRows) {
+			return ErrNotFound
+		}
 		return err
 	})
 	return e, mapErr(err, "get")
+}
+
+// Data names where an employee sits, for authz.Filter: the site they work at,
+// their department, and themselves as owner. alias is the employees table in
+// the query.
+func Data(alias string) authz.DataType {
+	return authz.DataType{
+		Companies:  []string{alias + ".company_id"},
+		Sites:      []string{alias + ".site_id"},
+		Department: alias + ".department_id",
+		Owner:      alias + ".id = {me}",
+	}
+}
+
+// Record is the same for one employee.
+func (e Employee) Record() authz.Record {
+	return record(e.CompanyID, e.SiteID, e.DepartmentID, e.ID)
+}
+
+func record(company, site, department, self uuid.UUID) authz.Record {
+	return authz.Record{
+		CompanyIDs: []uuid.UUID{company}, SiteIDs: []uuid.UUID{site},
+		DepartmentID: department, OwnerEmployeeIDs: []uuid.UUID{self},
+	}
 }
 
 // LinkableUsers lists active accounts without an employee.
@@ -228,9 +262,10 @@ func (s *Store) LinkableUsers(ctx context.Context) ([]User, error) {
 	return out, nil
 }
 
-// write runs a change under the tenant's authorization lock and checks that
-// actor holds need over the whole tenant, read fresh from the database.
-func (s *Store) write(ctx context.Context, actor uuid.UUID, need authz.Permission,
+// write runs a change under the tenant's authorization lock with the actor's
+// grants read fresh from the database. allowed is the coarse check; fn checks
+// the records it touches.
+func (s *Store) write(ctx context.Context, actor uuid.UUID, allowed func(authz.Grants) bool,
 	fn func(ctx context.Context, tx db.Tx, g authz.Grants) error,
 ) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
@@ -244,20 +279,25 @@ func (s *Store) write(ctx context.Context, actor uuid.UUID, need authz.Permissio
 		if err != nil {
 			return fmt.Errorf("actor grants: %w", err)
 		}
-		if !g.HasTenantWide(need, authz.DataScopeAll) {
+		if !allowed(g) {
 			return ErrForbidden
 		}
 		return fn(ctx, tx, g)
 	})
 }
 
-// Create adds an employee to a company. Errors: ErrForbidden,
+// Create adds an employee to a company; the actor needs masterdata.manage
+// where the employee will sit. Errors: ErrForbidden,
 // ErrCompanyNotFound, ErrSiteNotFound, ErrDepartmentNotFound,
 // ErrNumberTaken.
 func (s *Store) Create(ctx context.Context, actor, companyID uuid.UUID, in Input) (Employee, error) {
 	in = in.Normalize()
 	var e Employee
-	err := s.write(ctx, actor, authz.MasterdataManage, func(ctx context.Context, tx db.Tx, _ authz.Grants) error {
+	err := s.write(ctx, actor, canManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
+		// Before any lookup, so a refusal says nothing about what exists.
+		if !g.Can(authz.MasterdataManage, record(companyID, in.SiteID, in.DepartmentID, uuid.Nil)) {
+			return ErrForbidden
+		}
 		// Checked first so a missing company is not reported as a bad site.
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.companies WHERE id = $1)`, companyID).Scan(&exists); err != nil {
@@ -293,10 +333,18 @@ func (s *Store) Create(ctx context.Context, actor, companyID uuid.UUID, in Input
 func (s *Store) Update(ctx context.Context, actor, id uuid.UUID, version int32, in Input) (Employee, error) {
 	in = in.Normalize()
 	var e Employee
-	err := s.write(ctx, actor, authz.MasterdataManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
+	err := s.write(ctx, actor, canManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
 		cur, err := get(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		// Both where the employee is now (outside it: not found) and where
+		// the change puts them must be covered.
+		if !g.Can(authz.MasterdataManage, cur.Record()) {
+			return ErrNotFound
+		}
+		if !g.Can(authz.MasterdataManage, record(cur.CompanyID, in.SiteID, in.DepartmentID, cur.ID)) {
+			return ErrForbidden
 		}
 		if cur.Version != version {
 			return ErrVersionConflict
@@ -361,7 +409,7 @@ func checkAccessChange(ctx context.Context, tx db.Tx, g authz.Grants, actor, use
 // ErrUserLinked.
 func (s *Store) Link(ctx context.Context, actor, employeeID, userID uuid.UUID) (Employee, error) {
 	var e Employee
-	err := s.write(ctx, actor, authz.UserManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
+	err := s.write(ctx, actor, canLink, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
 		cur, err := get(ctx, tx, employeeID)
 		if err != nil {
 			return err
@@ -412,7 +460,7 @@ func (s *Store) Link(ctx context.Context, actor, employeeID, userID uuid.UUID) (
 // Unlink removes the account link, if there is one. Needs user.manage, and
 // the actor must pass checkAccessChange. Errors: ErrForbidden, ErrNotFound.
 func (s *Store) Unlink(ctx context.Context, actor, employeeID uuid.UUID) error {
-	err := s.write(ctx, actor, authz.UserManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
+	err := s.write(ctx, actor, canLink, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
 		cur, err := get(ctx, tx, employeeID)
 		if err != nil || cur.UserID == nil {
 			return err
@@ -485,3 +533,8 @@ func mapErr(err error, op string) error {
 	}
 	return fmt.Errorf("employees: %s: %w", op, err)
 }
+
+func canManage(g authz.Grants) bool { return g.Has(authz.MasterdataManage) }
+
+// canLink: account links stay a tenant-wide user.manage action.
+func canLink(g authz.Grants) bool { return g.HasTenantWide(authz.UserManage, authz.DataScopeAll) }

@@ -119,6 +119,12 @@ func EnsureDevAppLogin(ctx context.Context, ownerURL, user, password string) err
 	}
 	defer func() { _ = conn.Close(ctx) }()
 
+	// Test packages run in parallel and each calls this; concurrent role DDL
+	// fails with "tuple concurrently updated". Closing releases the lock.
+	if _, err := conn.Exec(ctx, `SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext('nnp.dev_app_login'))`); err != nil {
+		return fmt.Errorf("dev app login: lock: %w", err)
+	}
+
 	var exists, super, bypass bool
 	err = conn.QueryRow(ctx,
 		`SELECT true, rolsuper, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = $1`, user,

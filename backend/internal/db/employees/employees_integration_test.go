@@ -214,7 +214,7 @@ func TestCreateKeepsSiteAndDepartmentInTheCompany(t *testing.T) {
 	mustCreate(t, s, admin, other, other.input("2020/001", "Sari"))
 
 	// Another tenant sees nothing.
-	if _, err := s.Get(ctxOf(tenantB), e.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Get(ctxOf(tenantB), all(), e.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other tenant Get = %v, want ErrNotFound", err)
 	}
 }
@@ -234,7 +234,7 @@ func TestListFiltersAndPages(t *testing.T) {
 	var names []string
 	f := Filter{CompanyID: o.company, Active: &active, Limit: 3}
 	for {
-		p, err := s.List(ctx, f)
+		p, err := s.List(ctx, all(), f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,7 +252,7 @@ func TestListFiltersAndPages(t *testing.T) {
 
 	// Wildcards are literal text.
 	for q, want := range map[string]int{"%": 1, "_": 0, "out-": 1, "bud": 1} {
-		p, err := s.List(ctx, Filter{CompanyID: o.company, Query: q})
+		p, err := s.List(ctx, all(), Filter{CompanyID: o.company, Query: q})
 		if err != nil || len(p.Items) != want {
 			t.Errorf("query %q = %d items (%v), want %d", q, len(p.Items), err, want)
 		}
@@ -463,4 +463,11 @@ func TestDatabaseGuards(t *testing.T) {
 	if err := orgs.DeleteSite(ctx, o.site); !errors.Is(err, organization.ErrInUse) {
 		t.Errorf("delete site with employees = %v, want ErrInUse", err)
 	}
+}
+
+// all is the scope of a tenant-wide reader.
+func all() authz.Scoped {
+	return authz.NewGrants([]authz.Grant{{Permission: authz.MasterdataManage, DataScope: authz.DataScopeAll,
+		Scope: authz.Scope{Type: authz.ScopeTenant, DepartmentMode: authz.DeptAll}}}).
+		Filter(authz.MasterdataManage, Data("e"))
 }

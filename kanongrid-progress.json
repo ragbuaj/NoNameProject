@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-02T20:46:02.956Z",
+  "exportedAt": "2026-12-03T02:37:24.444Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -85,7 +85,9 @@
     "authz-model-choice": "done",
     "authz-fresh-permissions": "done",
     "priv-minimization": "done",
-    "api-pagination": "done"
+    "api-pagination": "done",
+    "authz-object-level": "done",
+    "authz-centralize-policy": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -147,7 +149,7 @@
     "mt-enforce-filter": "RLS FORCE + policy RESTRICTIVE: backend/migrations/00001_tenants_rls.sql:87,95; helper SET LOCAL backend/internal/db/db.go:122,142; guard katalog backend/internal/db/isolation_integration_test.go:496",
     "authz-tenant-isolation": "Semua akses lewat db.InTx (backend/internal/db/db.go:122) + depguard backend/.golangci.yml:26; test lintas tenant backend/internal/db/isolation_integration_test.go:257,304,371,391",
     "mt-tenant-context": "Tenant dari klaim tenant_id token terverifikasi: backend/internal/auth/middleware.go:88 -> backend/internal/auth/tenantctx.go:13 (satu-satunya tenant.WithID produksi, forbidigo backend/.golangci.yml); dibawa ke db.InTx, log, cache, job (#2)",
-    "authz-deny-by-default": "Semua path /api/ lewat auth middleware termasuk yang belum ada: backend/internal/httpapi/health.go:31; diuji backend/internal/httpapi/api_test.go:24 dan smoke test CI .github/workflows/ci.yml",
+    "authz-deny-by-default": "backend/internal/httpapi/routes.go:33 (rule nol menolak), backend/internal/authz/scope.go:90; test: httpapi/routes_test.go TestEveryRouteDeniesWithoutGrants",
     "auth-short-lived-tokens": "Access token 5 menit + refresh token sekali pakai: keycloak/realm-nonameproject-dev.json:20,23; verifikasi signature/exp/iss/aud/typ/azp di backend/internal/auth/verifier.go:106, alg dikunci RS256 backend/internal/auth/jwks.go:20; token web di memori web/src/auth/oidc.ts:44",
     "auth-use-standards": "OIDC lewat Keycloak (ADR-0006): go-oidc backend/go.mod:6 + backend/internal/auth/verifier.go:106; web oidc-client-ts Authorization Code + PKCE S256 web/src/auth/oidc.ts:35, keycloak/realm-nonameproject-dev.json:46",
     "auth-password-hashing": "Aplikasi tidak menyimpan password; login dan hashing ditangani Keycloak (ADR-0006, docs/auth.md)",
@@ -165,11 +167,13 @@
     "db-transactions": "Semua akses lewat db.InTx (backend/internal/db/db.go); closure site_paths ditulis trigger di transaksi yang sama dengan perubahan induk: backend/migrations/00003_organization.sql (sites_paths_insert/move)",
     "a11y-forms": "Label terhubung, aria-invalid + aria-describedby, fokus ke field invalid pertama: web/src/org/RecordForm.tsx:21",
     "a11y-keyboard": "Pohon site WAI-ARIA tree view (panah, Home/End, Enter/Spasi), tab dengan panah, semua aksi lewat button: web/src/org/SiteTree.tsx:171; dites OrganizationPage.test.tsx",
-    "authz-server-side": "Role/assignment rules checked in server: backend/internal/httpapi/access.go:89 (guard role.manage), backend/internal/db/access/access.go:246 (fresh re-check in write tx) + DB triggers in backend/migrations/00004_access_control.sql",
-    "authz-least-privilege": "Column-level grants for app_runtime (backend/migrations/00004_access_control.sql:68,135), RBAC with scope per site/department, no-escalation rule backend/internal/authz/grants.go:206",
-    "authz-model-choice": "RBAC + scope (tenant/company/site+descendants, department, OWN) per ADR-0017: backend/internal/authz/grants.go:128",
-    "authz-fresh-permissions": "Permissions not in token; loaded from DB with 60s cache invalidated on writes: backend/internal/db/access/grants.go:45,97",
+    "authz-server-side": "backend/internal/httpapi/routes.go:70: semua route /api lewat handle dengan aturan izin; scope data di backend/internal/authz/scope.go:165",
+    "authz-least-privilege": "Role per cakupan, permission sensitif hanya se-tenant (db/access TestSensitivePermissionsOnlyTenantWide), tanpa eskalasi (authz.Grants.CanGrant); login app NOSUPERUSER NOBYPASSRLS (db/migrate.go)",
+    "authz-model-choice": "RBAC + scope data: docs/adr/0015, 0016, 0017; backend/internal/authz/scope.go",
+    "authz-fresh-permissions": "Izin dari DB, bukan token; cache 1 menit per (tenant,user): backend/internal/db/access/grants.go (Resolver), invalidasi httpapi/organization.go dan employees.go",
     "priv-minimization": "Data pegawai hanya nomor induk, nama, jabatan, tempat kerja (tanpa NIK/tanggal lahir/alamat): backend/migrations/00005_employees.sql:7,20-52; respons no-store backend/internal/httpapi/employees.go:293; docs/pegawai.md",
-    "api-pagination": "Keyset pagination (name, id) dengan limit 50/maks 200: backend/internal/db/employees/employees.go:142-180; limit divalidasi backend/internal/httpapi/employees.go:172"
+    "api-pagination": "Keyset pagination (name, id) dengan limit 50/maks 200: backend/internal/db/employees/employees.go:142-180; limit divalidasi backend/internal/httpapi/employees.go:172",
+    "authz-object-level": "backend/internal/db/employees/employees.go dan db/organization (query ber-authz.Scoped); test IDOR backend/internal/db/scopetest/scope_integration_test.go:380",
+    "authz-centralize-policy": "backend/internal/authz/scope.go:90 (Can) dan :165 (Filter); docs/authz.md"
   }
 }

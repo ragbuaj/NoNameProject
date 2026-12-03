@@ -29,10 +29,10 @@ Tautan akun hanya disimpan di **`users.employee_id`** (unik, jadi satu-ke-satu).
 
 Semua dicek di handler (dari cache) dan, untuk tulis, dicek ulang di dalam transaksi.
 
-| Aksi | Izin (harus seluruh tenant) |
+| Aksi | Izin |
 |---|---|
-| Lihat, tambah, ubah pegawai | `masterdata.manage` |
-| Tautkan / lepas akun, daftar akun yang belum tertaut | `user.manage` |
+| Lihat, tambah, ubah pegawai | `masterdata.manage`, sebatas cakupannya ([authz.md](authz.md)) |
+| Tautkan / lepas akun, daftar akun yang belum tertaut | `user.manage` se-tenant |
 | Ganti departemen atau status pegawai **yang sudah tertaut** | `masterdata.manage` **dan** `user.manage` |
 
 Baris terakhir ada karena departemen pegawai menentukan cakupan penugasan `FOLLOW_EMPLOYEE`: tanpa aturan ini, pengelola master data bisa mengubah akses orang lain.
@@ -70,7 +70,6 @@ Menu **Pegawai** (`/master/pegawai`): daftar dengan pencarian dan filter, form t
 
 ## Belum dicakup
 
-- Akses baca bercakupan (per site/departemen, "hanya miliknya") lewat `authz.Can`/`Filter`: #10. Di #10, penugasan `FOLLOW_EMPLOYEE` untuk akun tanpa pegawai **atau dengan pegawai nonaktif** harus dianggap tidak punya departemen.
 - Daftar "perlu serah terima" saat pegawai dinonaktifkan: menunggu modul aset.
 - Import Excel, retensi/anonimisasi, dan ekspor data milik pegawai.
 - Audit log: #13.

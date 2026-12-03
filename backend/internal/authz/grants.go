@@ -126,8 +126,19 @@ func (g Grant) CoversSite(site uuid.UUID) bool {
 // Grants is everything a user may do: the union of all their assignments
 // (ADR-0015). The zero value grants nothing (deny by default).
 type Grants struct {
-	list []Grant
+	list     []Grant
+	employee Employee
 }
+
+// WithEmployee returns g for a user whose account is linked to the active
+// employee e; FOLLOW_EMPLOYEE and "only my own" grants are read against it.
+func (g Grants) WithEmployee(e Employee) Grants {
+	g.employee = e
+	return g
+}
+
+// Employee is the linked active employee, zero when there is none.
+func (g Grants) Employee() Employee { return g.employee }
 
 // NewGrants wraps the grants loaded for one user. Grants is shared by
 // every request that reads a cached entry, so it keeps its own deep copy

@@ -38,7 +38,7 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, log)))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, log).mux))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

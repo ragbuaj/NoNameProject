@@ -13,12 +13,16 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
+	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
 // Access is the role store plus the grants resolver the handlers use
 // (AccessService in production, a fake in unit tests).
 type Access interface {
 	Grants(ctx context.Context, user uuid.UUID) (authz.Grants, error)
+	// Invalidate drops cached grants of the tenant in ctx after a change
+	// made outside the role store (site tree, employees).
+	Invalidate(ctx context.Context)
 
 	ListRoles(ctx context.Context) ([]access.Role, error)
 	GetRole(ctx context.Context, id uuid.UUID) (access.Role, error)
@@ -63,47 +67,23 @@ type accessHandlers struct {
 	log *slog.Logger
 }
 
-func (h accessHandlers) register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/me/permissions", h.myPermissions)
+func (h accessHandlers) register(rs *routes) {
+	admin := tenantWide(authz.RoleManage)
+	rs.handle("GET /api/v1/me/permissions", self(), plain(h.myPermissions))
 
-	mux.HandleFunc("GET /api/v1/permissions", h.guard(h.listPermissions))
-	mux.HandleFunc("GET /api/v1/roles", h.guard(h.listRoles))
-	mux.HandleFunc("POST /api/v1/roles", h.guard(h.createRole))
-	mux.HandleFunc("GET /api/v1/roles/{id}", h.guard(h.getRole))
-	mux.HandleFunc("PUT /api/v1/roles/{id}", h.guard(h.updateRole))
-	mux.HandleFunc("DELETE /api/v1/roles/{id}", h.guard(h.deleteRole))
-	mux.HandleFunc("POST /api/v1/roles/{id}/duplicate", h.guard(h.duplicateRole))
+	rs.handle("GET /api/v1/permissions", admin, h.listPermissions)
+	rs.handle("GET /api/v1/roles", admin, h.listRoles)
+	rs.handle("POST /api/v1/roles", admin, h.createRole)
+	rs.handle("GET /api/v1/roles/{id}", admin, h.getRole)
+	rs.handle("PUT /api/v1/roles/{id}", admin, h.updateRole)
+	rs.handle("DELETE /api/v1/roles/{id}", admin, h.deleteRole)
+	rs.handle("POST /api/v1/roles/{id}/duplicate", admin, h.duplicateRole)
 
-	mux.HandleFunc("GET /api/v1/role-assignments", h.guard(h.listAssignments))
-	mux.HandleFunc("POST /api/v1/role-assignments", h.guard(h.createAssignment))
-	mux.HandleFunc("DELETE /api/v1/role-assignments/{id}", h.guard(h.deleteAssignment))
+	rs.handle("GET /api/v1/role-assignments", admin, h.listAssignments)
+	rs.handle("POST /api/v1/role-assignments", admin, h.createAssignment)
+	rs.handle("DELETE /api/v1/role-assignments/{id}", admin, h.deleteAssignment)
 
-	mux.HandleFunc("GET /api/v1/users", h.guard(h.listUsers))
-}
-
-// actorHandler is a handler that knows the signed-in user.
-type actorHandler func(w http.ResponseWriter, r *http.Request, actor uuid.UUID)
-
-// guard lets a request through only for a user with role.manage over the
-// whole tenant (deny by default).
-func (h accessHandlers) guard(next actorHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := auth.PrincipalFrom(r.Context())
-		if !ok {
-			writeErr(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		g, err := h.svc.Grants(r.Context(), p.User.ID)
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
-		if !g.HasTenantWide(authz.RoleManage, authz.DataScopeAll) {
-			writeErr(w, http.StatusForbidden, "forbidden")
-			return
-		}
-		next(w, r, p.User.ID)
-	}
+	rs.handle("GET /api/v1/users", admin, h.listUsers)
 }
 
 // ------------------------------------------------------------------ JSON
@@ -516,4 +496,11 @@ func derefUUID(id *uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *id
+}
+
+// Invalidate implements Access.
+func (s AccessService) Invalidate(ctx context.Context) {
+	if t, err := tenant.FromContext(ctx); err == nil {
+		s.Resolver.InvalidateTenant(t)
+	}
 }

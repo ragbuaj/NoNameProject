@@ -1,0 +1,79 @@
+package db
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// unscoped lists the reads that take no authz.Scoped, each with the reason.
+// A new entry is a decision: say who may call it and where that is checked.
+var unscoped = map[string]string{
+	"access.ListRoles":        "tenant-level data; route needs tenant-wide role.manage",
+	"access.GetRole":          "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListAssignments":  "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListUsers":        "tenant-level data; route needs tenant-wide role.manage",
+	"employees.LinkableUsers": "accounts are tenant-level; route needs tenant-wide user.manage",
+}
+
+var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)
+
+// Business data is read only through methods that take the caller's scope
+// (authz.Filter), so a new list or search query cannot skip it.
+func TestReadsTakeAScope(t *testing.T) {
+	fset := token.NewFileSet()
+	seen := map[string]bool{}
+	checked := 0
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !fn.Name.IsExported() || !readName.MatchString(fn.Name.Name) {
+				continue
+			}
+			name := file.Name.Name + "." + fn.Name.Name
+			checked++
+			if _, ok := unscoped[name]; ok {
+				seen[name] = true
+				continue
+			}
+			if !takesScope(fn) {
+				t.Errorf("%s: %s must take an authz.Scoped, or be listed in unscoped with a reason", fset.Position(fn.Pos()), name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 10 {
+		t.Fatalf("only %d reads found; is the walk looking in the right place?", checked)
+	}
+	for name := range unscoped {
+		if !seen[name] {
+			t.Errorf("unscoped lists %s, which does not exist", name)
+		}
+	}
+}
+
+func takesScope(fn *ast.FuncDecl) bool {
+	for _, p := range fn.Type.Params.List {
+		if sel, ok := p.Type.(*ast.SelectorExpr); ok && sel.Sel.Name == "Scoped" {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == "authz" {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
+	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
@@ -22,6 +23,9 @@ import (
 // fakeOrg records the last call and returns err (or a canned record).
 type fakeOrg struct {
 	err error
+	// readErr is what Get* return; version is the current version of a read site.
+	readErr error
+	version int32
 
 	gotCompanyID uuid.UUID
 	gotVersion   int32
@@ -37,11 +41,11 @@ var (
 	stamp     = time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 )
 
-func (f *fakeOrg) ListCompanies(context.Context) ([]organization.Company, error) {
+func (f *fakeOrg) ListCompanies(context.Context, authz.Scoped) ([]organization.Company, error) {
 	return []organization.Company{{ID: companyID, Code: "PT-A", Name: "PT A", IsActive: true, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}}, f.err
 }
-func (f *fakeOrg) GetCompany(_ context.Context, id uuid.UUID) (organization.Company, error) {
-	return organization.Company{ID: id, Code: "PT-A", Name: "PT A", Version: 1}, f.err
+func (f *fakeOrg) GetCompany(_ context.Context, _ authz.Scoped, id uuid.UUID) (organization.Company, error) {
+	return organization.Company{ID: id, Code: "PT-A", Name: "PT A", Version: 1}, f.readErr
 }
 func (f *fakeOrg) CreateCompany(_ context.Context, in organization.CompanyInput) (organization.Company, error) {
 	f.gotCompany = in
@@ -53,15 +57,15 @@ func (f *fakeOrg) UpdateCompany(_ context.Context, id uuid.UUID, v int32, in org
 }
 func (f *fakeOrg) DeleteCompany(context.Context, uuid.UUID) error { return f.err }
 
-func (f *fakeOrg) ListSites(_ context.Context, c uuid.UUID) ([]organization.Site, error) {
+func (f *fakeOrg) ListSites(_ context.Context, _ authz.Scoped, c uuid.UUID) ([]organization.Site, error) {
 	f.gotCompanyID = c
 	return []organization.Site{
 		{ID: parentID, CompanyID: c, Code: "KP", Name: "Kantor Pusat", Version: 1},
 		{ID: siteID, CompanyID: c, ParentSiteID: &parentID, Code: "CB", Name: "Cabang", Version: 1},
 	}, f.err
 }
-func (f *fakeOrg) GetSite(_ context.Context, id uuid.UUID) (organization.Site, error) {
-	return organization.Site{ID: id, CompanyID: companyID}, f.err
+func (f *fakeOrg) GetSite(_ context.Context, _ authz.Scoped, id uuid.UUID) (organization.Site, error) {
+	return organization.Site{ID: id, CompanyID: companyID, Version: f.version}, f.readErr
 }
 func (f *fakeOrg) CreateSite(_ context.Context, c uuid.UUID, in organization.SiteInput) (organization.Site, error) {
 	f.gotCompanyID, f.gotSite = c, in
@@ -72,16 +76,16 @@ func (f *fakeOrg) UpdateSite(_ context.Context, id uuid.UUID, v int32, in organi
 	return organization.Site{ID: id, CompanyID: companyID, ParentSiteID: in.ParentSiteID, Version: v + 1}, f.err
 }
 func (f *fakeOrg) DeleteSite(context.Context, uuid.UUID) error { return f.err }
-func (f *fakeOrg) SiteSubtree(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+func (f *fakeOrg) SiteSubtree(_ context.Context, _ authz.Scoped, id uuid.UUID) ([]uuid.UUID, error) {
 	return []uuid.UUID{id, siteID}, f.err
 }
 
-func (f *fakeOrg) ListDepartments(_ context.Context, c uuid.UUID) ([]organization.Department, error) {
+func (f *fakeOrg) ListDepartments(_ context.Context, _ authz.Scoped, c uuid.UUID) ([]organization.Department, error) {
 	f.gotCompanyID = c
 	return nil, f.err
 }
-func (f *fakeOrg) GetDepartment(_ context.Context, id uuid.UUID) (organization.Department, error) {
-	return organization.Department{ID: id}, f.err
+func (f *fakeOrg) GetDepartment(_ context.Context, _ authz.Scoped, id uuid.UUID) (organization.Department, error) {
+	return organization.Department{ID: id}, f.readErr
 }
 func (f *fakeOrg) CreateDepartment(_ context.Context, c uuid.UUID, in organization.DepartmentInput) (organization.Department, error) {
 	f.gotCompanyID, f.gotDept = c, in
@@ -102,7 +106,7 @@ func serve(t *testing.T, org Organization, method, path, body string) *httptest.
 		fixedResolver{auth.User{ID: uuid.New()}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, &fakeEmployees{}, quiet)
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{grants: tenantGrants(authz.OrgRead, authz.OrgManage)}, &fakeEmployees{}, quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -268,7 +272,7 @@ func TestStoreErrorsMapToStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.code+"/"+tt.err.Error(), func(t *testing.T) {
-			rec := serve(t, &fakeOrg{err: tt.err}, http.MethodPut, "/api/v1/sites/"+siteID.String(), upd)
+			rec := serve(t, &fakeOrg{err: tt.err, version: 2}, http.MethodPut, "/api/v1/sites/"+siteID.String(), upd)
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.status)
 			}
@@ -308,7 +312,7 @@ func TestMissingCompanyIsFieldError(t *testing.T) {
 }
 
 func TestUpdateSiteMovesUnderParent(t *testing.T) {
-	f := &fakeOrg{}
+	f := &fakeOrg{version: 2}
 	rec := serve(t, f, http.MethodPut, "/api/v1/sites/"+siteID.String(),
 		`{"parent_site_id":"`+parentID.String()+`","code":"CB","name":"Cabang","is_active":true,"version":2}`)
 	if rec.Code != http.StatusOK {
@@ -320,7 +324,7 @@ func TestUpdateSiteMovesUnderParent(t *testing.T) {
 }
 
 func TestUpdateSitePassesVersionAndParent(t *testing.T) {
-	f := &fakeOrg{}
+	f := &fakeOrg{version: 4}
 	rec := serve(t, f, http.MethodPut, "/api/v1/sites/"+siteID.String(),
 		`{"parent_site_id":null,"code":"CB","name":"Cabang","is_active":false,"version":4}`)
 	if rec.Code != http.StatusOK {
@@ -349,5 +353,30 @@ func TestDeleteAndSubtree(t *testing.T) {
 	}
 	if ids := decode(t, rec)["site_ids"].([]any); len(ids) != 2 || ids[0] != parentID.String() {
 		t.Fatalf("site_ids = %v", ids)
+	}
+}
+
+// Writes that change what grants reach drop the cached grants; failed ones
+// leave the cache alone.
+func TestSiteWritesInvalidateGrants(t *testing.T) {
+	quiet := slog.New(slog.DiscardHandler)
+	authn := auth.Middleware(
+		fixedVerifier{auth.Identity{Subject: "s", Tenant: tenant.MustParse("0b9f1a52-4a43-4a8e-9d55-2d1f2b2c9a01")}},
+		fixedResolver{auth.User{ID: uuid.New()}},
+		quiet,
+	)
+	for _, c := range []struct {
+		err  error
+		want int
+	}{{nil, 1}, {organization.ErrInUse, 0}} {
+		acc := &fakeAccess{grants: tenantGrants(authz.OrgRead, authz.OrgManage)}
+		h := NewRouter(fakePinger{}, authn, &fakeOrg{err: c.err}, acc, &fakeEmployees{}, quiet)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v1/sites/"+uuid.NewString(), nil)
+		req.Header.Set("Authorization", "Bearer x")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if acc.invalidated != c.want {
+			t.Errorf("err %v: %d %s, invalidated %d, want %d", c.err, rec.Code, rec.Body, acc.invalidated, c.want)
+		}
 	}
 }

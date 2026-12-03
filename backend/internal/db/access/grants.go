@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -70,6 +71,10 @@ func LoadGrants(ctx context.Context, tx db.Tx, user uuid.UUID) (authz.Grants, er
 	if len(assignments) == 0 {
 		return authz.Grants{}, nil
 	}
+	employee, err := linkedEmployee(ctx, tx, user)
+	if err != nil {
+		return authz.Grants{}, fmt.Errorf("load linked employee: %w", err)
+	}
 
 	roles := make([]uuid.UUID, 0, len(assignments))
 	for _, a := range assignments {
@@ -89,7 +94,7 @@ func LoadGrants(ctx context.Context, tx db.Tx, user uuid.UUID) (authz.Grants, er
 			list = append(list, g)
 		}
 	}
-	return authz.NewGrants(list), nil
+	return authz.NewGrants(list).WithEmployee(employee), nil
 }
 
 // CacheTTL bounds how stale cached grants may be: a revoked permission
@@ -113,7 +118,8 @@ type cacheEntry struct {
 // Resolver hands out a user's grants, cached for CacheTTL per (tenant,
 // user). Every role or assignment write through Store bumps the tenant's
 // generation, so this instance sees the change at once; other instances
-// see it when their entry expires. Site moves and user status changes are
+// see it when their entry expires. Site and employee writes through the API
+// call InvalidateTenant too. User status changes are
 // not tracked; they take effect within CacheTTL.
 //
 // Do not call Grants inside db.InTx (it opens its own transaction); inside
@@ -190,4 +196,19 @@ func derefID(id *uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *id
+}
+
+// linkedEmployee reads the active employee linked to user. No link, or a
+// deactivated employee, is the zero Employee (deny by default).
+func linkedEmployee(ctx context.Context, tx db.Tx, user uuid.UUID) (authz.Employee, error) {
+	var e authz.Employee
+	err := tx.QueryRow(ctx, `
+		SELECT e.id, e.department_id
+		  FROM public.users u
+		  JOIN public.employees e ON e.tenant_id = u.tenant_id AND e.id = u.employee_id
+		 WHERE u.id = $1 AND e.is_active`, user).Scan(&e.ID, &e.DepartmentID)
+	if errors.Is(err, db.ErrNoRows) {
+		return authz.Employee{}, nil
+	}
+	return e, err
 }

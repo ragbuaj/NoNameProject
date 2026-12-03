@@ -11,27 +11,28 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 )
 
 // Organization is the organization store the handlers use
 // (*organization.Store in production, a fake in unit tests).
 type Organization interface {
-	ListCompanies(ctx context.Context) ([]organization.Company, error)
-	GetCompany(ctx context.Context, id uuid.UUID) (organization.Company, error)
+	ListCompanies(ctx context.Context, scope authz.Scoped) ([]organization.Company, error)
+	GetCompany(ctx context.Context, scope authz.Scoped, id uuid.UUID) (organization.Company, error)
 	CreateCompany(ctx context.Context, in organization.CompanyInput) (organization.Company, error)
 	UpdateCompany(ctx context.Context, id uuid.UUID, version int32, in organization.CompanyInput) (organization.Company, error)
 	DeleteCompany(ctx context.Context, id uuid.UUID) error
 
-	ListSites(ctx context.Context, companyID uuid.UUID) ([]organization.Site, error)
-	GetSite(ctx context.Context, id uuid.UUID) (organization.Site, error)
+	ListSites(ctx context.Context, scope authz.Scoped, companyID uuid.UUID) ([]organization.Site, error)
+	GetSite(ctx context.Context, scope authz.Scoped, id uuid.UUID) (organization.Site, error)
 	CreateSite(ctx context.Context, companyID uuid.UUID, in organization.SiteInput) (organization.Site, error)
 	UpdateSite(ctx context.Context, id uuid.UUID, version int32, in organization.SiteInput) (organization.Site, error)
 	DeleteSite(ctx context.Context, id uuid.UUID) error
-	SiteSubtree(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error)
+	SiteSubtree(ctx context.Context, scope authz.Scoped, id uuid.UUID) ([]uuid.UUID, error)
 
-	ListDepartments(ctx context.Context, companyID uuid.UUID) ([]organization.Department, error)
-	GetDepartment(ctx context.Context, id uuid.UUID) (organization.Department, error)
+	ListDepartments(ctx context.Context, scope authz.Scoped, companyID uuid.UUID) ([]organization.Department, error)
+	GetDepartment(ctx context.Context, scope authz.Scoped, id uuid.UUID) (organization.Department, error)
 	CreateDepartment(ctx context.Context, companyID uuid.UUID, in organization.DepartmentInput) (organization.Department, error)
 	UpdateDepartment(ctx context.Context, id uuid.UUID, version int32, in organization.DepartmentInput) (organization.Department, error)
 	DeleteDepartment(ctx context.Context, id uuid.UUID) error
@@ -40,37 +41,63 @@ type Organization interface {
 // maxBodyBytes caps request bodies; organization records are tiny.
 const maxBodyBytes = 16 << 10
 
-// orgHandlers serves /api/v1/companies, /sites and /departments. Every route
-// runs behind the auth middleware, so the caller is signed in and the
-// tenant comes from the verified token; RLS keeps each query in that tenant.
-//
-// AUTHZ(#9/#10): there is no per-permission check yet. Each handler marks
-// where it goes with an AUTHZ comment naming the permission; until then any
-// signed-in user of the tenant can read and change organization data.
+// orgHandlers serves /api/v1/companies, /sites and /departments. Reading
+// needs org.read and returns only what that grant reaches; writing needs
+// org.manage over the record. A record the caller cannot see is "not found";
+// one they can see but not change is "forbidden" (docs/authz.md).
 type orgHandlers struct {
-	store Organization
-	log   *slog.Logger
+	store  Organization
+	access Access
+	log    *slog.Logger
 }
 
-func (h orgHandlers) register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/companies", h.listCompanies)
-	mux.HandleFunc("POST /api/v1/companies", h.createCompany)
-	mux.HandleFunc("GET /api/v1/companies/{id}", h.getCompany)
-	mux.HandleFunc("PUT /api/v1/companies/{id}", h.updateCompany)
-	mux.HandleFunc("DELETE /api/v1/companies/{id}", h.deleteCompany)
+func (h orgHandlers) register(rs *routes) {
+	read, manage := held(authz.OrgRead), held(authz.OrgManage)
 
-	mux.HandleFunc("GET /api/v1/sites", h.listSites)
-	mux.HandleFunc("POST /api/v1/sites", h.createSite)
-	mux.HandleFunc("GET /api/v1/sites/{id}", h.getSite)
-	mux.HandleFunc("PUT /api/v1/sites/{id}", h.updateSite)
-	mux.HandleFunc("DELETE /api/v1/sites/{id}", h.deleteSite)
-	mux.HandleFunc("GET /api/v1/sites/{id}/subtree", h.siteSubtree)
+	rs.handle("GET /api/v1/companies", read, plain(h.listCompanies))
+	rs.handle("POST /api/v1/companies", tenantWide(authz.OrgManage), plain(h.createCompany))
+	rs.handle("GET /api/v1/companies/{id}", read, plain(h.getCompany))
+	rs.handle("PUT /api/v1/companies/{id}", manage, plain(h.updateCompany))
+	rs.handle("DELETE /api/v1/companies/{id}", manage, plain(h.deleteCompany))
 
-	mux.HandleFunc("GET /api/v1/departments", h.listDepartments)
-	mux.HandleFunc("POST /api/v1/departments", h.createDepartment)
-	mux.HandleFunc("GET /api/v1/departments/{id}", h.getDepartment)
-	mux.HandleFunc("PUT /api/v1/departments/{id}", h.updateDepartment)
-	mux.HandleFunc("DELETE /api/v1/departments/{id}", h.deleteDepartment)
+	rs.handle("GET /api/v1/sites", read, plain(h.listSites))
+	rs.handle("POST /api/v1/sites", manage, plain(h.createSite))
+	rs.handle("GET /api/v1/sites/{id}", read, plain(h.getSite))
+	rs.handle("PUT /api/v1/sites/{id}", manage, plain(h.updateSite))
+	rs.handle("DELETE /api/v1/sites/{id}", manage, plain(h.deleteSite))
+	rs.handle("GET /api/v1/sites/{id}/subtree", read, plain(h.siteSubtree))
+
+	rs.handle("GET /api/v1/departments", read, plain(h.listDepartments))
+	rs.handle("POST /api/v1/departments", manage, plain(h.createDepartment))
+	rs.handle("GET /api/v1/departments/{id}", read, plain(h.getDepartment))
+	rs.handle("PUT /api/v1/departments/{id}", manage, plain(h.updateDepartment))
+	rs.handle("DELETE /api/v1/departments/{id}", manage, plain(h.deleteDepartment))
+}
+
+// ------------------------------------------------------------------- scope
+
+// readScope is what the caller may read of t.
+func readScope(r *http.Request, t authz.DataType) authz.Scoped {
+	return authz.Filter(r.Context(), authz.OrgRead, t)
+}
+
+// seenScope is what a write may be aimed at: records the caller may read or
+// manage. Anything else is "not found".
+func seenScope(r *http.Request, t authz.DataType) authz.Scoped {
+	read := readScope(r, t)
+	// Context rows are readable from a site grant, not manageable.
+	t.ReadableFromSite = false
+	return read.Or(authz.Filter(r.Context(), authz.OrgManage, t))
+}
+
+// mayManage reports whether the caller has org.manage over record, answering
+// 403 when not.
+func mayManage(w http.ResponseWriter, r *http.Request, record authz.Record) bool {
+	if authz.Can(r.Context(), authz.OrgManage, record) {
+		return true
+	}
+	writeErr(w, http.StatusForbidden, "forbidden")
+	return false
 }
 
 // ------------------------------------------------------------------ JSON
@@ -158,8 +185,7 @@ type departmentBody struct {
 // --------------------------------------------------------------- companies
 
 func (h orgHandlers) listCompanies(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
-	list, err := h.store.ListCompanies(r.Context())
+	list, err := h.store.ListCompanies(r.Context(), readScope(r, organization.CompanyData))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -168,12 +194,11 @@ func (h orgHandlers) listCompanies(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) getCompany(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	c, err := h.store.GetCompany(r.Context(), id)
+	c, err := h.store.GetCompany(r.Context(), readScope(r, organization.CompanyData), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -182,7 +207,6 @@ func (h orgHandlers) getCompany(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) createCompany(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
 	var b companyBody
 	if !decodeBody(w, r, &b) {
 		return
@@ -202,9 +226,22 @@ func (h orgHandlers) createCompany(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toCompanyJSON(c))
 }
 
-func (h orgHandlers) updateCompany(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
+// managedCompany is the company in the path, if the caller may change it;
+// otherwise it has answered.
+func (h orgHandlers) managedCompany(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, ok := pathID(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if _, err := h.store.GetCompany(r.Context(), seenScope(r, organization.CompanyData), id); err != nil {
+		h.fail(w, r, err)
+		return uuid.Nil, false
+	}
+	return id, mayManage(w, r, organization.CompanyRecord(id))
+}
+
+func (h orgHandlers) updateCompany(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.managedCompany(w, r)
 	if !ok {
 		return
 	}
@@ -227,8 +264,23 @@ func (h orgHandlers) updateCompany(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) deleteCompany(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
-	h.delete(w, r, h.store.DeleteCompany)
+	if id, ok := h.managedCompany(w, r); ok {
+		h.delete(w, r, id, h.store.DeleteCompany)
+	}
+}
+
+// seesCompany checks the company a new or listed record names: one outside
+// scope is reported like one that does not exist.
+func (h orgHandlers) seesCompany(w http.ResponseWriter, r *http.Request, scope authz.Scoped, id uuid.UUID) bool {
+	_, err := h.store.GetCompany(r.Context(), scope, id)
+	if errors.Is(err, organization.ErrNotFound) {
+		err = organization.ErrCompanyNotFound
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	return true
 }
 
 func companyInput(b companyBody) (organization.CompanyInput, organization.FieldErrors) {
@@ -238,15 +290,14 @@ func companyInput(b companyBody) (organization.CompanyInput, organization.FieldE
 
 // -------------------------------------------------------------------- sites
 
+// listSites returns only the sites in scope, not their ancestors: the client
+// shows a site whose parent is absent as a root.
 func (h orgHandlers) listSites(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read. Once scopes exist, a user limited to some
-	// sites still needs the whole tree for context; decide then whether to
-	// return only allowed sites plus their ancestors.
 	companyID, ok := queryCompanyID(w, r)
-	if !ok {
+	if !ok || !h.seesCompany(w, r, readScope(r, organization.CompanyData), companyID) {
 		return
 	}
-	list, err := h.store.ListSites(r.Context(), companyID)
+	list, err := h.store.ListSites(r.Context(), readScope(r, organization.SiteData), companyID)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -255,12 +306,11 @@ func (h orgHandlers) listSites(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) getSite(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	x, err := h.store.GetSite(r.Context(), id)
+	x, err := h.store.GetSite(r.Context(), readScope(r, organization.SiteData), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -269,7 +319,6 @@ func (h orgHandlers) getSite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) createSite(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
 	var b siteBody
 	if !decodeBody(w, r, &b) {
 		return
@@ -284,20 +333,59 @@ func (h orgHandlers) createSite(w http.ResponseWriter, r *http.Request) {
 	if !validOrReport(w, errs) {
 		return
 	}
+	if !h.seesCompany(w, r, seenScope(r, organization.CompanyData), *b.CompanyID) ||
+		!h.mayAddSite(w, r, *b.CompanyID, in.ParentSiteID) {
+		return
+	}
 	x, err := h.store.CreateSite(r.Context(), *b.CompanyID, in)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	h.access.Invalidate(r.Context()) // "with descendants" grants gained a site
 	writeJSON(w, http.StatusCreated, toSiteJSON(x))
 }
 
-// updateSite replaces the editable fields. A different parent_site_id moves
-// the site with its subtree; null makes it a root.
-func (h orgHandlers) updateSite(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage. A move changes who sees the subtree
-	// (scope "with descendants"), so it may need its own permission.
+// mayAddSite: a root site is a company-level change; a child needs
+// org.manage over the parent including what is added below it.
+func (h orgHandlers) mayAddSite(w http.ResponseWriter, r *http.Request, company uuid.UUID, parentID *uuid.UUID) bool {
+	if parentID == nil {
+		return mayManage(w, r, organization.CompanyRecord(company))
+	}
+	parent, err := h.store.GetSite(r.Context(), seenScope(r, organization.SiteData), *parentID)
+	if errors.Is(err, organization.ErrNotFound) || (err == nil && parent.CompanyID != company) {
+		err = organization.ErrInvalidParent
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	if !authz.GrantsFrom(r.Context()).CanBelow(authz.OrgManage, parent.Record()) {
+		writeErr(w, http.StatusForbidden, "forbidden")
+		return false
+	}
+	return true
+}
+
+// managedSite is the site in the path, if the caller may change it.
+func (h orgHandlers) managedSite(w http.ResponseWriter, r *http.Request) (organization.Site, bool) {
 	id, ok := pathID(w, r)
+	if !ok {
+		return organization.Site{}, false
+	}
+	cur, err := h.store.GetSite(r.Context(), seenScope(r, organization.SiteData), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return organization.Site{}, false
+	}
+	return cur, mayManage(w, r, cur.Record())
+}
+
+// updateSite replaces the editable fields. A different parent_site_id moves
+// the site with its subtree; null makes it a root. A move changes who sees
+// the subtree, so it needs org.manage over the whole company.
+func (h orgHandlers) updateSite(w http.ResponseWriter, r *http.Request) {
+	cur, ok := h.managedSite(w, r)
 	if !ok {
 		return
 	}
@@ -317,28 +405,45 @@ func (h orgHandlers) updateSite(w http.ResponseWriter, r *http.Request) {
 	if !validOrReport(w, errs) {
 		return
 	}
-	x, err := h.store.UpdateSite(r.Context(), id, *b.Version, in)
+	// The parent is compared with the version the caller names, so a
+	// concurrent move cannot turn an edit into an unchecked move.
+	if cur.Version != *b.Version {
+		h.fail(w, r, organization.ErrVersionConflict)
+		return
+	}
+	if !sameID(cur.ParentSiteID, in.ParentSiteID) && !mayManage(w, r, organization.CompanyRecord(cur.CompanyID)) {
+		return
+	}
+	x, err := h.store.UpdateSite(r.Context(), cur.ID, *b.Version, in)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	h.access.Invalidate(r.Context())
 	writeJSON(w, http.StatusOK, toSiteJSON(x))
 }
 
-func (h orgHandlers) deleteSite(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
-	h.delete(w, r, h.store.DeleteSite)
+func sameID(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
-// siteSubtree lists the site and every site below it: the expansion that
-// scope "with descendants" (#9, #10) uses.
+func (h orgHandlers) deleteSite(w http.ResponseWriter, r *http.Request) {
+	if cur, ok := h.managedSite(w, r); ok && h.delete(w, r, cur.ID, h.store.DeleteSite) {
+		h.access.Invalidate(r.Context())
+	}
+}
+
+// siteSubtree lists the site and every site below it, within the caller's
+// scope.
 func (h orgHandlers) siteSubtree(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	ids, err := h.store.SiteSubtree(r.Context(), id)
+	ids, err := h.store.SiteSubtree(r.Context(), readScope(r, organization.SiteData), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -359,12 +464,11 @@ func siteInput(b siteBody) (organization.SiteInput, organization.FieldErrors) {
 // -------------------------------------------------------------- departments
 
 func (h orgHandlers) listDepartments(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
 	companyID, ok := queryCompanyID(w, r)
-	if !ok {
+	if !ok || !h.seesCompany(w, r, readScope(r, organization.CompanyData), companyID) {
 		return
 	}
-	list, err := h.store.ListDepartments(r.Context(), companyID)
+	list, err := h.store.ListDepartments(r.Context(), readScope(r, organization.DepartmentData), companyID)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -373,12 +477,11 @@ func (h orgHandlers) listDepartments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) getDepartment(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.read
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	d, err := h.store.GetDepartment(r.Context(), id)
+	d, err := h.store.GetDepartment(r.Context(), readScope(r, organization.DepartmentData), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -387,7 +490,6 @@ func (h orgHandlers) getDepartment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) createDepartment(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
 	var b departmentBody
 	if !decodeBody(w, r, &b) {
 		return
@@ -402,6 +504,10 @@ func (h orgHandlers) createDepartment(w http.ResponseWriter, r *http.Request) {
 	if !validOrReport(w, errs) {
 		return
 	}
+	if !h.seesCompany(w, r, seenScope(r, organization.CompanyData), *b.CompanyID) ||
+		!mayManage(w, r, organization.CompanyRecord(*b.CompanyID)) {
+		return
+	}
 	d, err := h.store.CreateDepartment(r.Context(), *b.CompanyID, in)
 	if err != nil {
 		h.fail(w, r, err)
@@ -410,9 +516,23 @@ func (h orgHandlers) createDepartment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toDepartmentJSON(d))
 }
 
-func (h orgHandlers) updateDepartment(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
+// managedDepartment is managedCompany for departments, which are managed at
+// company level.
+func (h orgHandlers) managedDepartment(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, ok := pathID(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	d, err := h.store.GetDepartment(r.Context(), seenScope(r, organization.DepartmentData), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return uuid.Nil, false
+	}
+	return id, mayManage(w, r, organization.CompanyRecord(d.CompanyID))
+}
+
+func (h orgHandlers) updateDepartment(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.managedDepartment(w, r)
 	if !ok {
 		return
 	}
@@ -438,8 +558,9 @@ func (h orgHandlers) updateDepartment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h orgHandlers) deleteDepartment(w http.ResponseWriter, r *http.Request) {
-	// AUTHZ(#9/#10): org.manage
-	h.delete(w, r, h.store.DeleteDepartment)
+	if id, ok := h.managedDepartment(w, r); ok {
+		h.delete(w, r, id, h.store.DeleteDepartment)
+	}
 }
 
 func departmentInput(b departmentBody) (organization.DepartmentInput, organization.FieldErrors) {
@@ -449,17 +570,15 @@ func departmentInput(b departmentBody) (organization.DepartmentInput, organizati
 
 // ------------------------------------------------------------------ helpers
 
-func (h orgHandlers) delete(w http.ResponseWriter, r *http.Request, del func(context.Context, uuid.UUID) error) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
+// delete runs del and answers; true means the record is gone.
+func (h orgHandlers) delete(w http.ResponseWriter, r *http.Request, id uuid.UUID, del func(context.Context, uuid.UUID) error) bool {
 	if err := del(r.Context(), id); err != nil {
 		h.fail(w, r, err)
-		return
+		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 // errorResponse is the one error shape of the API: a stable code for the

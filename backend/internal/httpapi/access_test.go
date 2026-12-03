@@ -19,8 +19,9 @@ import (
 
 // fakeAccess returns grants and err, and records the last input.
 type fakeAccess struct {
-	grants authz.Grants
-	err    error
+	invalidated int
+	grants      authz.Grants
+	err         error
 
 	gotActor      uuid.UUID
 	gotVersion    int32
@@ -36,6 +37,7 @@ var (
 )
 
 func (f *fakeAccess) Grants(context.Context, uuid.UUID) (authz.Grants, error) { return f.grants, nil }
+func (f *fakeAccess) Invalidate(context.Context)                              { f.invalidated++ }
 func (f *fakeAccess) ListRoles(context.Context) ([]access.Role, error) {
 	return []access.Role{{ID: roleID, Name: "Viewer", BuiltinKey: authz.BuiltinViewer,
 		Permissions: []access.RolePermission{{Code: authz.AssetRead, DataScope: authz.DataScopeAll}}, Version: 1}}, f.err
@@ -96,9 +98,9 @@ func serveAccess(t *testing.T, acc *fakeAccess, method, path, body string) *http
 	return rec
 }
 
-type route struct{ method, path string }
+type routeCase struct{ method, path string }
 
-var accessRoutes = []route{
+var accessRoutes = []routeCase{
 	{http.MethodGet, "/api/v1/permissions"},
 	{http.MethodGet, "/api/v1/roles"},
 	{http.MethodPost, "/api/v1/roles"},
@@ -133,7 +135,7 @@ func TestAccessRoutesNeedTenantWideRoleManage(t *testing.T) {
 
 func TestAccessRoutesRequireAuth(t *testing.T) {
 	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{grants: adminGrants()}, &fakeEmployees{}, slog.New(slog.DiscardHandler))
-	for _, rt := range append(accessRoutes, route{http.MethodGet, "/api/v1/me/permissions"}) {
+	for _, rt := range append(accessRoutes, routeCase{http.MethodGet, "/api/v1/me/permissions"}) {
 		req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.path, nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
