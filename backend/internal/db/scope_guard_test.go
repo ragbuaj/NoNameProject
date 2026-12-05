@@ -20,6 +20,8 @@ var unscoped = map[string]string{
 	"access.ListUsers":          "tenant-level data; route needs tenant-wide role.manage",
 	"categories.ListCategories": "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
 	"categories.GetCategory":    "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
+	"vendors.ListVendors":       "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
+	"vendors.GetVendor":         "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
 	"employees.LinkableUsers":   "accounts are tenant-level; route needs tenant-wide user.manage",
 }
 
