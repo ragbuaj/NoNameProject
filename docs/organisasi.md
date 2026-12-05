@@ -82,4 +82,4 @@ Menu **Organisasi** (`/master/organisasi`, desktop-first): daftar perusahaan di 
 - Cek izin per aksi dan scope data: lihat [authz.md](authz.md).
 - **Audit log** perubahan master data (modul audit belum ada).
 - **Pagination** daftar site: sekarang satu perusahaan dikirim utuh untuk menggambar pohon.
-- **Lokasi** (gedung › lantai › ruang, gudang) di bawah site: issue terpisah.
+- **Lokasi** (gedung › lantai › ruang, gudang) di bawah site: lihat [lokasi.md](lokasi.md).

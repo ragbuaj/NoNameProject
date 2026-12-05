@@ -4,65 +4,17 @@ import { Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useLoad } from '@/components/useLoad'
+import { LoadStatus } from '@/components/load'
+import { buildTree, pathLabel, subtreeIds } from '@/components/tree/tree'
+import { TreeSelect } from '@/components/tree/TreeSelect'
+import { TreeView } from '@/components/tree/TreeView'
 
-import { errorMessage, orgApi, type Company, type Department, type Site, type SiteInput } from './api'
-import { inputClass } from './form'
+import { orgApi, type Company, type Department, type Site, type SiteInput } from './api'
 import { Field, RecordForm } from './RecordForm'
-import { SiteTree } from './SiteTree'
-import { buildTree, flatten, pathLabel, subtreeIds } from './tree'
-
-type Load<T> = { kind: 'loading' } | { kind: 'ok'; data: T } | { kind: 'error'; message: string }
-
-/**
- * Loads with fetcher whenever its identity changes; reload() fetches again.
- * While a reload of the same fetcher runs, the previous data stays on screen.
- */
-function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>) {
-  const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{ fetcher: typeof fetcher; attempt: number; load: Load<T> } | null>(null)
-  useEffect(() => {
-    const ctrl = new AbortController()
-    fetcher(ctrl.signal)
-      .then((data) => setResult({ fetcher, attempt, load: { kind: 'ok', data } }))
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setResult({ fetcher, attempt, load: { kind: 'error', message: errorMessage(err) } })
-      })
-    return () => ctrl.abort()
-  }, [fetcher, attempt])
-  const reload = useCallback(() => setAttempt((n) => n + 1), [])
-
-  let state: Load<T> = { kind: 'loading' }
-  if (result && result.fetcher === fetcher) {
-    if (result.attempt === attempt || result.load.kind === 'ok') state = result.load
-  }
-  return [state, reload] as const
-}
-
-function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void }) {
-  if (state.kind === 'loading') {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Memuat…
-      </p>
-    )
-  }
-  if (state.kind === 'error') {
-    return (
-      <div className="space-y-2">
-        <p role="alert" className="text-sm text-destructive">
-          {state.message}
-        </p>
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          Coba lagi
-        </Button>
-      </div>
-    )
-  }
-  return null
-}
 
 const emptyInput = { code: '', name: '', is_active: true }
+const parentOfSite = (s: Site) => s.parent_site_id
 
 /** Master data → Organisasi: companies, the site tree, departments. */
 export function OrganizationPage({ token }: { token: string }) {
@@ -95,7 +47,7 @@ export function OrganizationPage({ token }: { token: string }) {
           </Button>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Status state={companies} onRetry={reloadCompanies} />
+          <LoadStatus state={companies} onRetry={reloadCompanies} />
           {companies.kind === 'ok' && list.length === 0 && mode !== 'new' && (
             <p className="text-sm text-muted-foreground">Belum ada perusahaan yang bisa Anda lihat.</p>
           )}
@@ -254,8 +206,7 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
   const [creating, setCreating] = useState(false)
 
   const list = useMemo(() => (sites.kind === 'ok' ? sites.data : []), [sites])
-  const roots = useMemo(() => buildTree(list), [list])
-  const ordered = useMemo(() => flatten(roots), [roots])
+  const roots = useMemo(() => buildTree(list, parentOfSite), [list])
   const selected = list.find((s) => s.id === selectedId) ?? null
 
   return (
@@ -267,11 +218,11 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
             <Plus /> Tambah site
           </Button>
         </div>
-        <Status state={sites} onRetry={reload} />
+        <LoadStatus state={sites} onRetry={reload} />
         {sites.kind === 'ok' && list.length === 0 && (
           <p className="text-sm text-muted-foreground">Belum ada site. Tambahkan kantor pusat lebih dulu.</p>
         )}
-        <SiteTree
+        <TreeView
           roots={roots}
           selectedId={selectedId}
           label={`Site ${company.name}`}
@@ -288,7 +239,6 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
             key={`new-${selectedId ?? ''}`}
             title={selected ? `Site baru di bawah ${selected.name}` : 'Site baru'}
             sites={list}
-            ordered={ordered.map((n) => n.site)}
             initial={{ ...emptyInput, parent_site_id: selected?.id ?? null }}
             onCancel={() => setCreating(false)}
             onSubmit={async (input) => {
@@ -303,7 +253,6 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
             key={`${selected.id}-${selected.version}`}
             title="Ubah site"
             sites={list}
-            ordered={ordered.map((n) => n.site)}
             editing={selected}
             initial={{
               code: selected.code,
@@ -332,7 +281,6 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
 function SiteForm({
   title,
   sites,
-  ordered,
   editing,
   initial,
   onSubmit,
@@ -341,7 +289,6 @@ function SiteForm({
 }: {
   title: string
   sites: Site[]
-  ordered: Site[]
   editing?: Site
   initial: SiteInput
   onSubmit: (input: SiteInput) => Promise<void>
@@ -350,15 +297,10 @@ function SiteForm({
 }) {
   // A site cannot move under itself or its own descendants; the server
   // refuses that too, this only keeps them out of the list.
-  const blocked = useMemo(() => (editing ? subtreeIds(sites, editing.id) : new Set<string>()), [sites, editing])
-  const depth = useMemo(() => {
-    const byId = new Map(sites.map((s) => [s.id, s]))
-    return (s: Site) => {
-      let d = 0
-      for (let p = s.parent_site_id; p && d < 100; p = byId.get(p)?.parent_site_id ?? null) d++
-      return d
-    }
-  }, [sites])
+  const blocked = useMemo(
+    () => (editing ? subtreeIds(sites, parentOfSite, editing.id) : new Set<string>()),
+    [sites, editing],
+  )
 
   return (
     <RecordForm<SiteInput>
@@ -373,27 +315,18 @@ function SiteForm({
         <Field
           label="Induk"
           error={errors.parent_site_id}
-          hint={value.parent_site_id ? pathLabel(sites, value.parent_site_id) : 'Site utama (tanpa induk)'}
+          hint={value.parent_site_id ? pathLabel(sites, parentOfSite, value.parent_site_id) : 'Site utama (tanpa induk)'}
         >
           {(p) => (
-            <select
+            <TreeSelect
               {...p}
-              className={inputClass}
-              value={value.parent_site_id ?? ''}
-              onChange={(e) => set({ ...value, parent_site_id: e.target.value || null })}
-            >
-              <option value="">— Tanpa induk (site utama) —</option>
-              {value.parent_site_id && !sites.some((s) => s.id === value.parent_site_id) && (
-                <option value={value.parent_site_id}>Induk di luar cakupan Anda</option>
-              )}
-              {ordered
-                .filter((s) => !blocked.has(s.id))
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {`${'  '.repeat(depth(s))}${s.name} (${s.code})`}
-                  </option>
-                ))}
-            </select>
+              items={sites}
+              parentOf={parentOfSite}
+              value={value.parent_site_id}
+              onChange={(parent_site_id) => set({ ...value, parent_site_id })}
+              emptyLabel="— Tanpa induk (site utama) —"
+              exclude={blocked}
+            />
           )}
         </Field>
       )}
@@ -419,7 +352,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
             <Plus /> Tambah departemen
           </Button>
         </div>
-        <Status state={departments} onRetry={reload} />
+        <LoadStatus state={departments} onRetry={reload} />
         {departments.kind === 'ok' && list.length === 0 && (
           <p className="text-sm text-muted-foreground">Belum ada departemen.</p>
         )}

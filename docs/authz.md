@@ -115,6 +115,7 @@ Export dan notifikasi memakai `Filter` yang sama dengan daftar di layar.
 | Data | Baca | Tulis |
 |---|---|---|
 | Perusahaan, site, departemen | `org.read` atau `org.manage`, sesuai scope | `org.manage`; buat perusahaan butuh se-tenant; pindah site dan kelola departemen butuh cakupan se-perusahaan |
+| Lokasi | `org.read` atau `location.manage`, sesuai site ([lokasi.md](lokasi.md)) | `location.manage` atas site-nya |
 | Pegawai | `masterdata.manage`, sesuai scope | `masterdata.manage` atas nilai lama dan baru; tautkan akun butuh `user.manage` se-tenant |
 | Role, penugasan, pengguna | `role.manage` se-tenant | sama |
 | Kategori aset | `asset.read`, `asset.manage`, atau `masterdata.manage` di cakupan mana pun (`heldAny`) | `masterdata.manage` se-tenant |
