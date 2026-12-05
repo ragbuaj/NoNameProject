@@ -150,6 +150,7 @@ func TestCategoryErrorMapping(t *testing.T) {
 		{categories.ErrCodeTaken, 409, `"code":"taken"`},
 		{categories.ErrVersionConflict, 409, "version_conflict"},
 		{categories.ErrInUse, 409, "in_use"},
+		{categories.ErrLimit, 409, "limit_reached"},
 		{categories.ErrBusy, 503, "busy"},
 		{&categories.FieldsError{Fields: map[string]string{"fields": "removed"}}, 422, `"fields":"removed"`},
 		{io.ErrUnexpectedEOF, 500, "internal"},

@@ -219,6 +219,20 @@ func TestLockForUseBlocksDefinitionChanges(t *testing.T) {
 	}
 }
 
+func TestCategoriesPerTenantAreCapped(t *testing.T) {
+	s, ctx := NewStore(appDB), ctxOf(tenantB)
+	if err := asOwner(context.Background(), tenantB, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `INSERT INTO public.asset_categories (code, name)
+			SELECT 'CAP' || i, 'n' FROM generate_series(1, $1::int) i`, MaxPerTenant)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateCategory(ctx, input("ONEMORE")); !errors.Is(err, ErrLimit) {
+		t.Errorf("create over the limit = %v", err)
+	}
+}
+
 // The constraints hold even without the Go checks.
 func TestDatabaseGuards(t *testing.T) {
 	for name, sql := range map[string]string{

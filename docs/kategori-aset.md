@@ -12,8 +12,10 @@ Migrasi `00006_asset_categories.sql`, mengikuti pola RLS di [multi-tenancy.md](m
 |---|---|
 | `code` | unik per tenant |
 | `name` | maks. 200 karakter |
-| `fields` | jsonb: array definisi field, maks. 50 (termasuk yang diarsipkan) |
+| `fields` | jsonb: array definisi field, maks. 50 (termasuk yang diarsipkan) dan 64 KB |
 | `is_active`, `version` | optimistic locking |
+
+Maks. 500 kategori per tenant (`409 limit_reached`), karena daftarnya tidak dipaginasi.
 
 ## Definisi field
 
@@ -29,7 +31,7 @@ Migrasi `00006_asset_categories.sql`, mengikuti pola RLS di [multi-tenancy.md](m
 | `choice` | string | salah satu `options` (maks. 100) |
 | `boolean` | `true`/`false` | `false` tetap dihitung terisi |
 
-`key`: huruf kecil, angka, garis bawah, diawali huruf, maks. 40.
+`key`: huruf kecil, angka, garis bawah, diawali huruf, maks. 40. `constructor` dan `prototype` ditolak (bentrok dengan objek JavaScript).
 
 ## Kalau definisi diubah setelah dipakai
 
@@ -54,9 +56,11 @@ cat, err := categories.LockForUse(ctx, tx, categoryID) // definisi tidak bisa be
 // tolak aset baru kalau !cat.IsActive
 values, problems := customfields.ValidateValues(cat.Fields, body, stored) // stored = nil untuk aset baru
 // problems: key field -> required | invalid | too_long | invalid_characters | archived | unknown
+// atau "_" -> too_many kalau key yang dikirim lebih dari 50
 // simpan values apa adanya
 ```
 
+- Set `lock_timeout` di transaksi itu dan jaga tetap pendek (import: per batch kecil). Share lock yang terus tumpang tindih bisa membuat edit kategori selalu `busy`.
 - `body` adalah seluruh objek `custom_fields` (ganti penuh). Field kosong tidak disimpan.
 - Kalau aset pindah kategori, tentukan dulu nilai lama mana yang ikut; `stored` hanya boleh berisi key milik kategori tujuan.
 - FK `(tenant_id, category_id)` ke `asset_categories (tenant_id, id)` membuat kategori yang dipakai tidak bisa dihapus (`409 in_use`). Beri index `(tenant_id, category_id)`.

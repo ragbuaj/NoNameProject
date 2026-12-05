@@ -3,6 +3,7 @@ package customfields
 import (
 	"encoding/json"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,8 @@ func TestValidateValues(t *testing.T) {
 			want: `{"chassis_no":"MH1","insured":false,"old_code":"X1"}`},
 		{name: "archived value cannot change", input: `{` + ok + `,"old_code":"X2"}`, previous: `{"old_code":"X1"}`,
 			errs: map[string]string{"old_code": "archived"}},
+		{name: "archived number written differently is unchanged", input: `{` + ok + `,"old_code":1.5}`, previous: `{"old_code":1.50}`,
+			want: `{"chassis_no":"MH1","insured":false,"old_code":1.50}`},
 		{name: "removed option stays while unchanged", input: `{` + ok + `,"fuel":"Gas"}`, previous: `{"fuel":"Gas"}`,
 			want: `{"chassis_no":"MH1","fuel":"Gas","insured":false}`},
 		{name: "removed option cannot be newly picked", input: `{` + ok + `,"fuel":"Gas"}`, previous: `{"fuel":"Bensin"}`,
@@ -107,6 +110,8 @@ func TestValidateDefs(t *testing.T) {
 		{name: "blank option", defs: choice(" "), errs: map[string]string{"fields.0.options": "invalid"}},
 		{name: "duplicate option", defs: choice("A", " A "), errs: map[string]string{"fields.0.options": "duplicate"}},
 		{name: "options on text", defs: []Def{{Key: "a", Label: "L", Type: TypeText, Options: []string{"x"}}}, errs: map[string]string{"fields.0.options": "not_allowed"}},
+		{name: "reserved key", defs: []Def{text("constructor")}, errs: map[string]string{"fields.0.key": "reserved"}},
+		{name: "too large", defs: bigDefs(), errs: map[string]string{"fields": "too_large"}},
 		{name: "too many", defs: make([]Def, MaxFields+1), errs: map[string]string{"fields": "too_many"}},
 	}
 	for _, tt := range tests {
@@ -115,6 +120,29 @@ func TestValidateDefs(t *testing.T) {
 				t.Errorf("errors = %v, want %v", got, tt.errs)
 			}
 		})
+	}
+}
+
+func bigDefs() []Def {
+	var options []string
+	for i := range MaxOptions {
+		options = append(options, strconv.Itoa(i)+strings.Repeat("x", 90))
+	}
+	out := make([]Def, 10)
+	for i := range out {
+		out[i] = Def{Key: "k" + strconv.Itoa(i), Label: "L", Type: TypeChoice, Options: options}
+	}
+	return out
+}
+
+func TestTooManyInputKeys(t *testing.T) {
+	input := map[string]json.RawMessage{}
+	for i := range MaxFields + 1 {
+		input["k"+strconv.Itoa(i)] = json.RawMessage(`1`)
+	}
+	_, errs := ValidateValues(defs(), input, nil)
+	if want := map[string]string{"_": "too_many"}; !maps.Equal(errs, want) {
+		t.Errorf("errors = %v, want %v", errs, want)
 	}
 }
 

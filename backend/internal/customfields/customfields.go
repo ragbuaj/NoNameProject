@@ -16,6 +16,7 @@ package customfields
 import (
 	"bytes"
 	"encoding/json"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,6 +55,9 @@ const (
 	MaxOptions  = 100
 	maxLabelLen = 100
 	maxTextLen  = 500
+	// maxDefsBytes bounds the stored JSON of one category's definitions, so
+	// a list of categories stays small.
+	maxDefsBytes = 64 << 10
 	// maxDigits: a browser keeps 15 significant digits exactly.
 	maxDigits = 15
 	// maxDecimals: smaller fractions are written as 1e-7 by browsers.
@@ -64,6 +68,10 @@ var (
 	keyPattern    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	numberPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 )
+
+// reservedKeys pass keyPattern but name members every JavaScript object
+// already has.
+var reservedKeys = map[string]bool{"constructor": true, "prototype": true}
 
 // Normalize returns a copy with labels and options trimmed.
 func Normalize(defs []Def) []Def {
@@ -90,6 +98,9 @@ func ValidateDefs(defs []Def) map[string]string {
 	if len(defs) > MaxFields {
 		return map[string]string{"fields": "too_many"}
 	}
+	if encoded, err := json.Marshal(defs); err != nil || len(encoded) > maxDefsBytes {
+		return map[string]string{"fields": "too_large"}
+	}
 	var errs map[string]string
 	seen := map[string]bool{}
 	for i, d := range defs {
@@ -102,6 +113,8 @@ func ValidateDefs(defs []Def) map[string]string {
 		switch {
 		case !keyPattern.MatchString(d.Key):
 			report("key", "invalid_format")
+		case reservedKeys[d.Key]:
+			report("key", "reserved")
 		case seen[d.Key]:
 			report("key", "duplicate")
 		}
@@ -170,11 +183,16 @@ func CheckChange(old, next []Def) map[string]string {
 // ValidateValues checks input, the whole custom_fields object a client sends,
 // against defs. previous is the stored object (nil for a new record). It
 // returns the object to store, or the problems keyed by field key and no
-// object. Empty values (absent, null, blank string) are not stored.
+// object. Empty values (absent, null, blank string) are not stored. An
+// input with more keys than a category can have is reported once, under "_"
+// (never a field key), instead of key by key.
 //
 // The definitions must not change between this check and the write: lock
 // their owner in the same transaction (categories.LockForUse).
 func ValidateValues(defs []Def, input, previous map[string]json.RawMessage) (map[string]json.RawMessage, map[string]string) {
+	if len(input) > MaxFields {
+		return nil, map[string]string{"_": "too_many"}
+	}
 	out := map[string]json.RawMessage{}
 	errs := map[string]string{}
 	known := map[string]bool{}
@@ -308,9 +326,19 @@ func sameValue(a, b json.RawMessage) bool {
 	if !okx || !oky {
 		return false
 	}
-	switch x.(type) {
-	case string, bool, json.Number:
+	switch v := x.(type) {
+	case string, bool:
 		return x == y
+	case json.Number:
+		// 1.50 and 1.5 are the same number. The shape check keeps a huge
+		// exponent from ever being expanded.
+		w, ok := y.(json.Number)
+		if !ok || !validNumber(v.String()) || !validNumber(w.String()) {
+			return ok && v == w
+		}
+		p, okp := new(big.Rat).SetString(v.String())
+		q, okq := new(big.Rat).SetString(w.String())
+		return okp && okq && p.Cmp(q) == 0
 	}
 	return false
 }

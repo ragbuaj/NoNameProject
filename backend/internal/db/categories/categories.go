@@ -37,6 +37,8 @@ var (
 	ErrInUse = errors.New("categories: still referenced by other records")
 	// ErrBusy: the change waited too long for a lock. Safe to retry.
 	ErrBusy = errors.New("categories: busy, try again")
+	// ErrLimit: the tenant already has MaxPerTenant categories.
+	ErrLimit = errors.New("categories: too many categories")
 )
 
 // FieldsError rejects an update of the field definitions that would change
@@ -48,6 +50,10 @@ func (e *FieldsError) Error() string { return "categories: field definitions can
 const (
 	lockTimeout = "5s"
 	maxNameLen  = 200
+	// MaxPerTenant keeps the unpaginated list, which anyone working with
+	// assets may call, from growing without bound. Creates running at the
+	// same moment may pass it by a few.
+	MaxPerTenant = 500
 )
 
 // Same rules as the CHECK constraints in 00006_asset_categories.sql.
@@ -133,11 +139,14 @@ func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx)
 		return fn(ctx, tx)
 	})
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) && (pg.Code == "55P03" || pg.Code == "40P01") {
+	if errors.As(err, &pg) && isLockFailure(pg) {
 		return fmt.Errorf("%w: %w", ErrBusy, err)
 	}
 	return err
 }
+
+// isLockFailure: lock_not_available or deadlock_detected.
+func isLockFailure(pg *pgconn.PgError) bool { return pg.Code == "55P03" || pg.Code == "40P01" }
 
 // ListCategories returns every category of the tenant, ordered by code.
 func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
@@ -173,7 +182,9 @@ func (s *Store) GetCategory(ctx context.Context, id uuid.UUID) (Category, error)
 // LockForUse reads a category inside the caller's transaction and keeps its
 // definitions from changing until that transaction ends. Asset writes (#12)
 // call it before customfields.ValidateValues; whether an inactive category
-// may be used is theirs to decide. Errors: ErrNotFound.
+// may be used is theirs to decide. The caller sets lock_timeout and keeps
+// the transaction short: share locks that keep overlapping can hold off a
+// category change. Errors: ErrNotFound, ErrBusy.
 func LockForUse(ctx context.Context, tx db.Tx, id uuid.UUID) (Category, error) {
 	c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM public.asset_categories WHERE id = $1 FOR SHARE`, id))
 	if err != nil {
@@ -182,7 +193,8 @@ func LockForUse(ctx context.Context, tx db.Tx, id uuid.UUID) (Category, error) {
 	return c, nil
 }
 
-// CreateCategory inserts a category. in must be valid. Errors: ErrCodeTaken.
+// CreateCategory inserts a category. in must be valid. Errors: ErrCodeTaken,
+// ErrLimit.
 func (s *Store) CreateCategory(ctx context.Context, in Input) (Category, error) {
 	in = in.Normalize()
 	fields, err := json.Marshal(in.Fields)
@@ -191,6 +203,13 @@ func (s *Store) CreateCategory(ctx context.Context, in Input) (Category, error) 
 	}
 	var c Category
 	err = s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.asset_categories`).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxPerTenant {
+			return ErrLimit
+		}
 		var err error
 		c, err = scan(tx.QueryRow(ctx, `
 			INSERT INTO public.asset_categories (code, name, fields, is_active) VALUES ($1, $2, $3, $4)
@@ -249,6 +268,10 @@ func (s *Store) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 		}
 		return nil
 	})
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23503" { // foreign_key_violation
+		return ErrInUse
+	}
 	if err != nil {
 		return wrap(err, "delete")
 	}
@@ -261,7 +284,7 @@ func wrap(err error, op string) error {
 	switch {
 	case errors.Is(err, db.ErrNoRows):
 		return ErrNotFound
-	case errors.Is(err, ErrNotFound), errors.Is(err, ErrVersionConflict), errors.Is(err, ErrBusy), errors.As(err, &fields):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrVersionConflict), errors.Is(err, ErrBusy), errors.Is(err, ErrLimit), errors.As(err, &fields):
 		return err
 	}
 	var pg *pgconn.PgError
@@ -269,8 +292,8 @@ func wrap(err error, op string) error {
 		switch {
 		case pg.ConstraintName == "asset_categories_code_key":
 			return ErrCodeTaken
-		case pg.Code == "23503": // foreign_key_violation
-			return ErrInUse
+		case isLockFailure(pg):
+			return fmt.Errorf("%w: %w", ErrBusy, err)
 		}
 	}
 	return fmt.Errorf("categories: %s: %w", op, err)

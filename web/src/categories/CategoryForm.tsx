@@ -25,9 +25,26 @@ const fieldTexts: Record<string, string> = {
   too_many: 'Terlalu banyak (maksimal 50 field, 100 pilihan).',
   immutable: 'Tipe field yang sudah disimpan tidak bisa diganti.',
   required: 'Wajib diisi.',
+  reserved: 'Kunci ini tidak boleh dipakai.',
+  too_large: 'Definisi field terlalu besar.',
+}
+
+const optionTexts: Record<string, string> = {
+  required: 'Isi minimal satu pilihan.',
+  duplicate: 'Ada pilihan yang sama.',
+  invalid: 'Tiap pilihan maks. 100 karakter, tanpa tab.',
+  too_many: 'Maksimal 100 pilihan.',
 }
 
 const message = (code: string | undefined) => (code ? (fieldTexts[code] ?? fieldMessage(code)) : undefined)
+
+const reservedKeys = ['constructor', 'prototype']
+
+/** The definitions the preview can render: one input per usable key. */
+function previewDefs(rows: Row[]): FieldDef[] {
+  const seen = new Set(['', ...reservedKeys])
+  return rows.map(toDef).filter((d) => !seen.has(d.key) && seen.add(d.key))
+}
 
 /** One definition being edited. */
 interface Row {
@@ -67,10 +84,12 @@ interface CategoryFormProps {
   onSubmit: (input: CategoryInput) => Promise<void>
   onDelete?: () => Promise<void>
   onCancel: () => void
+  /** Moves the focus to the heading, after a save remounted the form. */
+  focusHeading?: boolean
 }
 
 /** A category with its extra field definitions, and a preview of the inputs. */
-export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: CategoryFormProps) {
+export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeading }: CategoryFormProps) {
   const [code, setCode] = useState(initial?.code ?? '')
   const [name, setName] = useState(initial?.name ?? '')
   const [active, setActive] = useState(initial?.is_active ?? true)
@@ -84,6 +103,12 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
   const [busy, setBusy] = useState(false)
   const headingId = useId()
   const formRef = useRef<HTMLFormElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const addRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (focusHeading) headingRef.current?.focus()
+  }, [focusHeading])
 
   useEffect(() => {
     if (Object.keys(errors).length === 0) return
@@ -96,6 +121,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
   const removeRow = (id: number) => {
     setRows((all) => all.filter((r) => r.id !== id))
     setErrors({})
+    addRef.current?.focus()
   }
   const addRow = () =>
     setRows((all) => [
@@ -129,9 +155,11 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
 
   return (
     <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 id={headingId} className="font-medium">
+      <h2 ref={headingRef} id={headingId} tabIndex={-1} className="font-medium">
         {initial ? 'Ubah kategori' : 'Kategori baru'}
       </h2>
+      {/* Nothing typed during a save would be kept, so inputs are locked. */}
+      <fieldset disabled={busy} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-[12rem_1fr]">
         <Field label="Kode" error={errors.code} errorText={fieldMessage(errors.code)} hint="Contoh: KDR">
           {(p) => <input {...p} className={inputClass} value={code} maxLength={50} autoComplete="off" onChange={(e) => setCode(e.target.value)} />}
@@ -196,7 +224,11 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
                       className={inputClass}
                       value={row.def.type}
                       disabled={row.saved}
-                      onChange={(e) => patchDef(row.id, { type: e.target.value as FieldType })}
+                      onChange={(e) => {
+                        patchDef(row.id, { type: e.target.value as FieldType })
+                        // A value typed for the old type means nothing now.
+                        setPreview((v) => ({ ...v, [row.def.key]: undefined }))
+                      }}
                     >
                       {Object.entries(typeLabels).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -208,7 +240,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
                 </Field>
               </div>
               {row.def.type === 'choice' && (
-                <Field label="Pilihan" error={err('options')} errorText={message(err('options'))} hint="Satu pilihan per baris.">
+                <Field label="Pilihan" error={err('options')} errorText={optionTexts[err('options') ?? '']} hint="Satu pilihan per baris.">
                   {(p) => (
                     <textarea
                       {...p}
@@ -248,18 +280,26 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel }: Category
             </fieldset>
           )
         })}
-        <Button type="button" size="sm" variant="outline" onClick={addRow} disabled={rows.length >= 50}>
+        <Button ref={addRef} type="button" size="sm" variant="outline" onClick={addRow} disabled={rows.length >= 50}>
           <Plus /> Tambah field
         </Button>
       </section>
 
-      {rows.some((r) => !r.def.archived && r.def.key) && (
-        <section aria-label="Pratinjau isian" className="space-y-2 rounded-md bg-muted/60 p-3">
+      {previewDefs(rows).some((d) => !d.archived) && (
+        <section
+          aria-label="Pratinjau isian"
+          className="space-y-2 rounded-md bg-muted/60 p-3"
+          // Enter while trying the preview must not save the category.
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault()
+          }}
+        >
           <h3 className="text-sm font-medium">Pratinjau isian di form aset</h3>
-          {/* Rows without a key yet would share one, so they are left out. */}
-          <DynamicFields defs={rows.map(toDef).filter((d) => d.key)} values={preview} onChange={setPreview} />
+          <DynamicFields defs={previewDefs(rows)} values={preview} onChange={setPreview} />
         </section>
       )}
+
+      </fieldset>
 
       {alert && (
         <p role="alert" className="text-sm text-destructive">

@@ -26,7 +26,7 @@ CREATE TABLE public.asset_categories (
     CONSTRAINT asset_categories_name_check CHECK (length(btrim(name)) BETWEEN 1 AND 200),
     CONSTRAINT asset_categories_fields_check CHECK (
         CASE WHEN jsonb_typeof(fields) = 'array' THEN jsonb_array_length(fields) <= 50 ELSE false END
-        AND octet_length(fields::text) <= 1048576),
+        AND octet_length(fields::text) <= 262144),
     CONSTRAINT asset_categories_version_check CHECK (version >= 1)
 );
 

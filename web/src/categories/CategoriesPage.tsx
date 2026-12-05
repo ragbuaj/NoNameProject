@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ApiError } from '@/org/api'
 
 import { categoryApi, categoryErrorMessage, type Category, type CategoryInput } from './api'
 import { CategoryForm } from './CategoryForm'
@@ -24,9 +25,10 @@ export function CategoriesPage({ token }: { token: string }) {
   const [attempt, setAttempt] = useState(0)
   // The open form. seq changes each time one is opened or saved, which
   // remounts it with the saved values.
-  const [open, setOpen] = useState<{ seq: number; target: Category | 'new' } | null>(null)
+  const [open, setOpen] = useState<{ seq: number; target: Category | 'new'; saved?: boolean } | null>(null)
   const [notice, setNotice] = useState('')
   const seqRef = useRef(0)
+  const addRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -45,10 +47,15 @@ export function CategoriesPage({ token }: { token: string }) {
     setOpen(target === null ? null : { seq: ++seqRef.current, target })
     setNotice('')
   }
+  const close = () => {
+    show(null)
+    addRef.current?.focus()
+  }
   // A late answer must not take over a form opened after the request went.
   const finish = (seq: number, saved: Category | null, text: string) => {
     if (seqRef.current === seq) {
-      setOpen(saved ? { seq: ++seqRef.current, target: saved } : null)
+      setOpen(saved ? { seq: ++seqRef.current, target: saved, saved: true } : null)
+      if (!saved) addRef.current?.focus()
     }
     setNotice(text)
     reload()
@@ -57,21 +64,35 @@ export function CategoriesPage({ token }: { token: string }) {
   const items = load.kind === 'ok' ? load.items : []
   const selected = open && open.target !== 'new' ? open.target : null
 
-  const submit = async (seq: number, input: CategoryInput) => {
-    const saved = selected ? await categoryApi.update(getToken(), selected, input) : await categoryApi.create(getToken(), input)
-    finish(seq, saved, `Kategori "${saved.name}" disimpan.`)
+  // The form shows its own errors. The page refetches a list that turned out
+  // stale, so picking the category again opens the current version, and it
+  // reports failures of a form that is no longer open.
+  const attemptWrite = async (seq: number, name: string, write: () => Promise<void>) => {
+    try {
+      await write()
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) reload()
+      if (seqRef.current !== seq) setNotice(`Kategori "${name}" gagal disimpan. ${categoryErrorMessage(err)}`)
+      throw err
+    }
   }
-  const remove = async (seq: number, category: Category) => {
-    await categoryApi.delete(getToken(), category)
-    finish(seq, null, `Kategori "${category.name}" dihapus.`)
-  }
+  const submit = (seq: number, input: CategoryInput) =>
+    attemptWrite(seq, input.name, async () => {
+      const saved = selected ? await categoryApi.update(getToken(), selected, input) : await categoryApi.create(getToken(), input)
+      finish(seq, saved, `Kategori "${saved.name}" disimpan.`)
+    })
+  const remove = (seq: number, category: Category) =>
+    attemptWrite(seq, category.name, async () => {
+      await categoryApi.delete(getToken(), category)
+      finish(seq, null, `Kategori "${category.name}" dihapus.`)
+    })
 
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
       <Card className="self-start">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Kategori</CardTitle>
-          <Button size="sm" variant="outline" onClick={() => show('new')}>
+          <Button ref={addRef} size="sm" variant="outline" onClick={() => show('new')}>
             <Plus /> Tambah
           </Button>
         </CardHeader>
@@ -124,7 +145,8 @@ export function CategoriesPage({ token }: { token: string }) {
                 initial={selected}
                 onSubmit={(input) => submit(open.seq, input)}
                 onDelete={selected ? () => remove(open.seq, selected) : undefined}
-                onCancel={() => show(null)}
+                onCancel={close}
+                focusHeading={open.saved}
               />
             </CardContent>
           </Card>

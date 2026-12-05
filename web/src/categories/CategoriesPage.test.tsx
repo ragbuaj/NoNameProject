@@ -83,6 +83,25 @@ describe('CategoriesPage', () => {
     })
   })
 
+  it('does not save when Enter is pressed in the preview', async () => {
+    const user = userEvent.setup()
+    render(<CategoriesPage token="t" />)
+    await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    const preview = screen.getByRole('region', { name: 'Pratinjau isian' })
+    await user.type(within(preview).getByLabelText('No. Rangka (wajib)'), 'abc{Enter}')
+    expect(calls.filter((c) => !c.key.startsWith('GET'))).toEqual([])
+  })
+
+  it('refetches the list after a version conflict', async () => {
+    const user = userEvent.setup()
+    routes['PUT /api/v1/asset-categories/cat-1'] = () => ({ status: 409, body: { error: 'version_conflict' } })
+    render(<CategoriesPage token="t" />)
+    await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
+    await vi.waitFor(() => expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(2))
+  })
+
   it('shows server errors next to the field they are about', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/asset-categories/cat-1'] = () => ({

@@ -173,6 +173,8 @@ func (h categoryHandlers) fail(w http.ResponseWriter, r *http.Request, err error
 		writeErr(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, categories.ErrCodeTaken):
 		writeJSON(w, http.StatusConflict, errorResponse{Error: "code_taken", Fields: map[string]string{"code": "taken"}})
+	case errors.Is(err, categories.ErrLimit):
+		writeErr(w, http.StatusConflict, "limit_reached")
 	case errors.Is(err, categories.ErrVersionConflict):
 		writeErr(w, http.StatusConflict, "version_conflict")
 	case errors.Is(err, categories.ErrInUse):
