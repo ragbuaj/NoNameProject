@@ -11,7 +11,7 @@ import (
 
 // apiRoutes holds the /api routes. They run behind the auth middleware, so
 // every handler can rely on auth.PrincipalFrom and tenant.FromContext.
-func apiRoutes(org Organization, acc Access, emp Employees, cat Categories, loc Locations, log *slog.Logger) *routes {
+func apiRoutes(org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, log *slog.Logger) *routes {
 	mux := http.NewServeMux()
 	rs := &routes{mux: mux, access: acc, log: log}
 	rs.handle("GET /api/v1/me", self(), plain(me))
@@ -20,6 +20,7 @@ func apiRoutes(org Organization, acc Access, emp Employees, cat Categories, loc 
 	employeeHandlers{store: emp, access: acc, log: log}.register(rs)
 	categoryHandlers{store: cat, log: log}.register(rs)
 	locationHandlers{store: loc, log: log}.register(rs)
+	vendorHandlers{store: ven, log: log}.register(rs)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	})

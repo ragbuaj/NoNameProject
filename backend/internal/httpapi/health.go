@@ -24,7 +24,7 @@ type Pinger interface {
 //     closed by default (401 without a valid token). Organization master
 //     data (companies, sites, departments) is served from org, employees from emp,
 //     asset categories from cat, locations from loc.
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, log *slog.Logger) http.Handler {
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
 	}
@@ -43,9 +43,12 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	if loc == nil {
 		panic("httpapi: NewRouter needs the location store")
 	}
+	if ven == nil {
+		panic("httpapi: NewRouter needs the vendor store")
+	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, log).mux))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, log).mux))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

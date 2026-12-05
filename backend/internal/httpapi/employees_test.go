@@ -74,7 +74,7 @@ func serveEmployees(t *testing.T, g authz.Grants, f *fakeEmployees, method, path
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, f, &fakeCategories{}, &fakeLocations{}, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, f, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
