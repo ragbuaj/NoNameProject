@@ -121,7 +121,8 @@ const fieldText: Record<string, string> = {
   invalid_characters: 'Mengandung karakter yang tidak diizinkan.',
   taken: 'Kode ini sudah dipakai.',
   not_found: 'Tidak ditemukan.',
-  cycle: 'Site tidak bisa dipindah ke bawah dirinya sendiri atau bawahannya.',
+  cycle: 'Induk tidak valid: tidak bisa dipindah ke bawah dirinya sendiri atau bawahannya.',
+  too_deep: 'Pohon lokasi maksimal 16 tingkat.',
   invalid: 'Isian tidak valid.',
 }
 
@@ -138,11 +139,11 @@ export function errorMessage(err: unknown): string {
     case 'version_conflict':
       return 'Data ini sudah diubah orang lain. Muat ulang lalu coba lagi.'
     case 'in_use':
-      return 'Masih dipakai data lain (misalnya site bawahan, site, atau departemen), jadi belum bisa dihapus.'
+      return 'Masih dipakai data lain (misalnya data bawahannya, site, lokasi, atau departemen), jadi belum bisa dihapus.'
     case 'not_found':
       return 'Data tidak ditemukan. Mungkin sudah dihapus.'
     case 'busy':
-      return 'Pohon site sedang diubah oleh orang lain. Coba lagi sebentar.'
+      return 'Pohon sedang diubah oleh orang lain. Coba lagi sebentar.'
     case 'validation_failed':
     case 'code_taken':
       return 'Periksa kembali isian yang ditandai.'

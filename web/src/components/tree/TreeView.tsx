@@ -1,23 +1,25 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 
-import type { SiteNode } from './tree'
+import type { TreeItem, TreeNode } from './tree'
 
-interface Props {
-  roots: SiteNode[]
+interface Props<T extends TreeItem> {
+  roots: TreeNode<T>[]
   selectedId: string | null
   onSelect: (id: string) => void
   label: string
+  /** Extra text or badges after the code (the location type). */
+  meta?: (item: T) => ReactNode
 }
 
 /**
- * The site tree as a WAI-ARIA tree view: one tab stop, arrow keys move,
+ * A tree of records as a WAI-ARIA tree view: one tab stop, arrow keys move,
  * Right/Left open, close, or jump to the parent, Home/End jump to the ends,
  * Enter or Space selects.
  */
-export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
+export function TreeView<T extends TreeItem>({ roots, selectedId, onSelect, label, meta }: Props<T>) {
   // Everything starts expanded; admins mostly want the whole tree.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -25,11 +27,11 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
 
   // Visible rows in order, with their parent, for keyboard movement.
   const visible = useMemo(() => {
-    const out: { node: SiteNode; parent: string | null }[] = []
-    const walk = (list: SiteNode[], parent: string | null) => {
+    const out: { node: TreeNode<T>; parent: string | null }[] = []
+    const walk = (list: TreeNode<T>[], parent: string | null) => {
       for (const n of list) {
         out.push({ node: n, parent })
-        if (!collapsed.has(n.site.id)) walk(n.children, n.site.id)
+        if (!collapsed.has(n.item.id)) walk(n.children, n.item.id)
       }
     }
     walk(roots, null)
@@ -37,9 +39,9 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
   }, [roots, collapsed])
 
   const tabStop =
-    (focusId && visible.some((v) => v.node.site.id === focusId) && focusId) ||
-    (selectedId && visible.some((v) => v.node.site.id === selectedId) && selectedId) ||
-    visible[0]?.node.site.id
+    (focusId && visible.some((v) => v.node.item.id === focusId) && focusId) ||
+    (selectedId && visible.some((v) => v.node.item.id === selectedId) && selectedId) ||
+    visible[0]?.node.item.id
 
   const focus = (id: string | undefined) => {
     if (!id) return
@@ -57,26 +59,26 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLLIElement>, i: number) => {
     const { node, parent } = visible[i]
-    const id = node.site.id
+    const id = node.item.id
     const hasChildren = node.children.length > 0
     const open = hasChildren && !collapsed.has(id)
     let handled = true
     switch (e.key) {
       case 'ArrowDown':
-        focus(visible[i + 1]?.node.site.id)
+        focus(visible[i + 1]?.node.item.id)
         break
       case 'ArrowUp':
-        focus(visible[i - 1]?.node.site.id)
+        focus(visible[i - 1]?.node.item.id)
         break
       case 'Home':
-        focus(visible[0]?.node.site.id)
+        focus(visible[0]?.node.item.id)
         break
       case 'End':
-        focus(visible[visible.length - 1]?.node.site.id)
+        focus(visible[visible.length - 1]?.node.item.id)
         break
       case 'ArrowRight':
         if (hasChildren && !open) toggle(id)
-        else if (open) focus(node.children[0].site.id)
+        else if (open) focus(node.children[0].item.id)
         break
       case 'ArrowLeft':
         if (open) toggle(id)
@@ -95,11 +97,11 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
     }
   }
 
-  const indexOf = new Map(visible.map((v, i) => [v.node.site.id, i]))
+  const indexOf = new Map(visible.map((v, i) => [v.node.item.id, i]))
 
-  const renderNodes = (list: SiteNode[]) =>
+  const renderNodes = (list: TreeNode<T>[]) =>
     list.map((n) => {
-      const id = n.site.id
+      const id = n.item.id
       const hasChildren = n.children.length > 0
       const open = hasChildren && !collapsed.has(id)
       const selected = id === selectedId
@@ -129,7 +131,7 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
               <button
                 type="button"
                 tabIndex={-1}
-                aria-label={`${open ? 'Tutup' : 'Buka'} ${n.site.name}`}
+                aria-label={`${open ? 'Tutup' : 'Buka'} ${n.item.name}`}
                 className="grid size-6 place-items-center rounded hover:bg-muted-foreground/10"
                 onClick={() => {
                   // Closing a branch that holds the focus would drop it on
@@ -153,9 +155,10 @@ export function SiteTree({ roots, selectedId, onSelect, label }: Props) {
                 focus(id)
               }}
             >
-              <span className="truncate">{n.site.name}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{n.site.code}</span>
-              {!n.site.is_active && (
+              <span className="truncate">{n.item.name}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{n.item.code}</span>
+              {meta?.(n.item)}
+              {!n.item.is_active && (
                 <Badge variant="secondary" className="shrink-0">
                   Nonaktif
                 </Badge>
