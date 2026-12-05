@@ -117,6 +117,7 @@ Export dan notifikasi memakai `Filter` yang sama dengan daftar di layar.
 | Perusahaan, site, departemen | `org.read` atau `org.manage`, sesuai scope | `org.manage`; buat perusahaan butuh se-tenant; pindah site dan kelola departemen butuh cakupan se-perusahaan |
 | Pegawai | `masterdata.manage`, sesuai scope | `masterdata.manage` atas nilai lama dan baru; tautkan akun butuh `user.manage` se-tenant |
 | Role, penugasan, pengguna | `role.manage` se-tenant | sama |
+| Kategori aset | `asset.read`, `asset.manage`, atau `masterdata.manage` di cakupan mana pun (`heldAny`) | `masterdata.manage` se-tenant |
 | `/me`, `/me/permissions` | semua yang login | - |
 
 Konsekuensi yang disengaja:

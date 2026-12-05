@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -20,6 +21,8 @@ type rule struct {
 	tenantWide bool
 	// self: any signed-in user, for data about themselves only.
 	self bool
+	// also: other permissions that open the route just as well.
+	also []authz.Permission
 }
 
 // held: the caller has perm somewhere; the handler narrows to that scope.
@@ -27,6 +30,12 @@ func held(perm authz.Permission) rule { return rule{perm: perm} }
 
 // tenantWide: perm over the whole tenant, for tenant-level data.
 func tenantWide(perm authz.Permission) rule { return rule{perm: perm, tenantWide: true} }
+
+// heldAny: any one of the permissions, held somewhere. For tenant-level
+// reference data that several jobs need to read.
+func heldAny(perm authz.Permission, also ...authz.Permission) rule {
+	return rule{perm: perm, also: also}
+}
 
 func self() rule { return rule{self: true} }
 
@@ -39,7 +48,7 @@ func (r rule) allows(g authz.Grants) bool {
 	case r.tenantWide:
 		return g.HasTenantWide(r.perm, authz.DataScopeAll)
 	default:
-		return g.Has(r.perm)
+		return g.Has(r.perm) || slices.ContainsFunc(r.also, g.Has)
 	}
 }
 

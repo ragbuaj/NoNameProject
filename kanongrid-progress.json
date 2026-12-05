@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-03T02:37:24.444Z",
+  "exportedAt": "2026-12-05T15:34:45.311Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -87,7 +87,9 @@
     "priv-minimization": "done",
     "api-pagination": "done",
     "authz-object-level": "done",
-    "authz-centralize-policy": "done"
+    "authz-centralize-policy": "done",
+    "db-optimistic-locking": "done",
+    "db-constraints": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -159,10 +161,10 @@
     "cc-optimistic-locking": "Kolom version + PUT wajib version, 409 version_conflict: backend/internal/db/organization/organization.go:190; backend/internal/httpapi/organization.go:478",
     "cc-pessimistic-locking": "Advisory xact lock per perusahaan diambil sebelum row lock, lock_timeout 5s: backend/migrations/00003_organization.sql:121; backend/internal/db/organization/organization.go (inTx, lockSiteTree)",
     "cc-isolation-levels": "InTx dipaku READ COMMITTED (backend/internal/db/db.go); perubahan pohon site menolak isolation lain (sites_lock_for_change di 00003_organization.sql), dites TestTreeChangeRefusesOtherIsolationLevels",
-    "api-validate-input": "Validasi field + DisallowUnknownFields + MaxBytesReader: backend/internal/db/organization/input.go; backend/internal/httpapi/organization.go:533",
+    "api-validate-input": "DisallowUnknownFields + MaxBytesReader: backend/internal/httpapi/organization.go (decodeBodyUpTo); validasi: db/organization/input.go, internal/customfields/customfields.go (ValidateDefs, ValidateValues)",
     "api-error-format": "Satu bentuk error {error, fields}: backend/internal/httpapi/organization.go:467; docs/organisasi.md",
     "api-status-codes": "400/404/409/413/422/503/500 dipetakan di backend/internal/httpapi/organization.go:478, dites TestStoreErrorsMapToStatus organization_test.go:252",
-    "api-limits": "Body maks 16KB (maxBodyBytes) dan lock_timeout 5s: backend/internal/httpapi/organization.go:533; backend/internal/db/organization/organization.go (lockTimeout)",
+    "api-limits": "Body 16KB (kategori 256KB) httpapi/organization.go, categories.go; maks 50 field, 64KB definisi (customfields.go), 500 kategori per tenant dan lock_timeout 5s (db/categories/categories.go)",
     "db-indexes": "Index untuk pola query + FK komposit: backend/migrations/00003_organization.sql:73 (anak site), :89 PK INCLUDE(depth) untuk subtree index-only, :101 (leluhur); users: 00002_users.sql",
     "db-transactions": "Semua akses lewat db.InTx (backend/internal/db/db.go); closure site_paths ditulis trigger di transaksi yang sama dengan perubahan induk: backend/migrations/00003_organization.sql (sites_paths_insert/move)",
     "a11y-forms": "Label terhubung, aria-invalid + aria-describedby, fokus ke field invalid pertama: web/src/org/RecordForm.tsx:21",
@@ -174,6 +176,8 @@
     "priv-minimization": "Data pegawai hanya nomor induk, nama, jabatan, tempat kerja (tanpa NIK/tanggal lahir/alamat): backend/migrations/00005_employees.sql:7,20-52; respons no-store backend/internal/httpapi/employees.go:293; docs/pegawai.md",
     "api-pagination": "Keyset pagination (name, id) dengan limit 50/maks 200: backend/internal/db/employees/employees.go:142-180; limit divalidasi backend/internal/httpapi/employees.go:172",
     "authz-object-level": "backend/internal/db/employees/employees.go dan db/organization (query ber-authz.Scoped); test IDOR backend/internal/db/scopetest/scope_integration_test.go:380",
-    "authz-centralize-policy": "backend/internal/authz/scope.go:90 (Can) dan :165 (Filter); docs/authz.md"
+    "authz-centralize-policy": "backend/internal/authz/scope.go:90 (Can) dan :165 (Filter); docs/authz.md",
+    "db-optimistic-locking": "Kolom version, update gagal kalau basi (409): backend/internal/db/categories/categories.go (UpdateCategory); pola sama di db/organization dan db/employees; test categories_integration_test.go TestCreateReadUpdateDelete",
+    "db-constraints": "NOT NULL, UNIQUE per tenant, CHECK, FK: backend/migrations/00006_asset_categories.sql (juga 00003, 00005); test db/categories TestDatabaseGuards"
   }
 }
