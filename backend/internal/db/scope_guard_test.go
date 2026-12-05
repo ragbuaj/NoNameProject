@@ -14,11 +14,13 @@ import (
 // unscoped lists the reads that take no authz.Scoped, each with the reason.
 // A new entry is a decision: say who may call it and where that is checked.
 var unscoped = map[string]string{
-	"access.ListRoles":        "tenant-level data; route needs tenant-wide role.manage",
-	"access.GetRole":          "tenant-level data; route needs tenant-wide role.manage",
-	"access.ListAssignments":  "tenant-level data; route needs tenant-wide role.manage",
-	"access.ListUsers":        "tenant-level data; route needs tenant-wide role.manage",
-	"employees.LinkableUsers": "accounts are tenant-level; route needs tenant-wide user.manage",
+	"access.ListRoles":          "tenant-level data; route needs tenant-wide role.manage",
+	"access.GetRole":            "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListAssignments":    "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListUsers":          "tenant-level data; route needs tenant-wide role.manage",
+	"categories.ListCategories": "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
+	"categories.GetCategory":    "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
+	"employees.LinkableUsers":   "accounts are tenant-level; route needs tenant-wide user.manage",
 }
 
 var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)

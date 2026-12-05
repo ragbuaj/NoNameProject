@@ -24,7 +24,7 @@ import (
 var selfRoutes = []string{"GET /api/v1/me", "GET /api/v1/me/permissions"}
 
 func registeredRoutes() []registered {
-	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, slog.New(slog.DiscardHandler)).list
+	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, slog.New(slog.DiscardHandler)).list
 }
 
 // Every registered route refuses a user without grants, so a new route
@@ -36,8 +36,8 @@ func TestEveryRouteDeniesWithoutGrants(t *testing.T) {
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	org, emp := &fakeOrg{}, &fakeEmployees{}
-	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, quiet)
+	org, emp, cat := &fakeOrg{}, &fakeEmployees{}, &fakeCategories{}
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, cat, quiet)
 	list := registeredRoutes()
 	if len(list) < 30 {
 		t.Fatalf("only %d routes registered; is the registry bypassed?", len(list))
@@ -58,6 +58,9 @@ func TestEveryRouteDeniesWithoutGrants(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s without grants = %d, want 403", rt.pattern, rec.Code)
 		}
+	}
+	if cat.calls != 0 {
+		t.Errorf("the category store was reached %d times", cat.calls)
 	}
 	if emp.calls != 0 {
 		t.Errorf("the employee store was reached %d times", emp.calls)

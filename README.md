@@ -38,6 +38,8 @@ Role dan hak akses (role bawaan, custom role, penugasan per perusahaan/site/depa
 
 Master pegawai dan tautannya ke akun pengguna ada di menu **Pegawai**. Aturan dan API-nya di [docs/pegawai.md](docs/pegawai.md).
 
+Kategori aset dan field tambahan per tenant ada di menu **Kategori aset**. Aturan dan API-nya di [docs/kategori-aset.md](docs/kategori-aset.md).
+
 > Punya `.env` lama dari sebelum migrasi pertama? Salin ulang dari `.env.example`: `DB_USER` sekarang login aplikasi (`nonameproject_app`), dan akun pemilik pindah ke `DB_MIGRATE_USER`/`DB_MIGRATE_PASSWORD`.
 
 Di Windows PowerShell, ganti `make dev` dengan:

@@ -650,7 +650,12 @@ func queryCompanyID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 // decodeBody reads one JSON object of at most maxBodyBytes, rejecting
 // unknown fields and trailing data.
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	return decodeBodyUpTo(w, r, dst, maxBodyBytes)
+}
+
+// decodeBodyUpTo is decodeBody with another size limit.
+func decodeBodyUpTo(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		var tooBig *http.MaxBytesError

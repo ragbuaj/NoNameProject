@@ -1,0 +1,79 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+
+import { DynamicFields } from './DynamicFields'
+import { toFormValues, toStoredValues, validateValues, type FieldDef, type FormValues } from './values'
+
+const defs: FieldDef[] = [
+  { key: 'chassis_no', label: 'No. Rangka', type: 'text', required: true },
+  { key: 'engine_cc', label: 'Isi silinder', type: 'number', required: false },
+  { key: 'stnk_until', label: 'STNK', type: 'date', required: false },
+  { key: 'fuel', label: 'BBM', type: 'choice', required: false, options: ['Bensin', 'Solar'] },
+  { key: 'insured', label: 'Asuransi', type: 'boolean', required: true },
+  { key: 'old', label: 'Kode lama', type: 'text', required: true, archived: true },
+]
+
+let latest: FormValues = {}
+
+function Harness({ initial = {} }: { initial?: FormValues }) {
+  const [values, setValues] = useState(initial)
+  return (
+    <DynamicFields
+      defs={defs}
+      values={values}
+      errors={{ engine_cc: 'invalid' }}
+      onChange={(v) => {
+        latest = v
+        setValues(v)
+      }}
+    />
+  )
+}
+
+describe('DynamicFields', () => {
+  it('renders an input per active field and reports what is typed', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+
+    await user.type(screen.getByLabelText('No. Rangka (wajib)'), 'MH1')
+    await user.type(screen.getByLabelText('Isi silinder'), '149,5')
+    await user.selectOptions(screen.getByLabelText('BBM'), 'Solar')
+    await user.selectOptions(screen.getByLabelText('Asuransi (wajib)'), 'Tidak')
+
+    expect(screen.getByLabelText('STNK')).toHaveAttribute('type', 'date')
+    expect(screen.queryByLabelText(/Kode lama/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Isi silinder')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Isi silinder')).toHaveAccessibleDescription(/tanpa pemisah ribuan/)
+    expect(toStoredValues(defs, latest)).toEqual({ chassis_no: 'MH1', engine_cc: 149.5, fuel: 'Solar', insured: false })
+  })
+
+  it('keeps a stored option that was removed since', () => {
+    render(<Harness initial={{ fuel: 'Gas' }} />)
+    expect(screen.getByLabelText('BBM')).toHaveValue('Gas')
+    expect(screen.getByRole('option', { name: 'Gas (pilihan lama)' })).toBeInTheDocument()
+  })
+})
+
+describe('values', () => {
+  it('checks required fields and number shapes', () => {
+    expect(validateValues(defs, {})).toEqual({ chassis_no: 'required', insured: 'required' })
+    const base = { chassis_no: 'x', insured: 'true' }
+    for (const bad of ['abc', '1.500', '1.234.567', '1e3', '0,1234567', '1234567890123456']) {
+      expect(validateValues(defs, { ...base, engine_cc: bad }), bad).toEqual({ engine_cc: 'invalid' })
+    }
+    for (const good of ['0', '-3', '149,5', '149.5', '0.125']) {
+      expect(validateValues(defs, { ...base, engine_cc: good }), good).toEqual({})
+    }
+  })
+
+  it('round-trips stored values and accepts an unchanged removed option', () => {
+    const stored = { chassis_no: 'x', engine_cc: 1.125, insured: false, fuel: 'Gas' }
+    const form = toFormValues(defs, stored)
+    expect(form).toEqual({ chassis_no: 'x', engine_cc: '1,125', insured: 'false', fuel: 'Gas' })
+    expect(validateValues(defs, form, stored)).toEqual({})
+    expect(toStoredValues(defs, form)).toEqual(stored)
+    expect(validateValues(defs, form)).toEqual({ fuel: 'invalid' })
+  })
+})
