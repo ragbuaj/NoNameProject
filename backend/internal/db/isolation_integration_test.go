@@ -145,6 +145,12 @@ func teardown() {
 			SELECT count(*)::text FROM gone`, id.String()); err != nil {
 			fmt.Fprintln(os.Stderr, "teardown:", err)
 		}
+		// And the default asset conditions (00009).
+		if _, err := asOwner(ctx, owner, id, `
+			WITH gone AS (DELETE FROM public.asset_conditions WHERE tenant_id = $1 RETURNING 1)
+			SELECT count(*)::text FROM gone`, id.String()); err != nil {
+			fmt.Fprintln(os.Stderr, "teardown:", err)
+		}
 		if _, err := asOwner(ctx, owner, id, `DELETE FROM public.tenants WHERE id = $1 RETURNING id::text`, id.String()); err != nil {
 			fmt.Fprintln(os.Stderr, "teardown:", err)
 		}

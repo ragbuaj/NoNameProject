@@ -22,7 +22,7 @@ func denyAll(http.Handler) http.Handler {
 }
 
 func TestEveryAPIPathRequiresAuth(t *testing.T) {
-	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, slog.New(slog.DiscardHandler))
+	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/me"},
 		{http.MethodGet, "/api/"},
@@ -55,7 +55,7 @@ func TestMeReturnsSignedInUser(t *testing.T) {
 		fixedResolver{auth.User{ID: uid, Email: "alice@demo-a.test", DisplayName: "Alice"}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, quiet)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me", nil)
 	req.Header.Set("Authorization", "Bearer x")

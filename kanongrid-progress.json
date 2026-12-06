@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-05T16:27:33.415Z",
+  "exportedAt": "2026-12-06T06:40:48.792Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -158,10 +158,10 @@
     "auth-use-standards": "OIDC lewat Keycloak (ADR-0006): go-oidc backend/go.mod:6 + backend/internal/auth/verifier.go:106; web oidc-client-ts Authorization Code + PKCE S256 web/src/auth/oidc.ts:35, keycloak/realm-nonameproject-dev.json:46",
     "auth-password-hashing": "Aplikasi tidak menyimpan password; login dan hashing ditangani Keycloak (ADR-0006, docs/auth.md)",
     "auth-secure-cookie": "API memakai bearer token, tidak ada cookie sesi aplikasi; token di memori (web/src/auth/oidc.ts:44). Cookie sesi SSO milik Keycloak",
-    "cc-constraints": "Aturan pohon site di DB: FK komposit induk satu perusahaan backend/migrations/00003_organization.sql:61, cek siklus via trigger :180 dan :227, unique kode per tenant/perusahaan; dites organization_integration_test.go; Lokasi: FK induk satu site backend/migrations/00007_locations.sql:40, siklus/kedalaman trigger :140",
+    "cc-constraints": "Aturan pohon site di DB: FK komposit induk satu perusahaan backend/migrations/00003_organization.sql:61, cek siklus via trigger :180 dan :227, unique kode per tenant/perusahaan; dites organization_integration_test.go; Lokasi: FK induk satu site backend/migrations/00007_locations.sql:40, siklus/kedalaman trigger :140; Kode kerusakan: tingkat induk dijaga FK komposit backend/migrations/00009_tenant_config.sql:165 + CHECK :167",
     "cc-atomic-update": "UPDATE ... WHERE id=$1 AND version=$2 RETURNING (cek+ubah satu statement) backend/internal/db/organization/organization.go:190,288,416; lokasi backend/internal/db/locations/locations.go:236",
-    "cc-optimistic-locking": "Kolom version + PUT wajib version, 409 version_conflict: backend/internal/db/organization/organization.go:190; backend/internal/httpapi/organization.go:478; lokasi backend/internal/db/locations/locations.go:236",
-    "cc-pessimistic-locking": "Advisory xact lock per perusahaan diambil sebelum row lock, lock_timeout 5s: backend/migrations/00003_organization.sql:121; backend/internal/db/organization/organization.go (inTx, lockSiteTree); Lokasi: lock per site backend/migrations/00007_locations.sql:76",
+    "cc-optimistic-locking": "Kolom version + PUT wajib version, 409 version_conflict: backend/internal/db/organization/organization.go:190; backend/internal/httpapi/organization.go:478; lokasi backend/internal/db/locations/locations.go:236; konfigurasi tenant backend/internal/db/tenantconfig/conditions.go:146",
+    "cc-pessimistic-locking": "Advisory xact lock per perusahaan diambil sebelum row lock, lock_timeout 5s: backend/migrations/00003_organization.sql:121; backend/internal/db/organization/organization.go (inTx, lockSiteTree); Lokasi: lock per site backend/migrations/00007_locations.sql:76; penghitung kode aset: upsert mengunci baris sampai tx aset selesai backend/internal/db/tenantconfig/assetcode.go:113",
     "cc-isolation-levels": "InTx dipaku READ COMMITTED (backend/internal/db/db.go); perubahan pohon site menolak isolation lain (sites_lock_for_change di 00003_organization.sql), dites TestTreeChangeRefusesOtherIsolationLevels; lokasi idem 00007_locations.sql:76",
     "api-validate-input": "DisallowUnknownFields + MaxBytesReader: backend/internal/httpapi/organization.go (decodeBodyUpTo); validasi: db/organization/input.go, internal/customfields/customfields.go (ValidateDefs, ValidateValues)",
     "api-error-format": "Satu bentuk error {error, fields}: backend/internal/httpapi/organization.go:467; docs/organisasi.md",
