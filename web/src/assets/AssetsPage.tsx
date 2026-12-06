@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Download, Plus, QrCode } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Download, Plus, QrCode } from 'lucide-react'
 
 import { categoryApi } from '@/categories/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { DataTable, Pager, type Column } from '@/components/DataTable'
 import { useLoad } from '@/components/useLoad'
 import { inputClass } from '@/org/form'
 
@@ -35,11 +36,31 @@ interface ListState {
   error: string | null
 }
 
-const columns: { sort: string; label: string }[] = [
-  { sort: 'code', label: 'Kode' },
-  { sort: 'name', label: 'Nama' },
-  { sort: 'status', label: 'Status' },
-]
+function assetColumns(onOpen: (id: string) => void): Column<Asset>[] {
+  return [
+    { id: 'code', header: 'Kode', sortKey: 'code', cell: (a) => a.asset_code },
+    {
+      id: 'name',
+      header: 'Nama',
+      sortKey: 'name',
+      cell: (a) => (
+        <>
+          <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(a.id)}>
+            {a.name}
+          </button>
+          {a.component_count > 0 && (
+            <Badge variant="outline" className="ml-2">
+              {a.component_count} komponen
+            </Badge>
+          )}
+        </>
+      ),
+    },
+    { id: 'status', header: 'Status', sortKey: 'status', cell: (a) => <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge> },
+    { id: 'category', header: 'Kategori', cell: (a) => a.category.name },
+    { id: 'location', header: 'Lokasi', cell: (a) => `${a.site.name} · ${a.location.name}` },
+  ]
+}
 
 interface Props {
   token: string
@@ -68,6 +89,8 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   const [exporting, setExporting] = useState(false)
   const ids = { q: useId(), status: useId(), category: useId(), tool: useId() }
   const key = JSON.stringify([filter, offset, reload])
+  const columns = useMemo(() => assetColumns((id) => onOpen(id)), [onOpen])
+  const sortable = columns.filter((c) => c.sortKey)
 
   const [categories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(token, s), [token]))
 
@@ -258,114 +281,55 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         </div>
       )}
 
-      {/* Wide screens: a table whose headers sort. */}
-      <div className="hidden overflow-x-auto rounded-md border bg-background md:block">
-        <table className="w-full text-sm" aria-busy={loading}>
-          <caption className="sr-only">Daftar aset</caption>
-          <thead className="border-b text-left text-muted-foreground">
-            <tr>
-              {columns.map((c) => (
-                <th
-                  key={c.sort}
-                  scope="col"
-                  aria-sort={filter.sort === c.sort ? (filter.order === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className="px-3 py-2 font-medium"
-                >
-                  <button type="button" className="inline-flex items-center gap-1" onClick={() => sortBy(c.sort)}>
-                    {c.label}
-                    {filter.sort === c.sort && (filter.order === 'asc' ? <ArrowUp className="size-3" aria-hidden="true" /> : <ArrowDown className="size-3" aria-hidden="true" />)}
-                  </button>
-                </th>
-              ))}
-              <th scope="col" className="px-3 py-2 font-medium">
-                Kategori
-              </th>
-              <th scope="col" className="px-3 py-2 font-medium">
-                Lokasi
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {list?.items.map((a) => (
-              <tr key={a.id} className="border-b last:border-0">
-                <td className="px-3 py-2">{a.asset_code}</td>
-                <td className="px-3 py-2">
-                  <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(a.id)}>
-                    {a.name}
-                  </button>
-                  {a.component_count > 0 && (
-                    <Badge variant="outline" className="ml-2">
-                      {a.component_count} komponen
-                    </Badge>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge>
-                </td>
-                <td className="px-3 py-2">{a.category.name}</td>
-                <td className="px-3 py-2">
-                  {a.site.name} · {a.location.name}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Phones: one card per asset, with the sort as a select. */}
-      <div className="space-y-2 md:hidden">
-        <div className="flex items-center gap-2">
-          <label htmlFor="asset-sort" className="text-sm font-medium">
-            Urutkan
-          </label>
-          <select
-            id="asset-sort"
-            className={inputClass}
-            value={`${filter.sort}:${filter.order}`}
-            onChange={(e) => {
-              const [sort, order] = e.target.value.split(':')
-              change({ sort, order: order === 'desc' ? 'desc' : 'asc' })
-            }}
-          >
-            {columns.flatMap((c) => [
-              <option key={`${c.sort}:asc`} value={`${c.sort}:asc`}>
-                {c.label} (A–Z)
-              </option>,
-              <option key={`${c.sort}:desc`} value={`${c.sort}:desc`}>
-                {c.label} (Z–A)
-              </option>,
-            ])}
-          </select>
-        </div>
-        <ul className="space-y-2">
-          {list?.items.map((a) => (
-            <li key={a.id}>
-              <button type="button" className="w-full rounded-md border bg-background p-3 text-left" onClick={() => onOpen(a.id)}>
-                <span className="block text-xs text-muted-foreground">{a.asset_code}</span>
-                <span className="block font-medium">{a.name}</span>
-                <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge>
-                  {a.site.name} · {a.location.name}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <DataTable
+        caption="Daftar aset"
+        columns={columns}
+        rows={list?.items}
+        rowKey={(a) => a.id}
+        loading={loading}
+        sort={{ key: filter.sort, order: filter.order }}
+        onSort={sortBy}
+        renderCard={(a) => (
+          <button type="button" className="w-full rounded-md border bg-background p-3 text-left" onClick={() => onOpen(a.id)}>
+            <span className="block text-xs text-muted-foreground">{a.asset_code}</span>
+            <span className="block font-medium">{a.name}</span>
+            <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge>
+              {a.site.name} · {a.location.name}
+            </span>
+          </button>
+        )}
+        cardsHeader={
+          <div className="flex items-center gap-2">
+            <label htmlFor="asset-sort" className="text-sm font-medium">
+              Urutkan
+            </label>
+            <select
+              id="asset-sort"
+              className={inputClass}
+              value={`${filter.sort}:${filter.order}`}
+              onChange={(e) => {
+                const [sort, order] = e.target.value.split(':')
+                change({ sort, order: order === 'desc' ? 'desc' : 'asc' })
+              }}
+            >
+              {sortable.flatMap((c) => [
+                <option key={`${c.sortKey}:asc`} value={`${c.sortKey}:asc`}>
+                  {c.header} (A–Z)
+                </option>,
+                <option key={`${c.sortKey}:desc`} value={`${c.sortKey}:desc`}>
+                  {c.header} (Z–A)
+                </option>,
+              ])}
+            </select>
+          </div>
+        }
+      />
 
       <p role="status" className="text-sm text-muted-foreground">
         {loading ? 'Memuat…' : total === 0 && !list.error ? 'Tidak ada aset yang cocok.' : `${from}–${to} dari ${total} aset`}
       </p>
-      {!loading && total > PAGE_SIZE && (
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
-            Sebelumnya
-          </Button>
-          <Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>
-            Berikutnya
-          </Button>
-        </div>
-      )}
+      {!loading && <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onChange={setOffset} />}
     </div>
   )
 }

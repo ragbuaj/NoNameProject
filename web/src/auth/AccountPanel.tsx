@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ErrorResponse } from 'oidc-client-ts'
-import { hasAuthParams, useAuth } from 'react-oidc-context'
+import { useAuth } from 'react-oidc-context'
 
 import { Button } from '@/components/ui/button'
 
-import { sessionBootstrap, type LoginState } from './oidc'
+import { clearPwaCaches } from '@/pwa/register'
+
+import { startLogin } from './login'
+import { useSessionBootstrap } from './useSessionBootstrap'
 
 /** GET /api/v1/me */
 export interface Me {
@@ -36,27 +39,7 @@ export function AccountPanel() {
   const [me, setMe] = useState<MeState>({ kind: 'idle' })
   const error = auth.error as AuthError | undefined
 
-  // Tokens live only in memory, so after a reload try Keycloak's session
-  // once per page load before showing the login button.
-  useEffect(() => {
-    if (sessionBootstrap.silentSigninTried || auth.isLoading || auth.isAuthenticated || auth.activeNavigator || hasAuthParams()) {
-      return
-    }
-    sessionBootstrap.silentSigninTried = true
-    void auth.signinSilent()
-  }, [auth])
-
-  // If renewal failed and the access token ran out, sign out locally so the
-  // login button comes back instead of a dead session.
-  useEffect(() => auth.events.addAccessTokenExpired(() => void removeUser()), [auth.events, removeUser])
-
-  // A failed redirect back from Keycloak (?error=...) must not leave the
-  // auth parameters in the address bar.
-  useEffect(() => {
-    if (error?.source === 'signinCallback' && hasAuthParams()) {
-      window.history.replaceState({}, document.title, '/')
-    }
-  }, [error])
+  useSessionBootstrap()
 
   const token = auth.user?.access_token
   useEffect(() => {
@@ -87,6 +70,12 @@ export function AccountPanel() {
     return () => ctrl.abort()
   }, [token, removeUser])
 
+  // The cache holds no personal data, but it is wiped on logout anyway.
+  const logout = async () => {
+    await clearPwaCaches()
+    await auth.signoutRedirect()
+  }
+
   if (auth.isLoading || auth.activeNavigator) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -96,10 +85,6 @@ export function AccountPanel() {
   }
 
   if (!auth.isAuthenticated) {
-    const login = () => {
-      const state: LoginState = { returnTo: window.location.pathname + window.location.search }
-      void auth.signinRedirect({ state })
-    }
     return (
       <div className="space-y-2">
         {loginFailed(error) && (
@@ -107,7 +92,7 @@ export function AccountPanel() {
             Login gagal. Coba lagi.
           </p>
         )}
-        <Button className="w-full" onClick={login}>
+        <Button className="w-full" onClick={() => startLogin(auth)}>
           Masuk
         </Button>
       </div>
@@ -132,7 +117,7 @@ export function AccountPanel() {
           </p>
         )}
       </div>
-      <Button className="w-full" variant="outline" onClick={() => void auth.signoutRedirect()}>
+      <Button className="w-full" variant="outline" onClick={() => void logout()}>
         Keluar
       </Button>
     </div>

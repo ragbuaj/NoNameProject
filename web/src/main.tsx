@@ -4,6 +4,7 @@ import { UserManager } from 'oidc-client-ts'
 import { AuthProvider } from 'react-oidc-context'
 import './index.css'
 import App from './App.tsx'
+import { registerServiceWorker } from './pwa/register.ts'
 import { SILENT_CALLBACK_PATH, oidcSettings, onSigninCallback } from './auth/oidc.ts'
 
 if (window.location.pathname === SILENT_CALLBACK_PATH) {
@@ -13,6 +14,7 @@ if (window.location.pathname === SILENT_CALLBACK_PATH) {
     .signinSilentCallback()
     .catch((err: unknown) => console.error('silent sign-in callback failed', err))
 } else {
+  registerServiceWorker()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AuthProvider {...oidcSettings} onSigninCallback={onSigninCallback}>

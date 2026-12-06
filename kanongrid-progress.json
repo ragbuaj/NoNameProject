@@ -108,7 +108,9 @@
     "job-chunking": "done",
     "job-distributed-cron": "na",
     "job-priority-queues": "na",
-    "job-safe-cancel": "na"
+    "job-safe-cancel": "na",
+    "a11y-target-motion": "done",
+    "a11y-semantic-html": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -216,6 +218,8 @@
     "job-chunking": "Satu transaksi per baris dengan penanda entity_id sebagai checkpoint: backend/internal/db/imports/runner.go:318; lanjut dari baris yang belum APPLIED. Batas 2000 baris: backend/internal/importfile/importfile.go",
     "job-distributed-cron": "Impor dipicu user, bukan job terjadwal; tidak ada cron di issue ini",
     "job-priority-queues": "Masih satu antrean default dan satu jenis job (impor); dipecah saat ada job penting lain (notifikasi, OTP)",
-    "job-safe-cancel": "Belum ada pembatalan impor; apply aman dihentikan karena per baris atomik dan bisa dilanjutkan. Dicatat di docs/import.md"
+    "job-safe-cancel": "Belum ada pembatalan impor; apply aman dihentikan karena per baris atomik dan bisa dilanjutkan. Dicatat di docs/import.md",
+    "a11y-target-motion": "Target sentuh 44px: web/src/index.css:134 (pointer: coarse), tab bawah web/src/shell/Shell.tsx:177; font input 16px di HP web/src/index.css:131; prefers-reduced-motion web/src/index.css:150. Dites web/e2e/mobile.spec.ts (ukuran target >= 44x44 dan font >= 16px, viewport 390x844)",
+    "a11y-semantic-html": "Landmark nav/main/aside, link menu berupa <a href> dengan aria-current (web/src/shell/Nav.tsx:38, web/src/shell/router.tsx Link), tombol berupa <button>, dialog sheet role=dialog aria-modal berlabel (web/src/shell/BottomSheet.tsx:63), tabel dengan caption dan aria-sort (web/src/components/DataTable.tsx), tautan lewati ke konten web/src/shell/Shell.tsx:82"
   }
 }
