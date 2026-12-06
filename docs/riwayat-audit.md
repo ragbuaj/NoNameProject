@@ -39,6 +39,7 @@ Berlaku untuk `asset_events` dan `audit_log`, dan dibuktikan test integrasi (`au
 |---|---|
 | Aset | `asset.created`, `asset.updated` (jenis event yang ditulis, tanpa nilai), `asset.installed`, `asset.removed` |
 | Lampiran aset | `attachment.added`, `attachment.removed` (tanpa nama file; juga event `ATTACHMENT_ADDED`/`ATTACHMENT_REMOVED` di riwayat aset) |
+| Meter aset ([meter.md](meter.md)) | `meter.created`, `meter.reset` (nilai `from`/`to`, tanpa alasan; juga event `METER_ADDED`/`METER_RESET`; pembacaan biasa tidak diaudit satu per satu, log meter sudah append-only) |
 | Role dan penugasan | `role.created`, `role.duplicated`, `role.updated` (sebelum/sesudah izin), `role.deleted`, `role_assignment.created`, `role_assignment.deleted` |
 | Bootstrap admin | `role_assignment.created` dengan aktor platform (hanya kalau penugasan benar-benar baru) |
 | Pegawai | `employee.created`, `employee.updated` (nama field saja), `employee.linked`, `employee.unlinked` |

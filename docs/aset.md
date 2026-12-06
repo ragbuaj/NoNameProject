@@ -24,7 +24,7 @@ Migrasi `00010_assets.sql`, mengikuti pola RLS di [multi-tenancy.md](multi-tenan
 | `custom_fields` | divalidasi lawan definisi kategori (`customfields.ValidateValues`) |
 | `version` | optimistic locking |
 
-Riwayat dan audit log dijelaskan di [riwayat-audit.md](riwayat-audit.md). `asset_events` mencatat tiap perubahan penting (`CREATED`, `UPDATED`, `MOVED`, `INSTALLED`, `REMOVED`, `CONDITION_CHANGED`, `STATUS_CHANGED`, `CUSTODIAN_CHANGED`). Tabel ini hanya bisa di-`INSERT`: role aplikasi tidak punya `UPDATE`/`DELETE`, dan trigger menolaknya untuk pemilik tabel juga.
+Riwayat dan audit log dijelaskan di [riwayat-audit.md](riwayat-audit.md). `asset_events` mencatat tiap perubahan penting (`CREATED`, `UPDATED`, `MOVED`, `INSTALLED`, `REMOVED`, `CONDITION_CHANGED`, `STATUS_CHANGED`, `CUSTODIAN_CHANGED`, `ATTACHMENT_ADDED`/`ATTACHMENT_REMOVED`, `METER_ADDED`, `METER_RESET`). Tabel ini hanya bisa di-`INSERT`: role aplikasi tidak punya `UPDATE`/`DELETE`, dan trigger menolaknya untuk pemilik tabel juga.
 
 ## Aturan
 
@@ -43,6 +43,8 @@ Riwayat dan audit log dijelaskan di [riwayat-audit.md](riwayat-audit.md). `asset
 | `POST /assets`, `PUT /assets/{id}`, `POST /assets/{id}/install`, `POST /assets/{id}/remove` | `asset.manage`, dibatasi scope data |
 | `GET /assets/{id}/attachments`, `.../{attachmentId}/download`, `GET /assets/{id}/label`, `POST /assets/labels` | `asset.read`, dibatasi scope data aset induk ([lampiran-label.md](lampiran-label.md)) |
 | `POST /assets/{id}/attachments`, `.../{attachmentId}/complete`, `DELETE .../{attachmentId}` | `asset.manage`, dibatasi scope data aset induk |
+| `GET /assets/{id}/meters`, `GET .../meters/{meterId}/readings` | `asset.read`, dibatasi scope data aset induk ([meter.md](meter.md)) |
+| `POST /assets/{id}/meters`, `POST .../meters/{meterId}/readings`, `POST .../meters/{meterId}/reset` | `asset.manage`, dibatasi scope data aset induk |
 
 - Daftar: `q`, `status`, `category_id`, `site_id`, `location_id`, `department_id`, `custodian_id`, `supplier_id`, `service_vendor_id`, `condition_id`, `parent_id`, `roots`, `is_tool`, `sort` (`code`, `name`, `status`, `acquired_at`, `created_at`, `cost`), `order`, `limit` (1–100, default 25), `offset` (maks. 100000). Jawaban memuat `total`.
 - `PUT` mengganti seluruh record: semua field wajib ada kecuali biaya (tidak dikirim berarti tetap). `category_id` dan `parent_asset_id` ditolak di sini.
