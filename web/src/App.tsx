@@ -5,6 +5,7 @@ import { AccountPanel } from '@/auth/AccountPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { AssetsPage } from '@/assets/AssetsPage'
 import { AccessPage } from '@/access/AccessPage'
 import { CategoriesPage } from '@/categories/CategoriesPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
@@ -41,8 +42,9 @@ function StatusBadge({ state }: { state: CheckState }) {
   return <Badge variant={variant}>{label[state]}</Badge>
 }
 
-// Pages are picked by path. There are six so far, so a router library is
+// Pages are picked by path. There are eight so far, so a router library is
 // not worth it yet.
+const ASSETS_PATH = '/aset'
 const ORG_PATH = '/master/organisasi'
 const LOCATIONS_PATH = '/master/lokasi'
 const EMPLOYEES_PATH = '/master/pegawai'
@@ -206,6 +208,25 @@ function Categories() {
   )
 }
 
+function Assets({ path, go }: { path: string; go: (to: string) => void }) {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  const id = path.startsWith(ASSETS_PATH + '/') ? decodeURIComponent(path.slice(ASSETS_PATH.length + 1)) : null
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Aset</p>
+        <h1 className="text-2xl font-semibold">Daftar aset</h1>
+      </div>
+      {token ? (
+        <AssetsPage token={token} assetId={id} onOpen={(next) => go(next ? `${ASSETS_PATH}/${encodeURIComponent(next)}` : ASSETS_PATH)} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk melihat aset.</p>
+      )}
+    </div>
+  )
+}
+
 function Vendors() {
   const auth = useAuth()
   const token = auth.user?.access_token
@@ -262,6 +283,7 @@ function Access() {
 
 export default function App() {
   const [path, go] = usePath()
+  const onAssets = path === ASSETS_PATH || path.startsWith(ASSETS_PATH + '/')
   const onOrg = path === ORG_PATH
   const onAccess = path === ACCESS_PATH
   const onLocations = path === LOCATIONS_PATH
@@ -276,8 +298,11 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
           <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
             <span className="mr-3 font-semibold">NoNameProject</span>
-            <NavLink to="/" current={!onOrg && !onLocations && !onAccess && !onEmployees && !onCategories && !onVendors && !onConfig} go={go}>
+            <NavLink to="/" current={!onAssets && !onOrg && !onLocations && !onAccess && !onEmployees && !onCategories && !onVendors && !onConfig} go={go}>
               Beranda
+            </NavLink>
+            <NavLink to={ASSETS_PATH} current={onAssets} go={go}>
+              Aset
             </NavLink>
             <NavLink to={ORG_PATH} current={onOrg} go={go}>
               Organisasi
@@ -309,7 +334,7 @@ export default function App() {
           </section>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : onVendors ? <Vendors /> : onConfig ? <TenantConfig /> : <Home />}</main>
+      <main className="mx-auto max-w-7xl p-4">{onAssets ? <Assets path={path} go={go} /> : onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : onVendors ? <Vendors /> : onConfig ? <TenantConfig /> : <Home />}</main>
     </div>
   )
 }
