@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Download, Plus, QrCode } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, Download, Plus, QrCode } from 'lucide-react'
 
 import { categoryApi } from '@/categories/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { DataTable, Pager, type Column } from '@/components/DataTable'
+import { FilterBar, FilterField, type FilterChip } from '@/components/FilterBar'
 import { useLoad } from '@/components/useLoad'
 import { inputClass } from '@/org/form'
 
@@ -24,6 +24,7 @@ import {
 } from './api'
 import { AssetDetail } from './AssetDetail'
 import { AssetForm } from './AssetForm'
+import { AssetStatusBadge } from './StatusBadge'
 
 const SEARCH_DELAY_MS = 300
 
@@ -43,6 +44,7 @@ function assetColumns(onOpen: (id: string) => void): Column<Asset>[] {
       id: 'name',
       header: 'Nama',
       sortKey: 'name',
+      primary: true,
       cell: (a) => (
         <>
           <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(a.id)}>
@@ -56,7 +58,7 @@ function assetColumns(onOpen: (id: string) => void): Column<Asset>[] {
         </>
       ),
     },
-    { id: 'status', header: 'Status', sortKey: 'status', cell: (a) => <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge> },
+    { id: 'status', header: 'Status', sortKey: 'status', cell: (a) => <AssetStatusBadge status={a.status} /> },
     { id: 'category', header: 'Kategori', cell: (a) => a.category.name },
     { id: 'location', header: 'Lokasi', cell: (a) => `${a.site.name} · ${a.location.name}` },
   ]
@@ -66,11 +68,18 @@ interface Props {
   token: string
   /** The asset open in the detail view, from the address. */
   assetId: string | null
-  onOpen: (id: string | null) => void
+  /**
+   * Which page of the asset flow is on screen: the detail (default), the
+   * form for a new asset (/aset/baru) or the form that edits assetId
+   * (/aset/<id>/ubah). Forms with this many fields get their own route.
+   */
+  view?: 'new' | 'edit'
+  /** Goes to an asset, to the list (null), or to one of the form pages. */
+  onOpen: (id: string | null, view?: 'new' | 'edit') => void
 }
 
 /** Assets → daftar: filter, sort and paging happen on the server. */
-export function AssetsPage({ token, assetId, onOpen }: Props) {
+export function AssetsPage({ token, assetId, view, onOpen }: Props) {
   const tokenRef = useRef(token)
   useEffect(() => {
     tokenRef.current = token
@@ -84,13 +93,10 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   const [offset, setOffset] = useState(0)
   const [reload, setReload] = useState(0)
   const [list, setList] = useState<ListState | null>(null)
-  const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState('')
   const [exporting, setExporting] = useState(false)
-  const ids = { q: useId(), status: useId(), category: useId(), tool: useId() }
   const key = JSON.stringify([filter, offset, reload])
   const columns = useMemo(() => assetColumns((id) => onOpen(id)), [onOpen])
-  const sortable = columns.filter((c) => c.sortKey)
 
   const [categories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(token, s), [token]))
 
@@ -134,8 +140,14 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
     setOffset(0)
   }
 
-  const sortBy = (sort: string) =>
-    change({ sort, order: filter.sort === sort && filter.order === 'asc' ? 'desc' : 'asc' })
+  const reset = () => change({ status: '', categoryId: '', isTool: '', roots: '' })
+  const categoryName = categories.kind === 'ok' ? (id: string) => categories.data.find((c) => c.id === id)?.name ?? id : (id: string) => id
+  const chips: FilterChip[] = [
+    filter.status && { id: 'status', label: `Status: ${statusLabels[filter.status] ?? filter.status}`, onRemove: () => change({ status: '' }) },
+    filter.categoryId && { id: 'category', label: `Kategori: ${categoryName(filter.categoryId)}`, onRemove: () => change({ categoryId: '' }) },
+    filter.isTool && { id: 'tool', label: filter.isTool === 'true' ? 'Alat kerja' : 'Bukan alat', onRemove: () => change({ isTool: '' }) },
+    filter.roots === 'true' && { id: 'roots', label: 'Hanya aset induk', onRemove: () => change({ roots: '' }) },
+  ].filter((c): c is FilterChip => Boolean(c))
 
   const exportCsv = async () => {
     setExporting(true)
@@ -164,9 +176,21 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
 
   const create = async (input: AssetInput) => {
     const saved = await assetApi.create(getToken(), input)
-    setCreating(false)
     setReload((n) => n + 1)
     onOpen(saved.id)
+  }
+
+  if (view === 'new') {
+    return (
+      <div className="space-y-4">
+        <Button variant="outline" size="sm" onClick={() => onOpen(null)}>
+          <ArrowLeft aria-hidden="true" /> Kembali ke daftar
+        </Button>
+        <div className="max-w-4xl rounded-lg border bg-card p-4">
+          <AssetForm token={token} initial={null} onSubmit={create} onCancel={() => onOpen(null)} />
+        </div>
+      </div>
+    )
   }
 
   if (assetId) {
@@ -176,6 +200,8 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         token={token}
         id={assetId}
         canManage={canManage}
+        editing={view === 'edit'}
+        onEdit={(on) => onOpen(assetId, on ? 'edit' : undefined)}
         onBack={() => {
           setReload((n) => n + 1)
           onOpen(null)
@@ -192,68 +218,67 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1">
-          <label htmlFor={ids.q} className="text-sm font-medium">
-            Cari kode atau nama
-          </label>
-          <input id={ids.q} type="search" className={inputClass} value={search} maxLength={100} autoComplete="off" onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.status} className="text-sm font-medium">
-            Status
-          </label>
-          <select id={ids.status} className={inputClass} value={filter.status} onChange={(e) => change({ status: e.target.value })}>
-            <option value="">Semua</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.category} className="text-sm font-medium">
-            Kategori
-          </label>
-          <select id={ids.category} className={inputClass} value={filter.categoryId} onChange={(e) => change({ categoryId: e.target.value })}>
-            <option value="">Semua</option>
-            {categories.kind === 'ok' &&
-              categories.data.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+      <FilterBar
+        searchLabel="Cari kode atau nama"
+        search={search}
+        onSearch={setSearch}
+        chips={chips}
+        onReset={reset}
+        actions={
+          <>
+            <Button variant="outline" disabled={exporting} onClick={() => void exportCsv()}>
+              <Download aria-hidden="true" /> {exporting ? 'Mengunduh…' : 'Export CSV'}
+            </Button>
+            <Button variant="outline" disabled={!list?.items.length} onClick={() => void printLabels()}>
+              <QrCode aria-hidden="true" /> Cetak label
+            </Button>
+            {canManage && (
+              <Button onClick={() => onOpen(null, 'new')}>
+                <Plus aria-hidden="true" /> Tambah aset
+              </Button>
+            )}
+          </>
+        }
+      >
+        <FilterField label="Status">
+          {(id) => (
+            <select id={id} className={inputClass} value={filter.status} onChange={(e) => change({ status: e.target.value })}>
+              <option value="">Semua</option>
+              {Object.entries(statusLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.tool} className="text-sm font-medium">
-            Jenis
-          </label>
-          <select id={ids.tool} className={inputClass} value={filter.isTool} onChange={(e) => change({ isTool: e.target.value as AssetFilter['isTool'] })}>
-            <option value="">Semua</option>
-            <option value="true">Alat kerja</option>
-            <option value="false">Bukan alat</option>
-          </select>
-        </div>
-        <label className="flex h-9 items-center gap-2 text-sm">
+            </select>
+          )}
+        </FilterField>
+        <FilterField label="Kategori">
+          {(id) => (
+            <select id={id} className={inputClass} value={filter.categoryId} onChange={(e) => change({ categoryId: e.target.value })}>
+              <option value="">Semua</option>
+              {categories.kind === 'ok' &&
+                categories.data.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          )}
+        </FilterField>
+        <FilterField label="Jenis">
+          {(id) => (
+            <select id={id} className={inputClass} value={filter.isTool} onChange={(e) => change({ isTool: e.target.value as AssetFilter['isTool'] })}>
+              <option value="">Semua</option>
+              <option value="true">Alat kerja</option>
+              <option value="false">Bukan alat</option>
+            </select>
+          )}
+        </FilterField>
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4" checked={filter.roots === 'true'} onChange={(e) => change({ roots: e.target.checked ? 'true' : '' })} />
           Hanya aset induk
         </label>
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" disabled={exporting} onClick={() => void exportCsv()}>
-            <Download aria-hidden="true" /> {exporting ? 'Mengunduh…' : 'Export CSV'}
-          </Button>
-          <Button variant="outline" disabled={!list?.items.length} onClick={() => void printLabels()}>
-            <QrCode aria-hidden="true" /> Cetak label
-          </Button>
-          {canManage && (
-            <Button onClick={() => setCreating(true)}>
-              <Plus aria-hidden="true" /> Tambah aset
-            </Button>
-          )}
-        </div>
-      </div>
+      </FilterBar>
 
       <p role="status" className="text-sm text-muted-foreground">
         {notice}
@@ -262,13 +287,6 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         <p role="alert" className="text-sm text-destructive">
           Gagal memeriksa izin. {permError}
         </p>
-      )}
-      {creating && (
-        <Card>
-          <CardContent>
-            <AssetForm token={token} initial={null} onSubmit={create} onCancel={() => setCreating(false)} />
-          </CardContent>
-        </Card>
       )}
       {list?.error && (
         <div className="space-y-2">
@@ -288,42 +306,7 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         rowKey={(a) => a.id}
         loading={loading}
         sort={{ key: filter.sort, order: filter.order }}
-        onSort={sortBy}
-        renderCard={(a) => (
-          <button type="button" className="w-full rounded-md border bg-background p-3 text-left" onClick={() => onOpen(a.id)}>
-            <span className="block text-xs text-muted-foreground">{a.asset_code}</span>
-            <span className="block font-medium">{a.name}</span>
-            <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant="secondary">{statusLabels[a.status] ?? a.status}</Badge>
-              {a.site.name} · {a.location.name}
-            </span>
-          </button>
-        )}
-        cardsHeader={
-          <div className="flex items-center gap-2">
-            <label htmlFor="asset-sort" className="text-sm font-medium">
-              Urutkan
-            </label>
-            <select
-              id="asset-sort"
-              className={inputClass}
-              value={`${filter.sort}:${filter.order}`}
-              onChange={(e) => {
-                const [sort, order] = e.target.value.split(':')
-                change({ sort, order: order === 'desc' ? 'desc' : 'asc' })
-              }}
-            >
-              {sortable.flatMap((c) => [
-                <option key={`${c.sortKey}:asc`} value={`${c.sortKey}:asc`}>
-                  {c.header} (A–Z)
-                </option>,
-                <option key={`${c.sortKey}:desc`} value={`${c.sortKey}:desc`}>
-                  {c.header} (Z–A)
-                </option>,
-              ])}
-            </select>
-          </div>
-        }
+        onSort={(next) => change({ sort: next.key, order: next.order })}
       />
 
       <p role="status" className="text-sm text-muted-foreground">

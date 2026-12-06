@@ -160,11 +160,13 @@ describe('EmployeesPage', () => {
     render(<EmployeesPage token="t" />)
     await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
-    await user.click(screen.getByRole('button', { name: 'Sari Contoh' }))
+    // The dialog is closed (Escape) while the save is still running, then another record is opened.
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Sari Contoh' }))
     reply({ status: 200, body: { ...budi, version: 4 } })
 
     await vi.waitFor(() => expect(calls.filter((c) => c.key.startsWith('GET /api/v1/employees?'))).toHaveLength(2))
-    expect(screen.getByLabelText('Nama')).toHaveValue('Sari Contoh')
+    expect(within(screen.getByRole('dialog')).getByLabelText('Nama')).toHaveValue('Sari Contoh')
   })
 
   it('reloads the record after a version conflict', async () => {

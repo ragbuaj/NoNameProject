@@ -2,9 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
 
 import { AccessPage } from '@/access/AccessPage'
+import { assetApi, emptyFilter } from '@/assets/api'
 import { AssetsPage } from '@/assets/AssetsPage'
 import { AccountPanel } from '@/auth/AccountPanel'
 import { CategoriesPage } from '@/categories/CategoriesPage'
+import { KpiCard } from '@/components/KpiCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,6 +20,7 @@ import { VendorsPage } from '@/vendors/VendorsPage'
 import { useIsMobile } from './hooks'
 import { MenuList } from './Nav'
 import { Placeholder } from './Placeholder'
+import { allows, usePermissions } from './permState'
 import { routeById } from './routes'
 
 type CheckState = 'loading' | 'up' | 'down'
@@ -39,11 +42,45 @@ const label: Record<CheckState, string> = {
 }
 
 function StatusBadge({ state }: { state: CheckState }) {
-  const variant = state === 'up' ? 'default' : state === 'down' ? 'destructive' : 'secondary'
+  const variant = state === 'up' ? 'success' : state === 'down' ? 'danger' : 'neutral'
   return <Badge variant={variant}>{label[state]}</Badge>
 }
 
+const kpis = [
+  { tone: 1, label: 'Total aset', status: '' },
+  { tone: 2, label: 'Aktif', status: 'AKTIF' },
+  { tone: 3, label: 'Dalam perbaikan', status: 'DALAM_PERBAIKAN' },
+  { tone: 4, label: 'Dipinjam', status: 'DIPINJAM' },
+] as const
+
+/** Asset counts per status, from the list endpoint's total. Shown only to who may read assets. */
+function AssetKpis() {
+  const token = useAuth().user?.access_token
+  const [totals, setTotals] = useState<(number | null)[]>([null, null, null, null])
+  useEffect(() => {
+    if (!token) return
+    const ctrl = new AbortController()
+    kpis.forEach((k, i) => {
+      assetApi
+        .list(token, { ...emptyFilter, status: k.status }, 0, ctrl.signal)
+        .then((p) => setTotals((cur) => cur.map((v, j) => (j === i ? p.total : v))))
+        .catch(() => {
+          // A count that fails stays "—"; the rest still show.
+        })
+    })
+    return () => ctrl.abort()
+  }, [token])
+  return (
+    <section aria-label="Ringkasan aset" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {kpis.map((k, i) => (
+        <KpiCard key={k.label} tone={k.tone} label={k.label} value={totals[i] ?? '—'} />
+      ))}
+    </section>
+  )
+}
+
 function Home() {
+  const perms = usePermissions()
   const [checks, setChecks] = useState<{ backend: CheckState; database: CheckState }>({ backend: 'loading', database: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -63,7 +100,8 @@ function Home() {
   }
 
   return (
-    <div className="flex justify-center">
+    <div className="space-y-4">
+      {allows(perms, ['asset.read']) === true && <AssetKpis />}
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-xl">NoNameProject</CardTitle>
@@ -117,6 +155,8 @@ function AuthedPage({ kicker, heading, signedOut, children }: { kicker: string; 
 }
 
 const ASSETS = '/aset'
+const CATEGORIES = '/master/kategori'
+const ROLES = '/pengaturan/role'
 
 function AccountScreen() {
   return (
@@ -147,10 +187,16 @@ function render(id: string, { path, go }: PageCtx): ReactNode {
     case 'account':
       return <AccountScreen />
     case 'assets': {
-      const assetId = path.startsWith(ASSETS + '/') ? decodeURIComponent(path.slice(ASSETS.length + 1)) : null
+      // /aset, /aset/baru (new asset form), /aset/<id>, /aset/<id>/ubah (edit form)
+      const rest = path.startsWith(ASSETS + '/') ? path.slice(ASSETS.length + 1).split('/').map(decodeURIComponent) : []
+      const creating = rest[0] === 'baru' && rest.length === 1
+      const assetId = creating ? null : (rest[0] ?? null)
+      const view = creating ? 'new' : rest[1] === 'ubah' ? 'edit' : undefined
+      const href = (id: string | null, v?: 'new' | 'edit') =>
+        v === 'new' ? `${ASSETS}/baru` : !id ? ASSETS : v === 'edit' ? `${ASSETS}/${encodeURIComponent(id)}/ubah` : `${ASSETS}/${encodeURIComponent(id)}`
       return (
-        <AuthedPage kicker="Aset" heading="Daftar aset" signedOut="Masuk dulu untuk melihat aset.">
-          {(token) => <AssetsPage token={token} assetId={assetId} onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)} />}
+        <AuthedPage kicker="Aset" heading={creating ? 'Aset baru' : 'Daftar aset'} signedOut="Masuk dulu untuk melihat aset.">
+          {(token) => <AssetsPage token={token} assetId={assetId} view={view} onOpen={(id, v) => go(href(id, v))} />}
         </AuthedPage>
       )
     }
@@ -172,12 +218,23 @@ function render(id: string, { path, go }: PageCtx): ReactNode {
           {(token) => <EmployeesPage token={token} />}
         </AuthedPage>
       )
-    case 'categories':
+    case 'categories': {
+      // /master/kategori, /master/kategori/baru (new category), /master/kategori/<id> (edit)
+      const rest = path.startsWith(CATEGORIES + '/') ? decodeURIComponent(path.slice(CATEGORIES.length + 1)) : null
+      const isNew = rest === 'baru'
       return (
-        <AuthedPage kicker="Master data" heading="Kategori aset" signedOut="Masuk dulu untuk mengelola kategori aset.">
-          {(token) => <CategoriesPage token={token} />}
+        <AuthedPage kicker="Master data" heading={isNew ? 'Kategori baru' : rest ? 'Ubah kategori' : 'Kategori aset'} signedOut="Masuk dulu untuk mengelola kategori aset.">
+          {(token) => (
+            <CategoriesPage
+              token={token}
+              isNew={isNew}
+              categoryId={isNew ? null : rest}
+              onOpen={(target) => go(target === null ? CATEGORIES : `${CATEGORIES}/${target === 'new' ? 'baru' : encodeURIComponent(target)}`)}
+            />
+          )}
         </AuthedPage>
       )
+    }
     case 'vendors':
       return (
         <AuthedPage kicker="Master data" heading="Vendor" signedOut="Masuk dulu untuk melihat vendor.">
@@ -196,12 +253,23 @@ function render(id: string, { path, go }: PageCtx): ReactNode {
           {(token) => <TenantConfigPage token={token} />}
         </AuthedPage>
       )
-    case 'roles':
+    case 'roles': {
+      // /pengaturan/role, /pengaturan/role/baru (new role), /pengaturan/role/<id> (edit)
+      const rest = path.startsWith(ROLES + '/') ? decodeURIComponent(path.slice(ROLES.length + 1)) : null
+      const isNew = rest === 'baru'
       return (
-        <AuthedPage kicker="Pengaturan" heading="Role & hak akses" signedOut="Masuk dulu untuk mengelola role dan penugasan.">
-          {(token) => <AccessPage token={token} />}
+        <AuthedPage kicker="Pengaturan" heading={isNew ? 'Role baru' : rest ? 'Ubah role' : 'Role & hak akses'} signedOut="Masuk dulu untuk mengelola role dan penugasan.">
+          {(token) => (
+            <AccessPage
+              token={token}
+              isNewRole={isNew}
+              roleId={isNew ? null : rest}
+              onOpenRole={(target) => go(target === null ? ROLES : `${ROLES}/${target === 'new' ? 'baru' : encodeURIComponent(target)}`)}
+            />
+          )}
         </AuthedPage>
       )
+    }
     default:
       return null
   }

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { DataTable, type Column } from '@/components/DataTable'
+import { FormDialog } from '@/components/Overlay'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLoad } from '@/components/useLoad'
@@ -48,7 +50,7 @@ export function OrganizationPage({ token }: { token: string }) {
         </CardHeader>
         <CardContent className="space-y-3">
           <LoadStatus state={companies} onRetry={reloadCompanies} />
-          {companies.kind === 'ok' && list.length === 0 && mode !== 'new' && (
+          {companies.kind === 'ok' && list.length === 0 && (
             <p className="text-sm text-muted-foreground">Belum ada perusahaan yang bisa Anda lihat.</p>
           )}
           <nav aria-label="Daftar perusahaan">
@@ -65,13 +67,13 @@ export function OrganizationPage({ token }: { token: string }) {
                     }}
                   >
                     <span className="truncate">{c.name}</span>
-                    {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
+                    {!c.is_active && <Badge variant="neutral">Nonaktif</Badge>}
                   </button>
                 </li>
               ))}
             </ul>
           </nav>
-          {mode === 'new' && (
+          <FormDialog open={mode === 'new'} title="Perusahaan baru" onClose={() => setMode('view')}>
             <RecordForm
               title="Perusahaan baru"
               initial={emptyInput}
@@ -84,7 +86,7 @@ export function OrganizationPage({ token }: { token: string }) {
                 reloadCompanies()
               }}
             />
-          )}
+          </FormDialog>
         </CardContent>
       </Card>
 
@@ -142,8 +144,7 @@ function CompanyDetail({
         )}
       </CardHeader>
       <CardContent className="space-y-4">
-        {editing && (
-          <div className="max-w-md rounded-md border p-4">
+        <FormDialog open={editing} title="Ubah perusahaan" onClose={() => onEdit(false)}>
             <RecordForm
               title="Ubah perusahaan"
               initial={{ code: company.code, name: company.name, is_active: company.is_active }}
@@ -160,8 +161,8 @@ function CompanyDetail({
                 onDeleted()
               }}
             />
-          </div>
-        )}
+        </FormDialog>
+
 
         <div role="tablist" aria-label="Data organisasi" className="flex gap-1 border-b">
           {tabs.map((t) => (
@@ -204,6 +205,7 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
   const [sites, reload] = useLoad(fetchSites)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const list = useMemo(() => (sites.kind === 'ok' ? sites.data : []), [sites])
   const roots = useMemo(() => buildTree(list, parentOfSite), [list])
@@ -233,47 +235,68 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
         />
       </section>
 
-      <section aria-label="Detail site" className="rounded-md border p-4">
-        {creating ? (
-          <SiteForm
-            key={`new-${selectedId ?? ''}`}
-            title={selected ? `Site baru di bawah ${selected.name}` : 'Site baru'}
-            sites={list}
-            initial={{ ...emptyInput, parent_site_id: selected?.id ?? null }}
-            onCancel={() => setCreating(false)}
-            onSubmit={async (input) => {
-              const created = await orgApi.createSite(getToken(), company.id, input)
-              setCreating(false)
-              setSelectedId(created.id)
-              reload()
-            }}
-          />
-        ) : selected ? (
+      <section aria-label="Detail site" className="space-y-3 self-start rounded-md border p-4">
+        {selected ? (
+          <>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Nama</dt>
+              <dd className="font-medium">{selected.name}</dd>
+              <dt className="text-muted-foreground">Kode</dt>
+              <dd>{selected.code}</dd>
+              <dt className="text-muted-foreground">Induk</dt>
+              <dd>{selected.parent_site_id ? pathLabel(list, parentOfSite, selected.parent_site_id) : 'Site utama'}</dd>
+              <dt className="text-muted-foreground">Status</dt>
+              <dd>
+                <Badge variant={selected.is_active ? 'success' : 'neutral'}>{selected.is_active ? 'Aktif' : 'Nonaktif'}</Badge>
+              </dd>
+            </dl>
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              Ubah site
+            </Button>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Pilih site di pohon untuk melihat atau mengubahnya.</p>
+        )}
+      </section>
+
+      <FormDialog open={creating} title={selected ? `Site baru di bawah ${selected.name}` : 'Site baru'} onClose={() => setCreating(false)}>
+        <SiteForm
+          key={`new-${selectedId ?? ''}`}
+          title={selected ? `Site baru di bawah ${selected.name}` : 'Site baru'}
+          sites={list}
+          initial={{ ...emptyInput, parent_site_id: selected?.id ?? null }}
+          onCancel={() => setCreating(false)}
+          onSubmit={async (input) => {
+            const created = await orgApi.createSite(getToken(), company.id, input)
+            setCreating(false)
+            setSelectedId(created.id)
+            reload()
+          }}
+        />
+      </FormDialog>
+      <FormDialog open={editing && selected !== null} title="Ubah site" onClose={() => setEditing(false)}>
+        {selected && (
           <SiteForm
             key={`${selected.id}-${selected.version}`}
             title="Ubah site"
             sites={list}
             editing={selected}
-            initial={{
-              code: selected.code,
-              name: selected.name,
-              is_active: selected.is_active,
-              parent_site_id: selected.parent_site_id,
-            }}
+            initial={{ code: selected.code, name: selected.name, is_active: selected.is_active, parent_site_id: selected.parent_site_id }}
+            onCancel={() => setEditing(false)}
             onSubmit={async (input) => {
               await orgApi.updateSite(getToken(), selected, input)
+              setEditing(false)
               reload()
             }}
             onDelete={async () => {
               await orgApi.deleteSite(getToken(), selected)
+              setEditing(false)
               setSelectedId(null)
               reload()
             }}
           />
-        ) : (
-          <p className="text-sm text-muted-foreground">Pilih site di pohon untuk melihat atau mengubahnya.</p>
         )}
-      </section>
+      </FormDialog>
     </div>
   )
 }
@@ -342,9 +365,24 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
   const [departments, reload] = useLoad(fetchDepartments)
   const [editing, setEditing] = useState<Department | 'new' | null>(null)
   const list = departments.kind === 'ok' ? departments.data : []
+  const columns: Column<Department>[] = [
+    { id: 'code', header: 'Kode', cell: (d) => d.code },
+    { id: 'name', header: 'Nama', primary: true, cell: (d) => d.name },
+    { id: 'status', header: 'Status', cell: (d) => <Badge variant={d.is_active ? 'success' : 'neutral'}>{d.is_active ? 'Aktif' : 'Nonaktif'}</Badge> },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      actions: true,
+      cell: (d) => (
+        <Button size="sm" variant="ghost" aria-label={`Ubah ${d.name}`} onClick={() => setEditing(d)}>
+          Ubah
+        </Button>
+      ),
+    },
+  ]
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(18rem,24rem)]">
+    <div className="space-y-3">
       <section aria-label="Daftar departemen" className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-medium">Departemen</h3>
@@ -356,45 +394,10 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
         {departments.kind === 'ok' && list.length === 0 && (
           <p className="text-sm text-muted-foreground">Belum ada departemen.</p>
         )}
-        {list.length > 0 && (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th scope="col" className="py-2 font-medium">
-                  Kode
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  Nama
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  Status
-                </th>
-                <th scope="col" className="py-2">
-                  <span className="sr-only">Aksi</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((d) => (
-                <tr key={d.id} className="border-b last:border-0">
-                  <td className="py-2">{d.code}</td>
-                  <td className="py-2">{d.name}</td>
-                  <td className="py-2">
-                    <Badge variant={d.is_active ? 'default' : 'secondary'}>{d.is_active ? 'Aktif' : 'Nonaktif'}</Badge>
-                  </td>
-                  <td className="py-2 text-right">
-                    <Button size="sm" variant="ghost" aria-label={`Ubah ${d.name}`} onClick={() => setEditing(d)}>
-                      Ubah
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {list.length > 0 && <DataTable caption="Daftar departemen" columns={columns} rows={list} rowKey={(d) => d.id} />}
       </section>
 
-      <section aria-label="Detail departemen" className="rounded-md border p-4">
+      <FormDialog open={editing !== null} title={editing === 'new' ? 'Departemen baru' : 'Ubah departemen'} onClose={() => setEditing(null)}>
         {editing === 'new' ? (
           <RecordForm
             title="Departemen baru"
@@ -426,10 +429,8 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
               reload()
             }}
           />
-        ) : (
-          <p className="text-sm text-muted-foreground">Pilih departemen untuk mengubahnya, atau tambah yang baru.</p>
-        )}
-      </section>
+        ) : null}
+      </FormDialog>
     </div>
   )
 }

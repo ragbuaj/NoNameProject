@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,13 +39,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** Stands in for the address: the list, /baru and /<id> are states here. */
+function Routed({ start = null }: { start?: string | null }) {
+  const [at, setAt] = useState<string | null>(start)
+  return <CategoriesPage token="t" isNew={at === 'new'} categoryId={at && at !== 'new' ? at : null} onOpen={setAt} />
+}
+
 describe('CategoriesPage', () => {
+  it('lists categories without a form, and the form is a page of its own', async () => {
+    const user = userEvent.setup()
+    render(<Routed />)
+    const table = await screen.findByRole('table', { name: 'Daftar kategori' })
+    expect(within(table).getByText('KDR')).toBeInTheDocument()
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+
+    await user.click(within(table).getByRole('button', { name: 'Kendaraan' }))
+    expect(screen.getByRole('form', { name: 'Ubah kategori' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Kembali ke daftar/ }))
+    expect(await screen.findByRole('table', { name: 'Daftar kategori' })).toBeInTheDocument()
+  })
+
   it('creates a category with fields, deriving the key from the label', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/asset-categories'] = (body) => ({ status: 201, body: { ...(body as object), id: 'cat-2', version: 1 } })
-    render(<CategoriesPage token="t" />)
+    render(<Routed />)
 
-    await user.click(await screen.findByRole('button', { name: 'Tambah' }))
+    await user.click(await screen.findByRole('button', { name: /Tambah kategori/ }))
     const form = screen.getByRole('form', { name: 'Kategori baru' })
     await user.type(within(form).getByLabelText('Kode'), 'LPT')
     await user.type(within(form).getByLabelText('Nama'), 'Laptop')
@@ -67,7 +88,7 @@ describe('CategoriesPage', () => {
   it('locks key and type of a saved field, archives it, and sends the version', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/asset-categories/cat-1'] = (body) => ({ status: 200, body: { ...(body as object), id: 'cat-1', version: 5 } })
-    render(<CategoriesPage token="t" />)
+    render(<Routed />)
 
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
     expect(screen.getByLabelText('Kunci')).toHaveAttribute('readonly')
@@ -85,7 +106,7 @@ describe('CategoriesPage', () => {
 
   it('does not save when Enter is pressed in the preview', async () => {
     const user = userEvent.setup()
-    render(<CategoriesPage token="t" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
     const preview = screen.getByRole('region', { name: 'Pratinjau isian' })
     await user.type(within(preview).getByLabelText('No. Rangka (wajib)'), 'abc{Enter}')
@@ -95,7 +116,7 @@ describe('CategoriesPage', () => {
   it('refetches the list after a version conflict', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/asset-categories/cat-1'] = () => ({ status: 409, body: { error: 'version_conflict' } })
-    render(<CategoriesPage token="t" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
@@ -108,7 +129,7 @@ describe('CategoriesPage', () => {
       status: 422,
       body: { error: 'validation_failed', fields: { 'fields.0.label': 'required' } },
     })
-    render(<CategoriesPage token="t" />)
+    render(<Routed />)
 
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))

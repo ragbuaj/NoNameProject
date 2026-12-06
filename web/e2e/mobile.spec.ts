@@ -82,3 +82,36 @@ test('menus follow the permissions of the user', async ({ page }) => {
   await expect(sheet.getByRole('link', { name: 'Role & hak akses' })).toHaveCount(0)
   await expect(sheet.getByRole('link', { name: 'Stok' })).toHaveCount(0)
 })
+
+test('filter panel is a bottom sheet kept in history; Back closes it', async ({ page }) => {
+  await signIn(page, '/aset')
+  await page.getByRole('button', { name: /Filter/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Filter' })
+  await expect(sheet).toBeVisible()
+  const box = await sheet.boundingBox()
+  const viewport = page.viewportSize()!
+  expect(box!.y + box!.height).toBeGreaterThan(viewport.height - 2) // sits on the bottom edge
+  await page.screenshot({ path: 'test-results/mobile-filter-sheet.png' })
+  await page.goBack()
+  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/aset$/)
+})
+
+test('a short form opens as a bottom sheet', async ({ page }) => {
+  await mockApi(page, { permissions: ['asset.read', 'masterdata.manage'], tenantWide: ['masterdata.manage'] })
+  await signIn(page, '/master/vendor')
+  await page.getByRole('button', { name: /Tambah vendor/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Vendor baru' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/mobile-vendor-sheet.png' })
+  await page.getByRole('button', { name: 'Tutup' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('a long form is its own page, without sideways scroll', async ({ page }) => {
+  await mockApi(page, { permissions: ['asset.read', 'asset.manage'] })
+  await signIn(page, '/aset/baru')
+  await expect(page.getByRole('button', { name: /Kembali ke daftar/ })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})

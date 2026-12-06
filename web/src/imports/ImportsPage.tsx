@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Download, FileUp } from 'lucide-react'
 
+import { DataTable, type Column } from '@/components/DataTable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,6 +21,14 @@ import {
 
 const KINDS: ImportKind[] = ['ASSET', 'LOCATION', 'EMPLOYEE', 'VENDOR']
 const POLL_MS = 1500
+
+type ErrorLine = { key: string; row: number; column?: string; message: string }
+
+const errorColumns: Column<ErrorLine>[] = [
+  { id: 'row', header: 'Baris', cell: (e) => e.row },
+  { id: 'column', header: 'Kolom', cell: (e) => e.column || '—' },
+  { id: 'message', header: 'Masalah', primary: true, cell: (e) => e.message },
+]
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
 const working = (j: ImportJob | null) => j?.status === 'VALIDATING' || j?.status === 'APPLYING'
@@ -250,7 +259,7 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
               {kindLabels[job.kind]} · {job.file_name}
-              <Badge variant={job.status === 'FAILED' ? 'destructive' : job.status === 'APPLIED' ? 'default' : 'secondary'}>
+              <Badge variant={job.status === 'FAILED' ? 'danger' : job.status === 'APPLIED' ? 'success' : 'info'}>
                 {statusLabels[job.status]}
               </Badge>
             </CardTitle>
@@ -291,26 +300,12 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
               <div className="space-y-2">
                 <h3 className="font-medium">Baris yang salah</h3>
                 <p className="text-xs text-muted-foreground">Nomor baris sama dengan nomor baris di Excel. Isi sel tidak ditampilkan di sini.</p>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left">
-                      <th className="py-1 pr-3">Baris</th>
-                      <th className="py-1 pr-3">Kolom</th>
-                      <th className="py-1">Masalah</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {errorRows.flatMap((r) =>
-                      r.errors.map((e, i) => (
-                        <tr key={`${r.row}-${i}`} className="border-b">
-                          <td className="py-1 pr-3">{r.row}</td>
-                          <td className="py-1 pr-3">{e.column || '—'}</td>
-                          <td className="py-1">{e.message}</td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
+                <DataTable
+                  caption="Baris yang salah"
+                  columns={errorColumns}
+                  rows={errorRows.flatMap((r) => r.errors.map((e, i) => ({ key: `${r.row}-${i}`, row: r.row, column: e.column, message: e.message })))}
+                  rowKey={(e) => e.key}
+                />
                 {nextRow !== null && (
                   <Button type="button" size="sm" variant="outline" disabled={busy} onClick={moreRows}>
                     Tampilkan lagi

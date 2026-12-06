@@ -91,9 +91,58 @@ describe('AssetsPage list', () => {
     await user.click(screen.getByRole('button', { name: 'Kode' }))
     await waitFor(() => expect(calls).toContain('GET /api/v1/assets?sort=code&limit=25'))
 
-    await user.selectOptions(screen.getByLabelText('Status'), 'IDLE')
+    // Only the search box is on the page; the other filters are in the panel.
+    expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    const panel = screen.getByRole('dialog', { name: 'Filter' })
+    await user.selectOptions(within(panel).getByLabelText('Status'), 'IDLE')
     await waitFor(() => expect(calls.some((c) => c.includes('status=IDLE'))).toBe(true))
     expect(await screen.findByText('Tidak ada aset yang cocok.')).toBeInTheDocument()
+  })
+
+  it('counts active filters on the button, lists them as chips and resets them', async () => {
+    routes['GET /api/v1/assets?status=IDLE&sort=name&limit=25'] = page([])
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" assetId={null} onOpen={() => {}} />)
+    await screen.findByText('1–1 dari 1 aset')
+    expect(screen.queryByLabelText(/filter aktif/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    await user.selectOptions(within(screen.getByRole('dialog', { name: 'Filter' })).getByLabelText('Status'), 'IDLE')
+    await user.click(screen.getByRole('button', { name: 'Selesai' }))
+
+    expect(screen.getByLabelText('1 filter aktif')).toBeInTheDocument()
+    const chips = screen.getByRole('list', { name: 'Filter aktif' })
+    expect(within(chips).getByRole('button', { name: 'Hapus filter Status: Idle' })).toBeInTheDocument()
+    expect(await screen.findByText('Tidak ada aset yang cocok.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reset filter' }))
+    expect(screen.queryByRole('list', { name: 'Filter aktif' })).not.toBeInTheDocument()
+    expect(await screen.findByText('1–1 dari 1 aset')).toBeInTheDocument()
+  })
+
+  it('removes one filter from its chip', async () => {
+    routes['GET /api/v1/assets?status=IDLE&sort=name&limit=25'] = page([])
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" assetId={null} onOpen={() => {}} />)
+    await screen.findByText('1–1 dari 1 aset')
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    await user.selectOptions(within(screen.getByRole('dialog', { name: 'Filter' })).getByLabelText('Status'), 'IDLE')
+    await user.click(screen.getByRole('button', { name: 'Selesai' }))
+    await user.click(screen.getByRole('button', { name: 'Hapus filter Status: Idle' }))
+    expect(await screen.findByText('1–1 dari 1 aset')).toBeInTheDocument()
+  })
+
+  it('opens the new-asset form as its own page, not inline', async () => {
+    const onOpen = vi.fn()
+    const user = userEvent.setup()
+    const { rerender } = render(<AssetsPage token="t" assetId={null} onOpen={onOpen} />)
+    await user.click(await screen.findByRole('button', { name: /Tambah aset/ }))
+    expect(onOpen).toHaveBeenCalledWith(null, 'new')
+
+    rerender(<AssetsPage token="t" assetId={null} view="new" onOpen={onOpen} />)
+    expect(await screen.findByRole('button', { name: /Kembali ke daftar/ })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('opens an asset from the table', async () => {

@@ -46,6 +46,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The selected site is shown read-only; "Ubah site" opens its form in a dialog. */
+async function editForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Ubah site' }))
+  return within(screen.getByRole('dialog', { name: 'Ubah site' })).getByRole('form', { name: 'Ubah site' })
+}
+
 describe('OrganizationPage', () => {
   it('shows the site tree of the first company with the token attached', async () => {
     render(<OrganizationPage token="tok-1" />)
@@ -74,7 +80,7 @@ describe('OrganizationPage', () => {
     expect(within(tree).queryByText('Cabang Surabaya')).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
 
-    const form = screen.getByRole('form', { name: 'Ubah site' })
+    const form = (await editForm(user))
     expect(within(form).getByLabelText('Nama')).toHaveValue('Kanwil Jatim')
   })
 
@@ -83,7 +89,7 @@ describe('OrganizationPage', () => {
     routes['PUT /api/v1/sites/kp'] = () => ({ status: 200, body: { ...sites[0], version: 2 } })
     const { rerender } = render(<OrganizationPage token="old" />)
     await user.click(await screen.findByText('Kantor Pusat'))
-    const name = within(screen.getByRole('form', { name: 'Ubah site' })).getByLabelText('Nama')
+    const name = within((await editForm(user))).getByLabelText('Nama')
     await user.clear(name)
     await user.type(name, 'KP Baru')
     const before = calls.length
@@ -101,7 +107,7 @@ describe('OrganizationPage', () => {
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kanwil Jatim'))
 
-    const parent = within(screen.getByRole('form', { name: 'Ubah site' })).getByLabelText('Induk')
+    const parent = within((await editForm(user))).getByLabelText('Induk')
     const options = within(parent).getAllByRole('option').map((o) => o.textContent?.trim())
     expect(options).toContain('Kantor Pusat (KP)')
     expect(options).toContain('Kanwil Jabar (JABAR)')
@@ -115,7 +121,7 @@ describe('OrganizationPage', () => {
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Cabang Surabaya'))
 
-    const form = screen.getByRole('form', { name: 'Ubah site' })
+    const form = (await editForm(user))
     await user.selectOptions(within(form).getByLabelText('Induk'), 'jabar')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
@@ -131,7 +137,7 @@ describe('OrganizationPage', () => {
     })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kanwil Jatim'))
-    const form = screen.getByRole('form', { name: 'Ubah site' })
+    const form = (await editForm(user))
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
     expect(await within(form).findByText(/tidak bisa dipindah ke bawah dirinya sendiri/)).toBeInTheDocument()
@@ -179,7 +185,7 @@ describe('OrganizationPage', () => {
     routes['PUT /api/v1/sites/kp'] = () => ({ status: 409, body: { error: 'version_conflict' } })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kantor Pusat'))
-    await user.click(within(screen.getByRole('form', { name: 'Ubah site' })).getByRole('button', { name: 'Simpan' }))
+    await user.click(within((await editForm(user))).getByRole('button', { name: 'Simpan' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
   })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { History, Plus, RotateCcw } from 'lucide-react'
 
+import { FormDialog } from '@/components/Overlay'
 import { Button } from '@/components/ui/button'
 import { inputClass } from '@/org/form'
 import { ApiError } from '@/org/api'
@@ -201,12 +202,12 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
         </div>
         <div className="flex shrink-0 gap-1">
           {canManage && (
-            <Button type="button" variant="outline" size="sm" aria-expanded={mode === 'record'} onClick={() => open('record')}>
+            <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => open('record')}>
               <Plus aria-hidden="true" /> Catat
             </Button>
           )}
           {canManage && latest && (
-            <Button type="button" variant="ghost" size="sm" aria-expanded={mode === 'reset'} onClick={() => open('reset')}>
+            <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => open('reset')}>
               <RotateCcw aria-hidden="true" /> Reset
             </Button>
           )}
@@ -220,13 +221,13 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
       <p role="status" className="text-muted-foreground">
         {notice}
       </p>
-      {error && (
+      {error && mode === 'idle' && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
-      {(mode === 'record' || mode === 'reset') && (
-        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-2 rounded-md border bg-background p-3">
+      <FormDialog open={mode === 'record' || mode === 'reset'} title={mode === 'reset' ? `Reset meter ${meter.name}` : `Catat pembacaan ${meter.name}`} onClose={() => open(mode)}>
+        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
           {mode === 'reset' && (
             <p className="text-muted-foreground">
               Reset dipakai kalau meternya diganti atau kembali ke nol. Pembacaan lama tetap tersimpan, dan pemakaian dihitung lagi dari nilai baru.
@@ -240,22 +241,27 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
               {(p) => <input {...p} autoComplete="off" maxLength={200} className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} />}
             </Field>
           )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
+            <Button type="submit" disabled={busy}>
               {busy ? 'Menyimpan…' : mode === 'reset' ? 'Reset meter' : 'Simpan pembacaan'}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => open(mode)}>
+            <Button type="button" variant="outline" onClick={() => open(mode)}>
               Batal
             </Button>
           </div>
         </form>
-      )}
+      </FormDialog>
       {mode === 'history' && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
     </li>
   )
 }
 
-function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; onDone: () => void }) {
+function AddMeter({ token, assetId, onDone, onCancel }: { token: string; assetId: string; onDone: () => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [unit, setUnit] = useState('')
   const [initial, setInitial] = useState('')
@@ -286,7 +292,7 @@ function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; 
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-2 rounded-md border bg-background p-3">
+    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
       <Field label="Nama meter (mis. Jam operasi, Odometer)" error={fields.name}>
         {(p) => <input {...p} autoComplete="off" maxLength={60} className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -301,9 +307,14 @@ function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; 
           {error}
         </p>
       )}
-      <Button type="submit" size="sm" disabled={busy}>
-        {busy ? 'Menyimpan…' : 'Simpan meter'}
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Menyimpan…' : 'Simpan meter'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Batal
+        </Button>
+      </div>
     </form>
   )
 }
@@ -346,7 +357,7 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           Meter
         </h3>
         {canManage && (
-          <Button type="button" variant="outline" size="sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
+          <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" /> Tambah meter
           </Button>
         )}
@@ -356,16 +367,17 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           {error}
         </p>
       )}
-      {adding && canManage && (
+      <FormDialog open={adding && canManage} title="Tambah meter" onClose={() => setAdding(false)}>
         <AddMeter
           token={token}
           assetId={assetId}
+          onCancel={() => setAdding(false)}
           onDone={() => {
             setAdding(false)
             changed()
           }}
         />
-      )}
+      </FormDialog>
       {items === null && !error && <p className="text-sm text-muted-foreground">Memuat…</p>}
       {items?.length === 0 && <p className="text-sm text-muted-foreground">Belum ada meter.</p>}
       {items && items.length > 0 && (

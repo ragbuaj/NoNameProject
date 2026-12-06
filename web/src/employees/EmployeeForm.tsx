@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
+import { useInOverlay } from '@/components/overlayContext'
 import { Button } from '@/components/ui/button'
 import { ApiError, type Company, type Department, type FieldErrors, type Site } from '@/org/api'
 import { inputClass } from '@/org/form'
@@ -56,6 +57,8 @@ export function EmployeeForm({
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const headingId = useId()
+  // The overlay shows the title already.
+  const inOverlay = useInOverlay()
   const formRef = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
@@ -142,7 +145,7 @@ export function EmployeeForm({
 
   return (
     <form ref={formRef} onSubmit={(e) => void submit(e)} aria-labelledby={headingId} className="space-y-3" noValidate>
-      <h2 id={headingId} className="font-medium">
+      <h2 id={headingId} className={inOverlay ? 'sr-only' : 'font-medium'}>
         {employee ? 'Ubah pegawai' : 'Tambah pegawai'}
       </h2>
       <Field label="Perusahaan" error={errors.company_id} hint={employee ? 'Tidak bisa diganti.' : undefined}>

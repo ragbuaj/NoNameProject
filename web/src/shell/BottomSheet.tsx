@@ -64,9 +64,9 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom)] shadow-lg outline-none"
+        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-card pb-[env(safe-area-inset-bottom)] shadow-lg outline-none"
       >
-        <div className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-2">
+        <div className="sticky top-0 flex items-center justify-between border-b bg-card px-4 py-2">
           <h2 id={titleId} className="font-medium">
             {title}
           </h2>
