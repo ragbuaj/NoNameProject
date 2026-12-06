@@ -1,0 +1,252 @@
+// Client for /api/v1/assets. Acquisition cost is sensitive: it is absent from
+// the answer when the caller may not see it, so keep it in memory only.
+
+import type { StoredValues } from '@/fields/values'
+import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
+
+export const statusLabels: Record<string, string> = {
+  DIPESAN: 'Dipesan',
+  AKTIF: 'Aktif',
+  DALAM_PERBAIKAN: 'Dalam perbaikan',
+  IDLE: 'Idle',
+  DIPINJAM: 'Dipinjam',
+  HILANG: 'Hilang',
+  DIHAPUSKAN: 'Dihapuskan',
+}
+
+/** The statuses a person sets by hand; the others belong to their own flows. */
+export const manualStatuses = ['DIPESAN', 'AKTIF', 'IDLE'] as const
+
+export interface Ref {
+  id: string
+  code?: string
+  name: string
+}
+
+export interface Asset {
+  id: string
+  asset_code: string
+  name: string
+  category: Ref
+  parent?: Ref
+  company_id: string
+  site: Ref
+  location: Ref
+  department: Ref
+  custodian?: Ref
+  supplier?: Ref
+  service_vendor?: Ref
+  status: string
+  condition?: Ref
+  is_tool: boolean
+  /** Absent when the caller may not see it. */
+  acquisition_cost?: string | null
+  acquired_at: string | null
+  custom_fields: StoredValues
+  version: number
+  component_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AssetInput {
+  name: string
+  category_id?: string
+  location_id: string
+  department_id: string
+  custodian_employee_id: string | null
+  supplier_vendor_id: string | null
+  service_vendor_id: string | null
+  condition_id: string | null
+  status: string
+  is_tool: boolean
+  /** Left out: kept (callers who may not see it). null: cleared. */
+  acquisition_cost?: string | null
+  acquired_at: string | null
+  custom_fields: StoredValues
+}
+
+export interface AssetFilter {
+  q: string
+  status: string
+  categoryId: string
+  siteId: string
+  isTool: '' | 'true' | 'false'
+  /** '' : every asset; 'true' : top-level only. */
+  roots: '' | 'true'
+  parentId: string
+  sort: string
+  order: 'asc' | 'desc'
+}
+
+export const emptyFilter: AssetFilter = {
+  q: '',
+  status: '',
+  categoryId: '',
+  siteId: '',
+  isTool: '',
+  roots: '',
+  parentId: '',
+  sort: 'name',
+  order: 'asc',
+}
+
+export interface AssetPage {
+  items: Asset[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface AssetEvent {
+  id: string
+  type: string
+  actor_user_id: string
+  occurred_at: string
+  data: Record<string, unknown> | null
+}
+
+export const PAGE_SIZE = 25
+
+const base = '/api/v1/assets'
+const one = (id: string) => `${base}/${encodeURIComponent(id)}`
+
+function queryOf(f: AssetFilter): URLSearchParams {
+  const p = new URLSearchParams()
+  if (f.q.trim()) p.set('q', f.q.trim())
+  if (f.status) p.set('status', f.status)
+  if (f.categoryId) p.set('category_id', f.categoryId)
+  if (f.siteId) p.set('site_id', f.siteId)
+  if (f.isTool) p.set('is_tool', f.isTool)
+  if (f.roots) p.set('roots', f.roots)
+  if (f.parentId) p.set('parent_id', f.parentId)
+  if (f.sort) p.set('sort', f.sort)
+  if (f.order === 'desc') p.set('order', 'desc')
+  return p
+}
+
+export const assetApi = {
+  /** Permissions held in any scope: it only decides what buttons to show. */
+  myPermissions: (t: string, signal?: AbortSignal) =>
+    call<{ permissions: string[] }>(t, 'GET', '/api/v1/me/permissions', undefined, signal).then((r) => r.permissions),
+  list: (t: string, f: AssetFilter, offset: number, signal?: AbortSignal) => {
+    const p = queryOf(f)
+    p.set('limit', String(PAGE_SIZE))
+    if (offset > 0) p.set('offset', String(offset))
+    return call<AssetPage>(t, 'GET', `${base}?${p.toString()}`, undefined, signal)
+  },
+  get: (t: string, id: string, signal?: AbortSignal) => call<Asset>(t, 'GET', one(id), undefined, signal),
+  create: (t: string, input: AssetInput) => call<Asset>(t, 'POST', base, input),
+  update: (t: string, a: Asset, input: AssetInput) => call<Asset>(t, 'PUT', one(a.id), { ...input, version: a.version }),
+  events: (t: string, id: string, cursor: string | null, signal?: AbortSignal) =>
+    call<{ items: AssetEvent[]; next_cursor: string | null }>(
+      t,
+      'GET',
+      `${one(id)}/events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+      undefined,
+      signal,
+    ),
+  install: (t: string, a: Asset, parentId: string) =>
+    call<Asset>(t, 'POST', `${one(a.id)}/install`, { parent_asset_id: parentId, version: a.version }),
+  remove: (t: string, a: Asset, status: string) =>
+    call<Asset>(t, 'POST', `${one(a.id)}/remove`, { status, version: a.version }),
+  /** The CSV of the filter as a Blob, and whether the server cut it short. */
+  exportCsv: async (t: string, f: AssetFilter): Promise<{ blob: Blob; truncated: boolean }> => {
+    const res = await fetch(`${base}/export?${queryOf(f).toString()}`, { headers: { Authorization: `Bearer ${t}` } })
+    if (!res.ok) {
+      let code = 'unknown'
+      try {
+        const body = (await res.json()) as { error?: unknown }
+        if (typeof body.error === 'string') code = body.error
+      } catch {
+        // Not JSON; the status is all there is.
+      }
+      throw new ApiError(res.status, code)
+    }
+    return { blob: await res.blob(), truncated: res.headers.get('X-Export-Truncated') === 'true' }
+  },
+}
+
+const fieldTexts: Record<string, Record<string, string>> = {
+  location_id: {
+    inactive: 'Lokasi ini sudah nonaktif.',
+    not_found: 'Lokasi tidak ditemukan.',
+    site_locked: 'Aset yang punya induk atau komponen tidak bisa pindah site. Lepas dulu.',
+  },
+  department_id: { inactive: 'Departemen ini sudah nonaktif.', not_found: 'Departemen tidak ditemukan.' },
+  category_id: { inactive: 'Kategori ini sudah nonaktif.', not_found: 'Kategori tidak ditemukan.' },
+  custodian_employee_id: { inactive: 'Pegawai ini sudah nonaktif.', not_found: 'Pegawai tidak ditemukan.' },
+  supplier_vendor_id: {
+    inactive: 'Vendor ini sudah nonaktif.',
+    not_found: 'Vendor tidak ditemukan.',
+    wrong_role: 'Vendor ini bukan supplier.',
+  },
+  service_vendor_id: {
+    inactive: 'Vendor ini sudah nonaktif.',
+    not_found: 'Vendor tidak ditemukan.',
+    wrong_role: 'Vendor ini bukan penyedia jasa.',
+  },
+  condition_id: { inactive: 'Kondisi ini sudah nonaktif.', not_found: 'Kondisi tidak ditemukan.' },
+  parent_asset_id: {
+    cycle: 'Aset tidak bisa dipasang di bawah dirinya sendiri atau komponennya.',
+    too_deep: 'Pohon komponen maksimal 8 tingkat.',
+    different_site: 'Induk harus berada di site yang sama.',
+    not_found: 'Aset induk tidak ditemukan.',
+    written_off: 'Aset yang sudah dihapuskan tidak bisa jadi induk.',
+  },
+  status: { not_allowed: 'Status ini diatur oleh proses lain, bukan lewat form.', invalid: 'Status tidak valid.' },
+  acquisition_cost: {
+    invalid_format: 'Angka saja, maksimal dua desimal. Contoh: 1500000 atau 1500000.50',
+    not_allowed: 'Anda tidak berhak mengubah nilai perolehan.',
+  },
+  acquired_at: { invalid_format: 'Pakai format tahun-bulan-tanggal, misalnya 2026-03-15.' },
+  name: { too_long: 'Maksimal 200 karakter.', invalid_characters: 'Mengandung karakter yang tidak diizinkan.' },
+}
+
+/** Text for a field error where the default (about codes) does not fit. */
+export function assetFieldMessage(field: string, code: string | undefined): string | undefined {
+  if (!code) return undefined
+  return fieldTexts[field]?.[code] ?? fieldMessage(code)
+}
+
+export function assetErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'validation_failed') return 'Periksa kembali isian yang ditandai.'
+    if (err.code === 'locked') return 'Aset yang sudah dihapuskan tidak bisa diubah.'
+    if (err.code === 'code_taken') return 'Kode aset bentrok. Coba simpan lagi.'
+    if (err.code === 'already_installed') return 'Aset ini sudah terpasang di induk lain. Lepas dulu.'
+    if (err.code === 'not_installed') return 'Aset ini tidak sedang terpasang.'
+    if (err.code === 'busy') return 'Aset sedang dipakai proses lain. Coba lagi sebentar.'
+  }
+  return errorMessage(err)
+}
+
+export const eventLabels: Record<string, string> = {
+  CREATED: 'Dibuat',
+  UPDATED: 'Diubah',
+  MOVED: 'Dipindah lokasi',
+  INSTALLED: 'Dipasang sebagai komponen',
+  REMOVED: 'Dilepas dari induk',
+  CONDITION_CHANGED: 'Kondisi berubah',
+  STATUS_CHANGED: 'Status berubah',
+  CUSTODIAN_CHANGED: 'Custodian berubah',
+}
+
+/** Rupiah with thousands separators; the cost stays a string until shown. */
+export function formatCost(cost: string): string {
+  const [whole, fraction] = cost.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `Rp ${grouped}${fraction && fraction !== '00' ? `,${fraction}` : ''}`
+}
+
+/** A saved CSV: the browser needs an anchor to start the download. */
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.append(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
