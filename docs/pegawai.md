@@ -71,5 +71,5 @@ Menu **Pegawai** (`/master/pegawai`): daftar dengan pencarian dan filter, form t
 ## Belum dicakup
 
 - Daftar "perlu serah terima" saat pegawai dinonaktifkan: menunggu modul aset.
-- Import Excel, retensi/anonimisasi, dan ekspor data milik pegawai.
+- Retensi/anonimisasi dan ekspor data milik pegawai. Import Excel pegawai sudah ada: [import.md](import.md).
 - Perubahan pegawai sudah masuk audit log (id dan nama field saja, tanpa nama atau nomor pegawai): [riwayat-audit.md](riwayat-audit.md).

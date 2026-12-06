@@ -124,6 +124,7 @@ Export dan notifikasi memakai `Filter` yang sama dengan daftar di layar.
 | Aset dan komponennya ([aset.md](aset.md)) | `asset.read`, sesuai scope data (tenant, organisasi, departemen, kepemilikan); biaya perolehan hanya untuk pemegang `asset.cost.read` | `asset.manage` atas aset yang ditulis (dan lokasi tujuannya); pasang/lepas komponen sama |
 | Lampiran dan label QR aset ([lampiran-label.md](lampiran-label.md)) | `asset.read` atas aset induknya: daftar, unduh, label | `asset.manage` atas aset induknya: unggah, selesai, hapus |
 | Meter aset dan pembacaannya ([meter.md](meter.md)) | `asset.read` atas aset induknya: daftar meter dan log pembacaan | `asset.manage` atas aset induknya: tambah meter, catat pembacaan, reset |
+| Impor Excel/CSV ([import.md](import.md)): template, daftar, buat, detail, validasi, baris, terapkan, hasil | `asset.manage`, `location.manage`, atau `masterdata.manage` di cakupan mana pun (`heldAny`); impor hanya terlihat oleh pengunggahnya | sama; jenis yang diimpor memakai izin tulis jenisnya (aset `asset.manage`, lokasi `location.manage`, pegawai `masterdata.manage`, vendor `masterdata.manage` se-tenant), diperiksa lagi oleh job |
 | `/me`, `/me/permissions` | semua yang login | - |
 
 Konsekuensi yang disengaja:

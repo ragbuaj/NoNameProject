@@ -118,7 +118,7 @@ CI menjalankan hal yang sama di job **Services**, terhadap PostgreSQL dari `dock
 ## Belum dicakup (issue berikutnya)
 
 - **Lookup tenant sebelum login** (misalnya dari slug) butuh fungsi sempit `SECURITY DEFINER` tersendiri. Tenant dari token Keycloak sudah diisi oleh auth middleware, lihat [auth.md](auth.md).
-- **River**: tabel `river_*` tidak punya `tenant_id`. Client River dibuat di `internal/db` dan insert job dilakukan lewat transaksi `InTx` supaya tetap ada satu jalan ke database. Grant ke `app_runtime` diberikan eksplisit di migrasinya.
+- **River** (sudah dipakai sejak impor, [import.md](import.md)): tabel `river_*` tidak punya `tenant_id` dan dibuat oleh migrator River sendiri (`cmd/migrate up`, setelah goose) dengan grant eksplisit ke `app_runtime`. Client River ada di `internal/db`; job dimasukkan lewat transaksi `InTx`, membawa `tenant.Job`, dan worker membuka transaksi lewat `InTx` lagi. `TestEveryTableIsTenantIsolated` mengecualikan `river_*` hanya selama tidak ada kolom `tenant_id` di sana.
 - **Role pemilik non-superuser** (`app_owner`) untuk produksi, supaya `FORCE ROW LEVEL SECURITY` juga mengikat proses migrasi.
 - **Siklus hidup tenant** (buat, suspend, export, hapus) sebagai operasi platform.
 - **Pertahanan berlapis untuk `app.tenant_id`**: nilai ini masih bisa diubah oleh role aplikasi sendiri (misalnya lewat SQL injection). Opsi berikutnya: tanda tangan HMAC pada nilai itu, diverifikasi di `current_tenant_id()` dengan kunci yang tidak bisa dibaca `app_runtime`.
