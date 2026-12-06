@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 )
 
 // Pinger reports whether a dependency (the database) is reachable.
@@ -24,7 +26,7 @@ type Pinger interface {
 //     closed by default (401 without a valid token). Organization master
 //     data (companies, sites, departments) is served from org, employees from emp,
 //     asset categories from cat, locations from loc, assets from ast.
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, log *slog.Logger) http.Handler {
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, att Attachments, files storage.FileStorage, webBase string, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
 	}
@@ -49,12 +51,18 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	if cfg == nil {
 		panic("httpapi: NewRouter needs the tenant configuration store")
 	}
+	if att == nil {
+		panic("httpapi: NewRouter needs the attachment store")
+	}
+	if files == nil {
+		panic("httpapi: NewRouter needs the file storage")
+	}
 	if ast == nil {
 		panic("httpapi: NewRouter needs the asset store")
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, log).mux))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, files, webBase, log).mux))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -17,6 +17,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/attachments"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
@@ -25,6 +26,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
+	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
@@ -73,9 +75,22 @@ func run() error {
 	resolver := access.NewResolver(database)
 	accessSvc := httpapi.NewAccessService(access.NewStore(database, resolver), resolver)
 
+	files := storage.NewS3(storage.S3Config{
+		Endpoint: cfg.Storage.Endpoint, PublicEndpoint: cfg.Storage.PublicEndpoint, Region: cfg.Storage.Region,
+		Bucket: cfg.Storage.Bucket, AccessKey: cfg.Storage.AccessKey.Reveal(), SecretKey: cfg.Storage.SecretKey.Reveal(),
+		PathStyle: cfg.Storage.PathStyle,
+	})
+	if cfg.Storage.AutoCreateBucket {
+		// Development only (config refuses it elsewhere). Failing here does not
+		// stop the app: uploads fail until the storage service is up.
+		if err := files.EnsureBucket(ctx); err != nil {
+			log.Warn("could not create the storage bucket", slog.Any("error", err))
+		}
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

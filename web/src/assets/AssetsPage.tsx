@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Download, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Plus, QrCode } from 'lucide-react'
 
 import { categoryApi } from '@/categories/api'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +11,8 @@ import { inputClass } from '@/org/form'
 import {
   PAGE_SIZE,
   assetApi,
+  attachmentApi,
+  openLabelSheet,
   assetErrorMessage,
   emptyFilter,
   saveBlob,
@@ -126,6 +128,17 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
     }
   }
 
+  const printLabels = async () => {
+    const ids = (list?.items ?? []).slice(0, 100).map((a) => a.id)
+    if (ids.length === 0) return
+    setNotice('')
+    try {
+      openLabelSheet(await attachmentApi.labels(getToken(), ids))
+    } catch (err) {
+      setNotice(`Cetak label gagal. ${assetErrorMessage(err)}`)
+    }
+  }
+
   const create = async (input: AssetInput) => {
     const saved = await assetApi.create(getToken(), input)
     setCreating(false)
@@ -207,6 +220,9 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         <div className="ml-auto flex gap-2">
           <Button variant="outline" disabled={exporting} onClick={() => void exportCsv()}>
             <Download aria-hidden="true" /> {exporting ? 'Mengunduh…' : 'Export CSV'}
+          </Button>
+          <Button variant="outline" disabled={!list?.items.length} onClick={() => void printLabels()}>
+            <QrCode aria-hidden="true" /> Cetak label
           </Button>
           {canManage && (
             <Button onClick={() => setCreating(true)}>

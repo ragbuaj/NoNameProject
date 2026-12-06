@@ -230,6 +230,8 @@ export const eventLabels: Record<string, string> = {
   CONDITION_CHANGED: 'Kondisi berubah',
   STATUS_CHANGED: 'Status berubah',
   CUSTODIAN_CHANGED: 'Custodian berubah',
+  ATTACHMENT_ADDED: 'Lampiran ditambahkan',
+  ATTACHMENT_REMOVED: 'Lampiran dihapus',
 }
 
 const fieldLabels: Record<string, string> = {
@@ -297,4 +299,77 @@ export function saveBlob(blob: Blob, filename: string) {
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+export interface Attachment {
+  id: string
+  kind: 'PHOTO' | 'DOCUMENT'
+  file_name: string
+  content_type: string
+  size: number
+  status: string
+  created_at: string
+}
+
+interface UploadTicket {
+  attachment: Attachment
+  upload: { url: string; method: string; headers: Record<string, string> }
+}
+
+async function htmlOrThrow(res: Response): Promise<Blob> {
+  if (res.ok) return res.blob()
+  let code = 'unknown'
+  try {
+    const body = (await res.json()) as { error?: unknown }
+    if (typeof body.error === 'string') code = body.error
+  } catch {
+    // Not JSON; the status is all there is.
+  }
+  throw new ApiError(res.status, code)
+}
+
+/** Files and QR labels of assets (docs/lampiran-label.md). */
+export const attachmentApi = {
+  list: (t: string, id: string, signal?: AbortSignal) =>
+    call<{ items: Attachment[] }>(t, 'GET', `${base}/${encodeURIComponent(id)}/attachments`, undefined, signal).then((r) => r.items),
+  /** Asks for an upload URL, sends the file straight to storage, then has the server check it. */
+  upload: async (t: string, id: string, file: File): Promise<Attachment> => {
+    const path = `${base}/${encodeURIComponent(id)}/attachments`
+    const ticket = await call<UploadTicket>(t, 'POST', path, { file_name: file.name, content_type: file.type, size: file.size })
+    const put = await fetch(ticket.upload.url, { method: ticket.upload.method, headers: ticket.upload.headers, body: file })
+    if (!put.ok) {
+      // Storage refused the file: drop the pending record.
+      await call(t, 'DELETE', `${path}/${ticket.attachment.id}`).catch(() => undefined)
+      throw new ApiError(put.status, 'upload_failed')
+    }
+    return call<Attachment>(t, 'POST', `${path}/${ticket.attachment.id}/complete`)
+  },
+  downloadUrl: (t: string, id: string, attachmentId: string) =>
+    call<{ url: string }>(t, 'GET', `${base}/${encodeURIComponent(id)}/attachments/${attachmentId}/download`).then((r) => r.url),
+  remove: (t: string, id: string, attachmentId: string) =>
+    call<void>(t, 'DELETE', `${base}/${encodeURIComponent(id)}/attachments/${attachmentId}`),
+  /** The printable label sheet of one asset (ids of one) or many (up to 100). */
+  labels: async (t: string, ids: string[]): Promise<Blob> => {
+    const res =
+      ids.length === 1
+        ? await fetch(`${base}/${encodeURIComponent(ids[0])}/label`, { headers: { Authorization: `Bearer ${t}` } })
+        : await fetch(`${base}/labels`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+          })
+    return htmlOrThrow(res)
+  },
+}
+
+/** Opens a label sheet in a new tab so it can be printed. */
+export function openLabelSheet(sheet: Blob) {
+  const url = URL.createObjectURL(new Blob([sheet], { type: 'text/html' }))
+  window.open(url, '_blank', 'noopener')
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+export const attachmentErrorTexts: Record<string, string> = {
+  too_many_attachments: 'Lampiran aset ini sudah penuh (maksimal 50).',
+  upload_failed: 'Penyimpanan menolak file ini.',
 }

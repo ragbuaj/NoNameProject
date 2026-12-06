@@ -21,6 +21,7 @@ import {
   type AssetInput,
 } from './api'
 import { AssetForm } from './AssetForm'
+import { AttachmentsSection } from './AttachmentsSection'
 
 interface Props {
   token: string
@@ -341,6 +342,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
           </Card>
           <div className="space-y-4">
             <Components key={a.version} token={token} asset={a} onOpen={onOpen} />
+            <AttachmentsSection token={token} assetId={a.id} canManage={writable} />
             <History key={a.version} token={token} id={a.id} />
           </div>
         </div>
