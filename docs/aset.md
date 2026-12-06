@@ -24,7 +24,7 @@ Migrasi `00010_assets.sql`, mengikuti pola RLS di [multi-tenancy.md](multi-tenan
 | `custom_fields` | divalidasi lawan definisi kategori (`customfields.ValidateValues`) |
 | `version` | optimistic locking |
 
-`asset_events` mencatat tiap perubahan penting (`CREATED`, `UPDATED`, `MOVED`, `INSTALLED`, `REMOVED`, `CONDITION_CHANGED`, `STATUS_CHANGED`, `CUSTODIAN_CHANGED`). Tabel ini hanya bisa di-`INSERT`: role aplikasi tidak punya `UPDATE`/`DELETE`, dan trigger menolaknya untuk pemilik tabel juga.
+Riwayat dan audit log dijelaskan di [riwayat-audit.md](riwayat-audit.md). `asset_events` mencatat tiap perubahan penting (`CREATED`, `UPDATED`, `MOVED`, `INSTALLED`, `REMOVED`, `CONDITION_CHANGED`, `STATUS_CHANGED`, `CUSTODIAN_CHANGED`). Tabel ini hanya bisa di-`INSERT`: role aplikasi tidak punya `UPDATE`/`DELETE`, dan trigger menolaknya untuk pemilik tabel juga.
 
 ## Aturan
 
@@ -50,7 +50,7 @@ Migrasi `00010_assets.sql`, mengikuti pola RLS di [multi-tenancy.md](multi-tenan
 
 Work order, stok, mutasi, dan penghapusan:
 
-1. Ubah `status` lewat fungsi store milik flow itu, bukan lewat `PUT /assets`. Tulis event ke `asset_events` di transaksi yang sama.
+1. Ubah `status` lewat fungsi store milik flow itu, bukan lewat `PUT /assets`. Tulis event ke `asset_events` **dan** baris audit (`audit.Record`, lihat [riwayat-audit.md](riwayat-audit.md)) di transaksi yang sama.
 2. FK komposit `(tenant_id, asset_id)` ke `assets (tenant_id, id)` (atau `(tenant_id, site_id, id)` kalau perlu satu site), plus index.
 3. Saat membuat rujukan **baru** ke aset, kunci barisnya (`FOR SHARE`) dan tolak `DIHAPUSKAN`.
 4. Pembacaan lewat `authz.Filter(..., assets.Data("a"))`; jangan menyerialkan `assets.Asset` langsung, pakai `assetView` di `httpapi/assets.go` supaya biaya tersaring.

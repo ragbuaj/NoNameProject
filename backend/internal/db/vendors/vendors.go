@@ -4,7 +4,8 @@
 // Vendors are tenant-level reference data (spec 3.9): reads take no
 // authz.Scoped, and writes need masterdata.manage over the whole tenant.
 // Contact details and tax ids may be personal data: never put them in
-// errors or logs. AUDIT(#13): record changes.
+// errors or logs. Audit rows for these changes are a follow-up of #13 (see
+// docs/riwayat-audit.md): the store methods do not take the actor yet.
 package vendors
 
 import (

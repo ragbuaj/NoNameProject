@@ -232,6 +232,54 @@ export const eventLabels: Record<string, string> = {
   CUSTODIAN_CHANGED: 'Custodian berubah',
 }
 
+const fieldLabels: Record<string, string> = {
+  name: 'nama',
+  department_id: 'departemen',
+  supplier_vendor_id: 'pemasok',
+  service_vendor_id: 'vendor servis',
+  is_tool: 'alat kerja',
+  acquired_at: 'tanggal perolehan',
+  custom_fields: 'field kustom',
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+
+/**
+ * One line of detail for a history entry, from its payload (ids and codes
+ * only; the server never puts the cost or personal data there). Null when
+ * the payload says nothing worth showing.
+ */
+export function eventDetail(e: AssetEvent): string | null {
+  const d = e.data ?? {}
+  switch (e.type) {
+    case 'CREATED': {
+      const code = str(d.asset_code)
+      return code && `Kode ${code}`
+    }
+    case 'INSTALLED':
+    case 'REMOVED': {
+      const verb = e.type === 'INSTALLED' ? 'dipasang di' : 'dilepas dari'
+      if (d.role === 'parent') {
+        const part = str(d.component_code)
+        return part && `Komponen ${part} ${verb} aset ini`
+      }
+      const parent = str(d.parent_code)
+      return parent && `Induk ${parent}`
+    }
+    case 'STATUS_CHANGED': {
+      const from = str(d.from)
+      const to = str(d.to)
+      return from && to && `${statusLabels[from] ?? from} → ${statusLabels[to] ?? to}`
+    }
+    case 'UPDATED': {
+      const fields = Array.isArray(d.fields) ? d.fields.filter((f): f is string => typeof f === 'string') : []
+      return fields.length > 0 ? `Yang diubah: ${fields.map((f) => fieldLabels[f] ?? f).join(', ')}` : null
+    }
+    default:
+      return null
+  }
+}
+
 /** Rupiah with thousands separators; the cost stays a string until shown. */
 export function formatCost(cost: string): string {
   const [whole, fraction] = cost.split('.')

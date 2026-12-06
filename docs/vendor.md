@@ -67,5 +67,5 @@ Menu **Vendor** (`/master/vendor`): daftar dengan pencarian, filter peran dan st
 
 ## Belum dicakup
 
-- Audit log: #13.
+- Audit log perubahan vendor belum ditulis (store belum menerima aktor), lihat [riwayat-audit.md](riwayat-audit.md). Kontak dan NPWP tidak boleh masuk payload audit.
 - Import Excel, retensi/anonimisasi otomatis.

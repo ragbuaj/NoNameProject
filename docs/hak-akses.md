@@ -70,7 +70,7 @@ Cara cek "punya permission yang diberikan" (`CanGrant`): **satu** penugasan si p
 
 Nama role menolak karakter kontrol dan karakter format tak terlihat (zero-width, bidi), dan tabel penugasan menampilkan badge **Bawaan**, supaya custom role tidak bisa menyamar jadi role bawaan.
 
-Perubahan role dan penugasan ditandai `AUDIT(#13)` di `internal/db/access/access.go` dan `cmd/migrate/main.go`; audit log dibuat di #13.
+Perubahan role dan penugasan (dan bootstrap admin pertama) ditulis ke audit log di transaksi yang sama: [riwayat-audit.md](riwayat-audit.md).
 
 ## Resolver: "boleh apa user ini di site X"
 
@@ -119,7 +119,7 @@ Menu **Role & hak akses** (desktop-first): tab **Role** (daftar role dengan juml
 
 ## Belum dicakup
 
-- Audit log: #13.
+- Audit log baca (layar atau API) belum ada; penulisannya sudah: [riwayat-audit.md](riwayat-audit.md).
 - Pratinjau "apa yang bisa dilakukan user ini" dan peringatan penugasan yang terlalu luas (mitigasi risiko ADR-0015/0017).
 - Invalidasi cache lintas instance (sekarang dibatasi TTL 1 menit, jadi akses yang dicabut masih bisa dipakai paling lama ±1 menit di instance lain). Kandidat: `pg_notify` saat commit.
 - `AtSite`, `For`, dan `Has` mengembalikan grant `FOLLOW_EMPLOYEE` apa adanya. Untuk keputusan akses selalu pakai `authz.Can`/`Filter` ([authz.md](authz.md)); jangan pakai `len(AtSite(...)) > 0` sebagai jawaban.

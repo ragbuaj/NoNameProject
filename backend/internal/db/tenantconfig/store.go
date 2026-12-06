@@ -5,7 +5,8 @@
 //
 // All of it is tenant-level reference data: reads take no authz.Scoped, and
 // writes need tenant.settings.manage over the whole tenant (checked by the
-// route). AUDIT(#13): record changes.
+// route). Audit rows for these changes are a follow-up of #13 (see
+// docs/riwayat-audit.md): the store methods do not take the actor yet.
 package tenantconfig
 
 import (

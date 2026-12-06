@@ -98,7 +98,7 @@ func grantAdmin(log *slog.Logger, rawTenant, rawUser string) error {
 	if err := db.GrantTenantAdmin(ctx, cfg.DB.URL(), tenantID, userID); err != nil {
 		return err
 	}
-	// AUDIT(#13): role_assignment.created by the platform (bootstrap).
+	// The audit row (actor: the platform) is written by GrantTenantAdmin.
 	log.Info("admin tenant granted", slog.String("tenant", tenantID.String()), slog.String("user", userID.String()))
 	return nil
 }

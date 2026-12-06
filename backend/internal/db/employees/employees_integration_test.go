@@ -91,6 +91,9 @@ func cleanup() {
 	defer cancel()
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
+			if err := dropAudit(ctx, tx); err != nil {
+				return err
+			}
 			// The fixtures only make root sites.
 			for _, table := range []string{"asset_conditions", "user_role_assignments", "roles", "users", "employees", "departments", "sites", "companies"} {
 				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = public.current_tenant_id()`); err != nil {
@@ -470,4 +473,20 @@ func all() authz.Scoped {
 	return authz.NewGrants([]authz.Grant{{Permission: authz.MasterdataManage, DataScope: authz.DataScopeAll,
 		Scope: authz.Scope{Type: authz.ScopeTenant, DepartmentMode: authz.DeptAll}}}).
 		Filter(authz.MasterdataManage, Data("e"))
+}
+
+// dropAudit clears the audit rows of the tenant in tx (the table refuses
+// DELETE; a test tenant is the one place where the guard is lifted, for this
+// transaction). DDL commits with the transaction, so the guard is back after.
+func dropAudit(ctx context.Context, tx pgx.Tx) error {
+	for _, sql := range []string{
+		`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
+		`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
+		`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
+	} {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return nil
 }

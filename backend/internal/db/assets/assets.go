@@ -5,8 +5,9 @@
 // of its location, the department that bears its cost, and its custodian).
 // Writes read the caller's grants from ctx (authz.GrantsFrom) and check them
 // against the records they touch inside the transaction, so a request body
-// cannot name its way out of scope. AUDIT(#13): events here are the asset's
-// own history; the audit log of who-did-what comes with #13.
+// cannot name its way out of scope. Each write adds asset_events (the history
+// on the asset page) and one audit_log row (docs/riwayat-audit.md), both in
+// the same transaction.
 package assets
 
 import (
@@ -26,6 +27,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/customfields"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
@@ -617,6 +619,15 @@ func addEvent(ctx context.Context, tx db.Tx, asset, actor uuid.UUID, typ string,
 	return err
 }
 
+// auditAsset writes the accountability row of an asset change, in the same
+// transaction. asset_events is the history people read on the asset page;
+// this is the audit log (internal/db/audit).
+func auditAsset(ctx context.Context, tx db.Tx, actor, id uuid.UUID, action string, data map[string]any) error {
+	return audit.Record(ctx, tx, audit.Entry{
+		Actor: actor, Action: action, EntityType: "asset", EntityID: id, Data: data,
+	})
+}
+
 // Create adds an asset with the next code of the tenant's format. The caller
 // needs asset.manage where the asset will sit (the site of its location, its
 // department, its custodian), and asset.cost.read to set the cost. Errors:
@@ -686,6 +697,9 @@ func (s *Store) Create(ctx context.Context, actor uuid.UUID, in Input) (Asset, e
 			data["parent_asset_id"] = *in.ParentID
 		}
 		if err := addEvent(ctx, tx, id, actor, EventCreated, data); err != nil {
+			return err
+		}
+		if err := auditAsset(ctx, tx, actor, id, "asset.created", data); err != nil {
 			return err
 		}
 		a, err = getByID(ctx, tx, id)
@@ -806,7 +820,12 @@ func (s *Store) Update(ctx context.Context, actor, id uuid.UUID, version int32, 
 		if tag.RowsAffected() == 0 {
 			return ErrVersionConflict
 		}
-		if err := updateEvents(ctx, tx, actor, cur, in, custom); err != nil {
+		types := []string{}
+		if err := updateEvents(ctx, tx, actor, cur, in, custom, &types); err != nil {
+			return err
+		}
+		// Event types only: values (the cost above all) stay out of the trail.
+		if err := auditAsset(ctx, tx, actor, id, "asset.updated", map[string]any{"events": types}); err != nil {
 			return err
 		}
 		a, err = getByID(ctx, tx, id)
@@ -829,27 +848,31 @@ func samePtr(a, b *string) bool {
 // updateEvents writes what changed: moves, condition, status and custodian
 // get their own event; the rest is one UPDATED event naming the fields. The
 // cost is never named or valued here: readers of the history may not see it.
-func updateEvents(ctx context.Context, tx db.Tx, actor uuid.UUID, cur Asset, in Input, custom []byte) error {
+func updateEvents(ctx context.Context, tx db.Tx, actor uuid.UUID, cur Asset, in Input, custom []byte, types *[]string) error {
+	emit := func(typ string, data map[string]any) error {
+		*types = append(*types, typ)
+		return addEvent(ctx, tx, cur.ID, actor, typ, data)
+	}
 	if in.LocationID != cur.LocationID {
-		if err := addEvent(ctx, tx, cur.ID, actor, EventMoved,
+		if err := emit(EventMoved,
 			map[string]any{"from_location_id": cur.LocationID, "to_location_id": in.LocationID}); err != nil {
 			return err
 		}
 	}
 	if !sameID(in.ConditionID, cur.ConditionID) {
-		if err := addEvent(ctx, tx, cur.ID, actor, EventConditionChanged,
+		if err := emit(EventConditionChanged,
 			map[string]any{"from_condition_id": cur.ConditionID, "to_condition_id": in.ConditionID}); err != nil {
 			return err
 		}
 	}
 	if in.Status != cur.Status {
-		if err := addEvent(ctx, tx, cur.ID, actor, EventStatusChanged,
+		if err := emit(EventStatusChanged,
 			map[string]any{"from": cur.Status, "to": in.Status}); err != nil {
 			return err
 		}
 	}
 	if !sameID(in.CustodianID, cur.CustodianID) {
-		if err := addEvent(ctx, tx, cur.ID, actor, EventCustodianChanged,
+		if err := emit(EventCustodianChanged,
 			map[string]any{"from_employee_id": cur.CustodianID, "to_employee_id": in.CustodianID}); err != nil {
 			return err
 		}
@@ -882,7 +905,7 @@ func updateEvents(ctx context.Context, tx db.Tx, actor uuid.UUID, cur Asset, in 
 	}
 	add(!maps.EqualFunc(oldNorm, newNorm, func(x, y json.RawMessage) bool { return string(x) == string(y) }), "custom_fields")
 	if len(fields) > 0 {
-		return addEvent(ctx, tx, cur.ID, actor, EventUpdated, map[string]any{"fields": fields})
+		return emit(EventUpdated, map[string]any{"fields": fields})
 	}
 	return nil
 }
@@ -935,6 +958,9 @@ func (s *Store) Install(ctx context.Context, actor, id uuid.UUID, version int32,
 		if err := addEvent(ctx, tx, parentID, actor, EventInstalled, map[string]any{
 			"role": "parent", "component_asset_id": id, "component_code": cur.Code,
 		}); err != nil {
+			return err
+		}
+		if err := auditAsset(ctx, tx, actor, id, "asset.installed", map[string]any{"parent_asset_id": parentID}); err != nil {
 			return err
 		}
 		a, err = getByID(ctx, tx, id)
@@ -1000,6 +1026,11 @@ func (s *Store) Remove(ctx context.Context, actor, id uuid.UUID, version int32, 
 				map[string]any{"from": cur.Status, "to": next}); err != nil {
 				return err
 			}
+		}
+		if err := auditAsset(ctx, tx, actor, id, "asset.removed", map[string]any{
+			"parent_asset_id": *cur.ParentID, "status": next,
+		}); err != nil {
+			return err
 		}
 		a, err = getByID(ctx, tx, id)
 		return err

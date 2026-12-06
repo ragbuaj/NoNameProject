@@ -7,7 +7,8 @@
 // The link (users.employee_id) and a linked employee's department decide
 // what a FOLLOW_EMPLOYEE role assignment covers (#10), so every write runs
 // under public.lock_tenant_authz with the actor's rights re-read from the
-// database. AUDIT(#13): record these changes.
+// database. Every change writes an audit row (internal/db/audit) in the same
+// transaction, with ids and field names only, never names or numbers.
 //
 // Nothing cached depends on the link yet. If #10 puts the employee's
 // department into cached grants, invalidate them after these writes.
@@ -27,6 +28,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 )
 
 var (
@@ -314,6 +316,14 @@ func (s *Store) Create(ctx context.Context, actor, companyID uuid.UUID, in Input
 		).Scan(&id); err != nil {
 			return err
 		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "employee.created", EntityType: "employee", EntityID: id,
+			Data: map[string]any{
+				"company_id": companyID.String(), "site_id": in.SiteID.String(), "department_id": in.DepartmentID.String(),
+			},
+		}); err != nil {
+			return err
+		}
 		var err error
 		e, err = get(ctx, tx, id)
 		return err
@@ -368,6 +378,29 @@ func (s *Store) Update(ctx context.Context, actor, id uuid.UUID, version int32, 
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrVersionConflict
+		}
+		// Names of the changed fields only: the values are personal data.
+		var fields []string
+		for _, c := range []struct {
+			name    string
+			changed bool
+		}{
+			{"site_id", cur.SiteID != in.SiteID},
+			{"department_id", cur.DepartmentID != in.DepartmentID},
+			{"employee_no", cur.EmployeeNo != in.EmployeeNo},
+			{"name", cur.Name != in.Name},
+			{"position", cur.Position != in.Position},
+			{"is_active", cur.IsActive != in.IsActive},
+		} {
+			if c.changed {
+				fields = append(fields, c.name)
+			}
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "employee.updated", EntityType: "employee", EntityID: id,
+			Data: map[string]any{"fields": fields},
+		}); err != nil {
+			return err
 		}
 		e, err = get(ctx, tx, id)
 		return err
@@ -451,6 +484,12 @@ func (s *Store) Link(ctx context.Context, actor, employeeID, userID uuid.UUID) (
 		if tag.RowsAffected() == 0 {
 			return ErrUserLinked
 		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "employee.linked", EntityType: "employee", EntityID: employeeID,
+			Data: map[string]any{"user_id": userID.String()},
+		}); err != nil {
+			return err
+		}
 		e, err = get(ctx, tx, employeeID)
 		return err
 	})
@@ -468,9 +507,14 @@ func (s *Store) Unlink(ctx context.Context, actor, employeeID uuid.UUID) error {
 		if err := checkAccessChange(ctx, tx, g, actor, *cur.UserID); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `
-			UPDATE public.users SET employee_id = NULL, updated_at = now() WHERE employee_id = $1`, employeeID)
-		return err
+		if _, err = tx.Exec(ctx, `
+			UPDATE public.users SET employee_id = NULL, updated_at = now() WHERE employee_id = $1`, employeeID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "employee.unlinked", EntityType: "employee", EntityID: employeeID,
+			Data: map[string]any{"user_id": cur.UserID.String()},
+		})
 	})
 	return mapErr(err, "unlink")
 }

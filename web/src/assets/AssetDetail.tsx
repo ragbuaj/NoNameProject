@@ -12,6 +12,7 @@ import {
   assetApi,
   assetErrorMessage,
   emptyFilter,
+  eventDetail,
   eventLabels,
   formatCost,
   statusLabels,
@@ -127,6 +128,7 @@ function History({ token, id }: { token: string; id: string }) {
         {items.map((e) => (
           <li key={e.id} className="rounded-md border bg-background px-3 py-2 text-sm">
             <span className="font-medium">{eventLabels[e.type] ?? e.type}</span>
+            {eventDetail(e) && <span className="block text-muted-foreground">{eventDetail(e)}</span>}
             <span className="block text-xs text-muted-foreground">{when(e.occurred_at)}</span>
           </li>
         ))}

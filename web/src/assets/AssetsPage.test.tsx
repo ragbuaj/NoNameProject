@@ -121,7 +121,13 @@ describe('AssetsPage detail', () => {
     routes['GET /api/v1/assets/ast-1'] = () => ({ status: 200, body: printer })
     routes['GET /api/v1/assets/ast-1/events'] = () => ({
       status: 200,
-      body: { items: [{ id: 'e1', type: 'CREATED', actor_user_id: 'u', occurred_at: '2026-03-15T01:00:00Z', data: {} }], next_cursor: null },
+      body: {
+        items: [
+          { id: 'e2', type: 'STATUS_CHANGED', actor_user_id: 'u', occurred_at: '2026-03-16T01:00:00Z', data: { from: 'AKTIF', to: 'IDLE' } },
+          { id: 'e1', type: 'CREATED', actor_user_id: 'u', occurred_at: '2026-03-15T01:00:00Z', data: { asset_code: 'JKT-ELK-00001' } },
+        ],
+        next_cursor: null,
+      },
     })
     routes['GET /api/v1/assets?parent_id=ast-1&sort=code&limit=25'] = page([])
   })
@@ -130,6 +136,13 @@ describe('AssetsPage detail', () => {
     render(<AssetsPage token="t" assetId="ast-1" onOpen={() => {}} />)
     expect(await screen.findByText('Rp 1.500.000,50')).toBeInTheDocument()
     expect(await screen.findByText('Dibuat')).toBeInTheDocument()
+  })
+
+  it('shows the history as a timeline with what changed', async () => {
+    render(<AssetsPage token="t" assetId="ast-1" onOpen={() => {}} />)
+    expect(await screen.findByText('Status berubah')).toBeInTheDocument()
+    expect(screen.getByText('Aktif → Idle')).toBeInTheDocument()
+    expect(screen.getByText('Kode JKT-ELK-00001')).toBeInTheDocument()
   })
 
   it('leaves the cost row out when the server did', async () => {

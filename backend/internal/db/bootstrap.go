@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 )
 
 // ErrBootstrapTarget means GrantTenantAdmin found no active user with that
@@ -55,12 +57,22 @@ func GrantTenantAdmin(ctx context.Context, ownerURL string, tenantID, userID uui
 			return fmt.Errorf("db: grant admin: %w", sanitize(err))
 		}
 		// ON CONFLICT: running it twice is harmless.
-		if _, err := tx.Exec(ctx, `
+		var assignment uuid.UUID
+		err = tx.QueryRow(ctx, `
 			INSERT INTO public.user_role_assignments (tenant_id, user_id, role_id, scope_type, department_mode)
 			VALUES ($1, $2, $3, 'TENANT', 'ALL')
-			ON CONFLICT DO NOTHING`, tenantID, userID, role); err != nil {
+			ON CONFLICT DO NOTHING
+			RETURNING id`, tenantID, userID, role).Scan(&assignment)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // already an admin: nothing changed, nothing to record
+		}
+		if err != nil {
 			return fmt.Errorf("db: grant admin: %w", sanitize(err))
 		}
-		return nil
+		// The platform is the actor (no user): the tenant had nobody to ask.
+		return audit.Record(ctx, tx, audit.Entry{
+			Action: "role_assignment.created", EntityType: "role_assignment", EntityID: assignment,
+			Data: map[string]any{"user_id": userID.String(), "role_id": role.String(), "scope": map[string]any{"type": "TENANT"}, "bootstrap": true},
+		})
 	})
 }

@@ -86,6 +86,6 @@ Menu **Konfigurasi tenant** (`/pengaturan/konfigurasi`): tiga bagian di satu hal
 
 ## Belum dicakup
 
-- Audit log perubahan konfigurasi: #13.
+- Audit log perubahan konfigurasi belum ditulis (store belum menerima aktor), lihat [riwayat-audit.md](riwayat-audit.md).
 - Token lain (tahun, departemen) dan penghitung yang di-reset per tahun.
 - Penulisan ulang kode aset lama setelah format berubah.
