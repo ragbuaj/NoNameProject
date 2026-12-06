@@ -91,7 +91,7 @@ func serveAccess(t *testing.T, acc *fakeAccess, method, path, body string) *http
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, acc, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, storage.NewMemory(), "https://app.test", quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, acc, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -135,7 +135,7 @@ func TestAccessRoutesNeedTenantWideRoleManage(t *testing.T) {
 }
 
 func TestAccessRoutesRequireAuth(t *testing.T) {
-	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{grants: adminGrants()}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
+	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{grants: adminGrants()}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
 	for _, rt := range append(accessRoutes, routeCase{http.MethodGet, "/api/v1/me/permissions"}) {
 		req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.path, nil)
 		rec := httptest.NewRecorder()
