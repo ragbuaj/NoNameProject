@@ -15,6 +15,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
+	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
@@ -92,7 +93,7 @@ func serveAssets(t *testing.T, g authz.Grants, f *fakeAssets, method, path, body
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, f, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, f, &fakeAttachments{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

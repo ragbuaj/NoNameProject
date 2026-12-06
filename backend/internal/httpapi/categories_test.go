@@ -15,6 +15,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/customfields"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
+	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
@@ -56,7 +57,7 @@ func serveCategories(t *testing.T, g authz.Grants, f *fakeCategories, method, pa
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, f, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, f, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

@@ -19,6 +19,11 @@ func validEnv() map[string]string {
 		"DB_PASSWORD": "s3cret-value",
 
 		"OIDC_ISSUER_URL": "http://localhost:8180/realms/nonameproject",
+
+		"S3_ENDPOINT":   "http://localhost:9000",
+		"S3_BUCKET":     "nonameproject",
+		"S3_ACCESS_KEY": "dev-access",
+		"S3_SECRET_KEY": "dev-secret-value",
 	}
 }
 
@@ -279,5 +284,53 @@ func TestLoadMigrateFrom_ProductionSkipsAppPassword(t *testing.T) {
 	}
 	if cfg.AppPassword != "" {
 		t.Error("production must not read the app password")
+	}
+}
+
+func TestLoadFrom_Storage(t *testing.T) {
+	cfg, err := LoadFrom(envFrom(validEnv()), noFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.Storage
+	if s.Endpoint != "http://localhost:9000" || s.Region != "us-east-1" || !s.PathStyle || s.AutoCreateBucket {
+		t.Errorf("defaults = %+v", s)
+	}
+	if got := fmt.Sprint(s.SecretKey); got != "[redacted]" {
+		t.Errorf("secret key prints as %q", got)
+	}
+	if cfg.WebBaseURL != "http://localhost:5173" {
+		t.Errorf("WebBaseURL = %q", cfg.WebBaseURL)
+	}
+}
+
+func TestLoadFrom_StorageInvalid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  map[string]string
+		want string
+	}{
+		"endpoint missing":   {map[string]string{"S3_ENDPOINT": ""}, "S3_ENDPOINT is required"},
+		"secret key missing": {map[string]string{"S3_SECRET_KEY": ""}, "S3_SECRET_KEY"},
+		"bad bucket":         {map[string]string{"S3_BUCKET": "Bad_Bucket"}, "S3_BUCKET"},
+		"endpoint with user": {map[string]string{"S3_ENDPOINT": "http://u:p@minio:9000"}, "S3_ENDPOINT"},
+		"auto create in production": {map[string]string{
+			"APP_ENV": "production", "S3_AUTO_CREATE_BUCKET": "true", "DB_SSLMODE": "require",
+			"OIDC_ISSUER_URL": "https://sso.example.test/realms/x", "S3_PUBLIC_ENDPOINT": "https://files.example.test",
+			"WEB_BASE_URL": "https://app.example.test", "OIDC_ALLOWED_CLIENTS": "nonameproject-web",
+		}, "S3_AUTO_CREATE_BUCKET"},
+		"public http in production": {map[string]string{
+			"APP_ENV": "production", "DB_SSLMODE": "require", "OIDC_ISSUER_URL": "https://sso.example.test/realms/x",
+			"S3_PUBLIC_ENDPOINT": "http://files.example.test", "WEB_BASE_URL": "https://app.example.test",
+			"OIDC_ALLOWED_CLIENTS": "nonameproject-web",
+		}, "S3_PUBLIC_ENDPOINT must use https"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := validEnv()
+			maps.Copy(env, tc.set)
+			_, err := LoadFrom(envFrom(env), noFiles)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to mention %q", err, tc.want)
+			}
+		})
 	}
 }

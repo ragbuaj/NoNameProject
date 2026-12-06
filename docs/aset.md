@@ -41,6 +41,8 @@ Riwayat dan audit log dijelaskan di [riwayat-audit.md](riwayat-audit.md). `asset
 |---|---|
 | `GET /assets`, `GET /assets/export`, `GET /assets/{id}`, `GET /assets/{id}/events` | `asset.read`, dibatasi scope data |
 | `POST /assets`, `PUT /assets/{id}`, `POST /assets/{id}/install`, `POST /assets/{id}/remove` | `asset.manage`, dibatasi scope data |
+| `GET /assets/{id}/attachments`, `.../{attachmentId}/download`, `GET /assets/{id}/label`, `POST /assets/labels` | `asset.read`, dibatasi scope data aset induk ([lampiran-label.md](lampiran-label.md)) |
+| `POST /assets/{id}/attachments`, `.../{attachmentId}/complete`, `DELETE .../{attachmentId}` | `asset.manage`, dibatasi scope data aset induk |
 
 - Daftar: `q`, `status`, `category_id`, `site_id`, `location_id`, `department_id`, `custodian_id`, `supplier_id`, `service_vendor_id`, `condition_id`, `parent_id`, `roots`, `is_tool`, `sort` (`code`, `name`, `status`, `acquired_at`, `created_at`, `cost`), `order`, `limit` (1–100, default 25), `offset` (maks. 100000). Jawaban memuat `total`.
 - `PUT` mengganti seluruh record: semua field wajib ada kecuali biaya (tidak dikirim berarti tetap). `category_id` dan `parent_asset_id` ditolak di sini.

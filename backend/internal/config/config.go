@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,27 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	DB              DBConfig
 	Auth            AuthConfig
+	Storage         StorageConfig
+	// WebBaseURL is the address of the web app, as users reach it. QR labels
+	// of assets point to it (docs/lampiran-label.md).
+	WebBaseURL string
+}
+
+// StorageConfig is the S3-compatible object storage (ADR-0005).
+type StorageConfig struct {
+	// Endpoint is where the backend reaches the service.
+	Endpoint string
+	// PublicEndpoint is the address that goes into presigned URLs, as the
+	// browser sees it. Empty = Endpoint.
+	PublicEndpoint string
+	Region         string
+	Bucket         string
+	AccessKey      Secret
+	SecretKey      Secret
+	// PathStyle puts the bucket in the URL path (MinIO, SeaweedFS).
+	PathStyle bool
+	// AutoCreateBucket creates the bucket at startup. Development only.
+	AutoCreateBucket bool
 }
 
 // AuthConfig says which Keycloak access tokens the API accepts (ADR-0006).
@@ -179,6 +201,17 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 			Clients:         r.list("OIDC_ALLOWED_CLIENTS", []string{"nonameproject-web"}),
 			AutoCreateUsers: r.boolean("AUTH_AUTO_CREATE_USERS", false),
 		},
+		Storage: StorageConfig{
+			Endpoint:         strings.TrimRight(r.required("S3_ENDPOINT"), "/"),
+			PublicEndpoint:   strings.TrimRight(r.str("S3_PUBLIC_ENDPOINT", ""), "/"),
+			Region:           r.str("S3_REGION", "us-east-1"),
+			Bucket:           r.required("S3_BUCKET"),
+			AccessKey:        r.secret("S3_ACCESS_KEY"),
+			SecretKey:        r.secret("S3_SECRET_KEY"),
+			PathStyle:        r.boolean("S3_PATH_STYLE", true),
+			AutoCreateBucket: r.boolean("S3_AUTO_CREATE_BUCKET", false),
+		},
+		WebBaseURL: strings.TrimRight(r.str("WEB_BASE_URL", "http://localhost:5173"), "/"),
 	}
 	if cfg.Auth.JWKSURL == "" && cfg.Auth.IssuerURL != "" {
 		cfg.Auth.JWKSURL = cfg.Auth.IssuerURL + "/protocol/openid-connect/certs"
@@ -210,6 +243,39 @@ func (c Config) validate(r *reader) {
 
 	validateDB(r, c.Env, c.DB)
 	validateAuth(r, c.Env, c.Auth)
+	validateStorage(r, c.Env, c.Storage, c.WebBaseURL)
+}
+
+var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+
+func validateStorage(r *reader, env Environment, s StorageConfig, webBase string) {
+	for _, u := range []struct{ key, val string }{
+		{"S3_ENDPOINT", s.Endpoint},
+		{"S3_PUBLIC_ENDPOINT", s.PublicEndpoint},
+		{"WEB_BASE_URL", webBase},
+	} {
+		if u.val == "" {
+			continue // empty is either optional or already reported as required
+		}
+		parsed, err := url.Parse(u.val)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			r.fail("%s must be an absolute http(s) URL without credentials, query, or fragment, got %q", u.key, u.val)
+			continue
+		}
+		// Browsers use the public endpoint and the web address over the
+		// network in staging and production. S3_ENDPOINT may stay on a
+		// private network.
+		if env != EnvDevelopment && parsed.Scheme != "https" && u.key != "S3_ENDPOINT" {
+			r.fail("%s must use https when APP_ENV=%s", u.key, env)
+		}
+	}
+	if s.Bucket != "" && !bucketName.MatchString(s.Bucket) {
+		r.fail("S3_BUCKET must be a valid bucket name (3-63 lower-case letters, digits, dots, hyphens), got %q", s.Bucket)
+	}
+	if s.AutoCreateBucket && env != EnvDevelopment {
+		r.fail("S3_AUTO_CREATE_BUCKET is only allowed when APP_ENV=development")
+	}
 }
 
 func validateAuth(r *reader, env Environment, a AuthConfig) {
