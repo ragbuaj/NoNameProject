@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { DataTable, type Column } from '@/components/DataTable'
 import { orgApi } from '@/org/api'
 import { inputClass } from '@/org/form'
 
@@ -189,6 +190,29 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
 
   const nameOf = (rows: { id: string; name: string }[], id: string) => rows.find((r) => r.id === id)?.name ?? '—'
   const loading = !list || list.key !== key
+  const columns: Column<Employee>[] = [
+    { id: 'no', header: 'Nomor', cell: (e) => e.employee_no },
+    {
+      id: 'name',
+      header: 'Nama',
+      cell: (e) => (
+        <>
+          <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(e)}>
+            {e.name}
+          </button>
+          {!e.is_active && (
+            <Badge variant="secondary" className="ml-2">
+              Nonaktif
+            </Badge>
+          )}
+        </>
+      ),
+    },
+    { id: 'position', header: 'Jabatan', cell: (e) => e.position || '—' },
+    { id: 'site', header: 'Site', cell: (e) => nameOf(reference.sites, e.site_id) },
+    { id: 'department', header: 'Departemen', cell: (e) => nameOf(reference.departments, e.department_id) },
+    { id: 'account', header: 'Akun', cell: (e) => (e.user ? 'Tertaut' : '—') },
+  ]
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
@@ -256,45 +280,13 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
             </Button>
           </div>
         )}
-        <div className="overflow-x-auto rounded-md border bg-background">
-          <table className="w-full text-sm" aria-busy={loading}>
-            <caption className="sr-only">Daftar pegawai</caption>
-            <thead className="border-b text-left text-muted-foreground">
-              <tr>
-                {['Nomor', 'Nama', 'Jabatan', 'Site', 'Departemen', 'Akun'].map((h) => (
-                  <th key={h} scope="col" className="px-3 py-2 font-medium">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {list?.items.map((e) => (
-                <tr key={e.id} className="border-b last:border-0">
-                  <td className="px-3 py-2">{e.employee_no}</td>
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      className="text-left underline underline-offset-2"
-                      onClick={() => openForm(e)}
-                    >
-                      {e.name}
-                    </button>
-                    {!e.is_active && (
-                      <Badge variant="secondary" className="ml-2">
-                        Nonaktif
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{e.position || '—'}</td>
-                  <td className="px-3 py-2">{nameOf(reference.sites, e.site_id)}</td>
-                  <td className="px-3 py-2">{nameOf(reference.departments, e.department_id)}</td>
-                  <td className="px-3 py-2">{e.user ? 'Tertaut' : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption="Daftar pegawai"
+          columns={columns}
+          rows={list?.items}
+          rowKey={(e) => e.id}
+          loading={loading}
+        />
         <p role="status" className="text-sm text-muted-foreground">
           {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada pegawai yang cocok.' : ''}
         </p>

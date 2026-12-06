@@ -8,6 +8,7 @@ import { employeeApi } from '@/employees/api'
 import { ApiError } from '@/org/api'
 import { inputClass } from '@/org/form'
 
+import { DataTable, type Column } from '@/components/DataTable'
 import { roleLabels, vendorApi, vendorErrorMessage, type Vendor, type VendorFilter, type VendorInput } from './api'
 import { VendorForm } from './VendorForm'
 
@@ -168,7 +169,32 @@ export function VendorsPage({ token }: { token: string }) {
 
   const loading = !list || list.key !== key
   const showContact = list?.items.some((v) => v.contact) ?? false
-  const headers = ['Nama', 'Peran', ...(showContact ? ['Kontak'] : [])]
+  const columns: Column<Vendor>[] = [
+    {
+      id: 'name',
+      header: 'Nama',
+      cell: (v) => (
+        <>
+          {canManage ? (
+            <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(v)}>
+              {v.name}
+            </button>
+          ) : (
+            v.name
+          )}
+          {!v.is_active && (
+            <Badge variant="secondary" className="ml-2">
+              Nonaktif
+            </Badge>
+          )}
+        </>
+      ),
+    },
+    { id: 'roles', header: 'Peran', cell: (v) => v.roles.map((r) => roleLabels[r]).join(', ') },
+    ...(showContact
+      ? [{ id: 'contact', header: 'Kontak', cell: (v: Vendor) => [v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—' }]
+      : []),
+  ]
 
   return (
     <div className={open ? 'grid gap-4 lg:grid-cols-[1fr_22rem]' : 'grid gap-4'}>
@@ -251,46 +277,13 @@ export function VendorsPage({ token }: { token: string }) {
             </Button>
           </div>
         )}
-        <div className="overflow-x-auto rounded-md border bg-background">
-          <table className="w-full text-sm" aria-busy={loading}>
-            <caption className="sr-only">Daftar vendor</caption>
-            <thead className="border-b text-left text-muted-foreground">
-              <tr>
-                {headers.map((h) => (
-                  <th key={h} scope="col" className="px-3 py-2 font-medium">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {list?.items.map((v) => (
-                <tr key={v.id} className="border-b last:border-0">
-                  <td className="px-3 py-2">
-                    {canManage ? (
-                      <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(v)}>
-                        {v.name}
-                      </button>
-                    ) : (
-                      v.name
-                    )}
-                    {!v.is_active && (
-                      <Badge variant="secondary" className="ml-2">
-                        Nonaktif
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{v.roles.map((r) => roleLabels[r]).join(', ')}</td>
-                  {showContact && (
-                    <td className="px-3 py-2">
-                      {[v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—'}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption="Daftar vendor"
+          columns={columns}
+          rows={list?.items}
+          rowKey={(v) => v.id}
+          loading={loading}
+        />
         <p role="status" className="text-sm text-muted-foreground">
           {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada vendor yang cocok.' : ''}
         </p>

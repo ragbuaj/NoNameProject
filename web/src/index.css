@@ -122,3 +122,37 @@
     @apply bg-background text-foreground;
     }
 }
+/* Phones and touch screens (ADR-0018, spec 10.1). */
+@media (max-width: 767px) {
+  /* 16px text in fields, so iOS does not zoom the page on focus. */
+  input:not([type='checkbox'], [type='radio'], [type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+@media (pointer: coarse) {
+  /* Touch targets of at least 44px. */
+  button,
+  select,
+  input:not([type='checkbox'], [type='radio'], [type='file']),
+  [role='button'] {
+    min-height: 44px;
+  }
+  main a {
+    display: inline-block;
+    min-height: 44px;
+    line-height: 44px;
+  }
+}
+
+/* Respect the "reduce motion" setting: no pulsing skeletons or slide effects. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

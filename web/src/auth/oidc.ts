@@ -65,6 +65,8 @@ export function safeReturnTo(value: unknown): string {
 export function onSigninCallback(user: User | void): void {
   const state = user ? (user.state as LoginState | undefined) : undefined
   window.history.replaceState({}, document.title, safeReturnTo(state?.returnTo))
+  // replaceState is silent; tell the router the address changed.
+  window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
 /** Silent sign-in is tried once per page load, not once per component mount. */
