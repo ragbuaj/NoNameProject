@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 
+import { useInOverlay } from '@/components/overlayContext'
 import { Button } from '@/components/ui/button'
 
 import { ApiError, errorMessage, fieldMessage, type CompanyInput, type FieldErrors } from './api'
@@ -61,6 +62,8 @@ export function RecordForm<T extends CompanyInput>({
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const headingId = useId()
+  // The overlay shows the title already.
+  const inOverlay = useInOverlay()
   const formRef = useRef<HTMLFormElement>(null)
 
   // After a failed save, move the focus to the first field to fix, so
@@ -102,7 +105,7 @@ export function RecordForm<T extends CompanyInput>({
 
   return (
     <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-3" noValidate>
-      <h3 id={headingId} className="font-medium">
+      <h3 id={headingId} className={inOverlay ? 'sr-only' : 'font-medium'}>
         {title}
       </h3>
       <Field label="Kode" error={errors.code} hint="Contoh: JKT-01">

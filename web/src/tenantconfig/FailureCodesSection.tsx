@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { FormDialog } from '@/components/Overlay'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { LoadStatus } from '@/components/load'
@@ -41,7 +42,7 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
         <span className="text-xs text-muted-foreground">{kindLabels[c.kind]}</span>
         <code className="text-xs">{c.code}</code>
         <span className="font-medium">{c.name}</span>
-        {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
+        {!c.is_active && <Badge variant="neutral">Nonaktif</Badge>}
         {canManage && (
           <span className="ml-auto flex gap-1">
             {childKind[c.kind] && (
@@ -61,25 +62,12 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
           </span>
         )}
       </div>
-      {open && formFor(open, c)}
       {(children.get(c.id)?.length ?? 0) > 0 && <ul className="ml-4 border-l pl-3">{children.get(c.id)!.map(node)}</ul>}
     </li>
   )
 
-  // The form opens right under the code it belongs to.
-  const formFor = (o: Open, at: FailureCode | null) => {
-    const anchor = o.mode === 'edit' ? o.code.id : (o.parent?.id ?? null)
-    if ((at?.id ?? null) !== anchor) return null
-    return (
-      <FailureCodeForm
-        key={o.mode === 'edit' ? o.code.id : `${o.kind}-${o.parent?.id ?? 'root'}`}
-        getToken={getToken}
-        open={o}
-        onDone={done}
-        onCancel={() => setOpen(null)}
-      />
-    )
-  }
+  // One dialog for new and edit; the title says where the code goes.
+  const dialogTitle = !open ? '' : open.mode === 'edit' ? `Ubah ${open.code.name}` : open.parent ? `${kindLabels[open.kind]} untuk ${open.parent.name}` : `${kindLabels[open.kind]} baru`
 
   const roots = children.get(null) ?? []
   return (
@@ -101,9 +89,19 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
           )}
         </div>
         <LoadStatus state={state} onRetry={reload} />
-        {open && formFor(open, null)}
         {state.kind === 'ok' && roots.length === 0 && <p className="text-sm text-muted-foreground">Belum ada kode kerusakan.</p>}
         {roots.length > 0 && <ul className="rounded-md border bg-background px-3 py-1">{roots.map(node)}</ul>}
+        <FormDialog open={open !== null} title={dialogTitle} onClose={() => setOpen(null)}>
+          {open && (
+            <FailureCodeForm
+              key={open.mode === 'edit' ? open.code.id : `${open.kind}-${open.parent?.id ?? 'root'}`}
+              getToken={getToken}
+              open={open}
+              onDone={done}
+              onCancel={() => setOpen(null)}
+            />
+          )}
+        </FormDialog>
       </CardContent>
     </Card>
   )
@@ -153,7 +151,7 @@ function FailureCodeForm({ getToken, open, onDone, onCancel }: { getToken: () =>
   const label = initial ? `Ubah ${initial.name}` : `${kindLabels[kind]} baru`
 
   return (
-    <form aria-label={label} onSubmit={submit} className="my-2 space-y-3 rounded-md border bg-muted/30 p-3">
+    <form aria-label={label} onSubmit={submit} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
         <div className="space-y-1">
           <label htmlFor={ids.code} className="text-sm font-medium">

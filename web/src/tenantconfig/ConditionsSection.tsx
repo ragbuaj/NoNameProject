@@ -2,6 +2,7 @@ import { useCallback, useId, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { FormDialog } from '@/components/Overlay'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { LoadStatus } from '@/components/load'
@@ -47,7 +48,7 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
                 <code className="text-xs">{c.code}</code>
                 <span className="font-medium">{c.name}</span>
                 <span className="text-xs text-muted-foreground">tingkat {c.severity}</span>
-                {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
+                {!c.is_active && <Badge variant="neutral">Nonaktif</Badge>}
                 {canManage && (
                   <Button size="sm" variant="outline" className="ml-auto" aria-label={`Ubah ${c.name}`} onClick={() => setOpen(c)}>
                     Ubah
@@ -57,7 +58,9 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
             ))}
           </ul>
         )}
-        {open && <ConditionForm key={open === 'new' ? 'new' : open.id} getToken={getToken} target={open} onDone={done} onCancel={() => setOpen(null)} />}
+        <FormDialog open={open !== null} title={open === 'new' ? 'Kondisi baru' : open ? `Ubah ${open.name}` : ''} onClose={() => setOpen(null)}>
+          {open && <ConditionForm key={open === 'new' ? 'new' : open.id} getToken={getToken} target={open} onDone={done} onCancel={() => setOpen(null)} />}
+        </FormDialog>
       </CardContent>
     </Card>
   )
@@ -113,7 +116,7 @@ function ConditionForm({
   const err = (f: string) => configFieldMessage(f, errors[f])
 
   return (
-    <form aria-label={initial ? `Ubah ${initial.name}` : 'Kondisi baru'} onSubmit={submit} className="space-y-3 rounded-md border bg-background p-3">
+    <form aria-label={initial ? `Ubah ${initial.name}` : 'Kondisi baru'} onSubmit={submit} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
           <label htmlFor={ids.code} className="text-sm font-medium">

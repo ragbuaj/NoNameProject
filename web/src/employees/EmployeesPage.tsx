@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { DataTable, type Column } from '@/components/DataTable'
+import { FilterBar, FilterField, type FilterChip } from '@/components/FilterBar'
+import { FormDialog } from '@/components/Overlay'
 import { orgApi } from '@/org/api'
 import { inputClass } from '@/org/form'
 
@@ -116,8 +117,6 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
   const [notice, setNotice] = useState('')
   const seqRef = useRef(0)
   const openerRef = useRef<HTMLElement | null>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const ids = { company: useId(), active: useId(), search: useId() }
   const key = JSON.stringify([filter, reload])
 
   useEffect(() => {
@@ -168,10 +167,6 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
     openerRef.current?.focus()
   }
 
-  useEffect(() => {
-    if (open?.seq) panelRef.current?.focus()
-  }, [open?.seq])
-
   /** Shows a record in the form that asked for it, and reloads the list. */
   const show = (seq: number, e: Employee, text: string) => {
     setOpen((cur) => (cur?.seq === seq ? { seq, target: e } : cur))
@@ -190,18 +185,24 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
 
   const nameOf = (rows: { id: string; name: string }[], id: string) => rows.find((r) => r.id === id)?.name ?? '—'
   const loading = !list || list.key !== key
+  // The default (only active people) is not a chip; anything else is.
+  const chips: FilterChip[] = [
+    filter.companyId && { id: 'company', label: `Perusahaan: ${nameOf(reference.companies, filter.companyId)}`, onRemove: () => setFilter({ ...filter, companyId: '' }) },
+    filter.active !== 'true' && { id: 'active', label: `Status: ${filter.active === 'false' ? 'Nonaktif' : 'Semua'}`, onRemove: () => setFilter({ ...filter, active: 'true' }) },
+  ].filter((c): c is FilterChip => Boolean(c))
   const columns: Column<Employee>[] = [
     { id: 'no', header: 'Nomor', cell: (e) => e.employee_no },
     {
       id: 'name',
       header: 'Nama',
+      primary: true,
       cell: (e) => (
         <>
           <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(e)}>
             {e.name}
           </button>
           {!e.is_active && (
-            <Badge variant="secondary" className="ml-2">
+            <Badge variant="neutral" className="ml-2">
               Nonaktif
             </Badge>
           )}
@@ -215,60 +216,42 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
   ]
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
+    <div className="space-y-3">
       <div className="space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <label htmlFor={ids.search} className="text-sm font-medium">
-              Cari nama atau nomor
-            </label>
-            <input
-              id={ids.search}
-              type="search"
-              className={inputClass}
-              value={search}
-              maxLength={100}
-              autoComplete="off"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.company} className="text-sm font-medium">
-              Perusahaan
-            </label>
-            <select
-              id={ids.company}
-              className={inputClass}
-              value={filter.companyId}
-              onChange={(e) => setFilter({ ...filter, companyId: e.target.value })}
-            >
-              <option value="">Semua</option>
-              {reference.companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.active} className="text-sm font-medium">
-              Status
-            </label>
-            <select
-              id={ids.active}
-              className={inputClass}
-              value={filter.active}
-              onChange={(e) => setFilter({ ...filter, active: e.target.value as EmployeeFilter['active'] })}
-            >
-              <option value="true">Aktif</option>
-              <option value="false">Nonaktif</option>
-              <option value="">Semua</option>
-            </select>
-          </div>
-          <Button className="ml-auto" onClick={() => openForm('new')}>
-            <Plus aria-hidden="true" /> Tambah pegawai
-          </Button>
-        </div>
+        <FilterBar
+          searchLabel="Cari nama atau nomor"
+          search={search}
+          onSearch={setSearch}
+          chips={chips}
+          onReset={() => setFilter((f) => ({ ...f, companyId: '', active: 'true' }))}
+          actions={
+            <Button onClick={() => openForm('new')}>
+              <Plus aria-hidden="true" /> Tambah pegawai
+            </Button>
+          }
+        >
+          <FilterField label="Perusahaan">
+            {(id) => (
+              <select id={id} className={inputClass} value={filter.companyId} onChange={(e) => setFilter({ ...filter, companyId: e.target.value })}>
+                <option value="">Semua</option>
+                {reference.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FilterField>
+          <FilterField label="Status">
+            {(id) => (
+              <select id={id} className={inputClass} value={filter.active} onChange={(e) => setFilter({ ...filter, active: e.target.value as EmployeeFilter['active'] })}>
+                <option value="true">Aktif</option>
+                <option value="false">Nonaktif</option>
+                <option value="">Semua</option>
+              </select>
+            )}
+          </FilterField>
+        </FilterBar>
 
         {list?.error && (
           <div className="space-y-2">
@@ -297,36 +280,38 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
         )}
       </div>
 
-      {open && (
-        <Card>
-          <CardContent>
-            <div ref={panelRef} tabIndex={-1} className="space-y-4">
-              <p role="status" className="text-sm text-muted-foreground">
-                {notice}
-              </p>
-              <EmployeeForm
-                key={open.target === 'new' ? `new:${open.seq}` : `${open.seq}:${open.target.id}:${open.target.version}`}
+      <FormDialog
+        open={open !== null}
+        title={open?.target === 'new' ? 'Pegawai baru' : 'Ubah pegawai'}
+        onClose={closeForm}
+      >
+        {open && (
+          <div className="space-y-4">
+            <p role="status" className="text-sm text-muted-foreground">
+              {notice}
+            </p>
+            <EmployeeForm
+              key={open.target === 'new' ? `new:${open.seq}` : `${open.seq}:${open.target.id}:${open.target.version}`}
+              getToken={getToken}
+              reference={reference}
+              employee={open.target === 'new' ? null : open.target}
+              defaultCompanyId={filter.companyId}
+              onSaved={(e) => show(open.seq, e, 'Tersimpan.')}
+              onStale={(id) => void refresh(open.seq, id)}
+              onCancel={closeForm}
+            />
+            {canLink && open.target !== 'new' && (
+              <AccountLink
+                key={`${open.seq}:${open.target.id}`}
                 getToken={getToken}
-                reference={reference}
-                employee={open.target === 'new' ? null : open.target}
-                defaultCompanyId={filter.companyId}
-                onSaved={(e) => show(open.seq, e, 'Tersimpan.')}
+                employee={open.target}
+                onChanged={(e) => show(open.seq, e, 'Tautan akun diperbarui.')}
                 onStale={(id) => void refresh(open.seq, id)}
-                onCancel={closeForm}
               />
-              {canLink && open.target !== 'new' && (
-                <AccountLink
-                  key={`${open.seq}:${open.target.id}`}
-                  getToken={getToken}
-                  employee={open.target}
-                  onChanged={(e) => show(open.seq, e, 'Tautan akun diperbarui.')}
-                  onStale={(id) => void refresh(open.seq, id)}
-                />
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            )}
+          </div>
+        )}
+      </FormDialog>
     </div>
   )
 }

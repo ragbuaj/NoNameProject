@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Copy, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Copy, Plus, Trash2 } from 'lucide-react'
 
+import { DataTable, type Column } from '@/components/DataTable'
+import { FormDialog } from '@/components/Overlay'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -67,7 +69,20 @@ function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void 
 type Tab = 'roles' | 'assignments'
 
 /** Role & hak akses: roles with their permission matrix, and who holds which role where. */
-export function AccessPage({ token }: { token: string }) {
+export function AccessPage({
+  token,
+  roleId = null,
+  isNewRole = false,
+  onOpenRole = () => undefined,
+}: {
+  token: string
+  /** The role open in its own page (/pengaturan/role/<id>), from the address. */
+  roleId?: string | null
+  /** The new-role page (/pengaturan/role/baru). */
+  isNewRole?: boolean
+  /** Goes to the role list (null), a role page (id) or the new-role page ('new'). */
+  onOpenRole?: (target: string | null) => void
+}) {
   // The access token is renewed every few minutes. Calls read the latest
   // one through getToken, which never changes identity, so a renewal does
   // not refetch everything or reset open forms.
@@ -89,6 +104,9 @@ export function AccessPage({ token }: { token: string }) {
 
   if (basics.kind !== 'ok') return <Status state={basics} onRetry={reload} />
   const { permissions, roles } = basics.data
+  if (isNewRole || roleId) {
+    return <RolePage getToken={getToken} permissions={permissions} roles={roles} roleId={roleId} onOpenRole={onOpenRole} onChanged={reload} />
+  }
   const tabs: { id: Tab; label: string }[] = [
     { id: 'roles', label: 'Role' },
     { id: 'assignments', label: 'Penugasan' },
@@ -120,14 +138,13 @@ export function AccessPage({ token }: { token: string }) {
           </button>
         ))}
       </div>
-      {/* Both panels stay mounted, so switching tabs keeps a half-edited role. */}
       <div
         role="tabpanel"
         id={`${baseId}-panel-roles`}
         aria-labelledby={`${baseId}-tab-roles`}
         hidden={tab !== 'roles'}
       >
-        <RolesPanel getToken={getToken} permissions={permissions} roles={roles} onChanged={reload} />
+        <RolesPanel roles={roles} onOpenRole={onOpenRole} />
       </div>
       <div
         role="tabpanel"
@@ -162,81 +179,84 @@ function draftOf(role: Role | null): Draft {
   }
 }
 
-function RolesPanel({
+/** The roles as a list; a role's form is a page of its own because of the permission matrix. */
+function RolesPanel({ roles, onOpenRole }: { roles: Role[]; onOpenRole: (target: string | null) => void }) {
+  const columns: Column<Role>[] = [
+    {
+      id: 'name',
+      header: 'Role',
+      primary: true,
+      cell: (r) => (
+        <span className="flex flex-wrap items-center gap-2">
+          <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpenRole(r.id)}>
+            {r.name}
+          </button>
+          {r.builtin_key && <Badge variant="info">Bawaan</Badge>}
+        </span>
+      ),
+    },
+    { id: 'description', header: 'Keterangan', cell: (r) => r.description || '—' },
+    { id: 'users', header: 'Pengguna', cell: (r) => r.assigned_users },
+  ]
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <Button onClick={() => onOpenRole('new')}>
+          <Plus aria-hidden /> Role baru
+        </Button>
+      </div>
+      <DataTable caption="Daftar role" columns={columns} rows={roles} rowKey={(r) => r.id} />
+    </div>
+  )
+}
+
+/** One role (or the new-role form) on its own page, with a way back to the list. */
+function RolePage({
   getToken,
   permissions,
   roles,
+  roleId,
+  onOpenRole,
   onChanged,
 }: {
   getToken: () => string
   permissions: Permission[]
   roles: Role[]
+  roleId: string | null
+  onOpenRole: (target: string | null) => void
   onChanged: () => void
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(roles[0]?.id ?? null)
   // The role a save just returned, shown until the reloaded list has it, so
   // the editor does not flash an empty form in between.
   const [justSaved, setJustSaved] = useState<Role | null>(null)
-  const selected =
-    roles.find((r) => r.id === selectedId) ?? (justSaved && justSaved.id === selectedId ? justSaved : null)
-  const [creating, setCreating] = useState(false)
-
-  const pick = (id: string) => {
-    setCreating(false)
-    setSelectedId(id)
-  }
-
+  const selected = roleId ? (roles.find((r) => r.id === roleId) ?? (justSaved?.id === roleId ? justSaved : null)) : null
   return (
-    <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-base">Role</CardTitle>
-          <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-            <Plus aria-hidden /> Role baru
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-1">
-            {roles.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  onClick={() => pick(r.id)}
-                  aria-current={!creating && r.id === selectedId ? 'true' : undefined}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-[current=true]:bg-accent"
-                >
-                  <span className="truncate">{r.name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {r.builtin_key && <Badge variant="secondary">Bawaan</Badge>}
-                    <span className="text-xs text-muted-foreground" title="Jumlah pengguna">
-                      {r.assigned_users}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-      <RoleEditor
-        // Remount on another role or a newer version, so a draft is never
-        // sent with a version it was not based on (that would overwrite
-        // someone else's change instead of failing with version_conflict).
-        key={creating ? 'new' : selected ? `${selected.id}-${selected.version}` : 'none'}
-        getToken={getToken}
-        permissions={permissions}
-        role={creating ? null : selected}
-        onSaved={(saved) => {
-          setCreating(false)
-          setJustSaved(saved)
-          setSelectedId(saved.id)
-          onChanged()
-        }}
-        onDeleted={(deletedId) => {
-          setSelectedId(roles.find((r) => r.id !== deletedId)?.id ?? null)
-          onChanged()
-        }}
-      />
+    <div className="space-y-4">
+      <Button variant="outline" size="sm" onClick={() => onOpenRole(null)}>
+        <ArrowLeft aria-hidden /> Kembali ke daftar role
+      </Button>
+      {roleId && !selected ? (
+        <p className="text-sm text-muted-foreground">Role tidak ditemukan.</p>
+      ) : (
+        <RoleEditor
+          // Remount on another role or a newer version, so a draft is never
+          // sent with a version it was not based on (that would overwrite
+          // someone else's change instead of failing with version_conflict).
+          key={selected ? `${selected.id}-${selected.version}` : 'new'}
+          getToken={getToken}
+          permissions={permissions}
+          role={selected}
+          onSaved={(saved) => {
+            setJustSaved(saved)
+            onChanged()
+            onOpenRole(saved.id)
+          }}
+          onDeleted={() => {
+            onChanged()
+            onOpenRole(null)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -540,6 +560,7 @@ function AssignmentsPanel({
   const [state, reload] = useLoad(fetcher, accessErrorMessage)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const label = useMemo(() => labeler(permissions), [permissions])
 
   if (state.kind !== 'ok') return <Status state={state} onRetry={reload} />
@@ -563,6 +584,33 @@ function AssignmentsPanel({
         'departemen tidak dikenal')
       : deptModeLabel[a.department_mode]
 
+  const columns: Column<Assignment>[] = [
+    { id: 'user', header: 'Pengguna', primary: true, cell: (a) => a.user_name || a.user_email },
+    {
+      id: 'role',
+      header: 'Role',
+      cell: (a) => (
+        <span className="flex items-center gap-1">
+          {a.role_name}
+          {/* Tells a built-in role from a custom one with a lookalike name. */}
+          {a.role_builtin_key && <Badge variant="info">Bawaan</Badge>}
+        </span>
+      ),
+    },
+    { id: 'scope', header: 'Cakupan', cell: scopeLabel },
+    { id: 'dept', header: 'Departemen', cell: deptLabel },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      actions: true,
+      cell: (a) => (
+        <Button size="sm" variant="ghost" aria-label={`Cabut ${a.role_name} dari ${a.user_name || a.user_email}`} disabled={removing !== null} onClick={() => void remove(a)}>
+          <Trash2 aria-hidden /> <span className="lg:sr-only">Cabut</span>
+        </Button>
+      ),
+    },
+  ]
+
   const remove = async (a: Assignment) => {
     if (removing || !window.confirm(`Cabut role "${a.role_name}" dari ${a.user_name || a.user_email}?`)) return
     setError(null)
@@ -580,20 +628,27 @@ function AssignmentsPanel({
 
   return (
     <div className="space-y-4">
-      <AssignmentForm
-        getToken={getToken}
-        permissions={permissions}
-        roles={roles}
-        users={users}
-        org={org}
-        onCreated={() => {
-          reload()
-          onChanged()
-        }}
-      />
+      <FormDialog open={adding} title="Tambah penugasan" onClose={() => setAdding(false)}>
+        <AssignmentForm
+          getToken={getToken}
+          permissions={permissions}
+          roles={roles}
+          users={users}
+          org={org}
+          onCancel={() => setAdding(false)}
+          onCreated={() => {
+            setAdding(false)
+            reload()
+            onChanged()
+          }}
+        />
+      </FormDialog>
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-base">Penugasan</CardTitle>
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Tambah penugasan
+          </Button>
         </CardHeader>
         <CardContent className="space-y-2">
           {error && (
@@ -604,54 +659,7 @@ function AssignmentsPanel({
           {assignments.length === 0 ? (
             <p className="text-sm text-muted-foreground">Belum ada penugasan.</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th scope="col" className="py-2 font-medium">
-                    Pengguna
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Role
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Cakupan
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Departemen
-                  </th>
-                  <th scope="col" className="py-2">
-                    <span className="sr-only">Aksi</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {assignments.map((a) => (
-                  <tr key={a.id} className="border-b last:border-0">
-                    <td className="py-2">{a.user_name || a.user_email}</td>
-                    <td className="py-2">
-                      <span className="flex items-center gap-1">
-                        {a.role_name}
-                        {/* Tells a built-in role from a custom one with a lookalike name. */}
-                        {a.role_builtin_key && <Badge variant="secondary">Bawaan</Badge>}
-                      </span>
-                    </td>
-                    <td className="py-2">{scopeLabel(a)}</td>
-                    <td className="py-2">{deptLabel(a)}</td>
-                    <td className="py-2 text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Cabut ${a.role_name} dari ${a.user_name || a.user_email}`}
-                        disabled={removing !== null}
-                        onClick={() => void remove(a)}
-                      >
-                        <Trash2 aria-hidden />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable caption="Daftar penugasan" columns={columns} rows={assignments} rowKey={(a) => a.id} />
           )}
         </CardContent>
       </Card>
@@ -666,6 +674,7 @@ function AssignmentForm({
   users,
   org,
   onCreated,
+  onCancel,
 }: {
   getToken: () => string
   permissions: Permission[]
@@ -673,6 +682,7 @@ function AssignmentForm({
   users: User[]
   org: OrgData
   onCreated: () => void
+  onCancel: () => void
 }) {
   const [userId, setUserId] = useState('')
   const [roleId, setRoleId] = useState('')
@@ -729,12 +739,8 @@ function AssignmentForm({
   const described = (name: string) => (fields[name] ? `${id}-${name}-err` : undefined)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Tambah penugasan</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={(e) => void submit(e)} className="grid gap-3 md:grid-cols-3">
+    <>
+        <form onSubmit={(e) => void submit(e)} className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor={`${id}-user`} className="text-sm font-medium">
               Pengguna
@@ -903,18 +909,22 @@ function AssignmentForm({
             </div>
           )}
 
-          <div className="space-y-2 md:col-span-3">
+          <div className="space-y-2 sm:col-span-2">
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={busy}>
-              <Plus aria-hidden /> Tambah penugasan
-            </Button>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy}>
+                <Plus aria-hidden /> Tambah penugasan
+              </Button>
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Batal
+              </Button>
+            </div>
           </div>
         </form>
-      </CardContent>
-    </Card>
+    </>
   )
 }

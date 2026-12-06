@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
+import { useInOverlay } from '@/components/overlayContext'
 import { Button } from '@/components/ui/button'
 import { ApiError, type FieldErrors } from '@/org/api'
 import { inputClass } from '@/org/form'
@@ -28,6 +29,8 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const headingId = useId()
+  // The overlay shows the title already.
+  const inOverlay = useInOverlay()
   const rolesErrorId = useId()
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -89,7 +92,7 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
 
   return (
     <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 id={headingId} className="font-medium">
+      <h2 id={headingId} className={inOverlay ? 'sr-only' : 'font-medium'}>
         {initial ? 'Ubah vendor' : 'Vendor baru'}
       </h2>
       {/* Nothing typed during a save would be kept, so inputs are locked. */}

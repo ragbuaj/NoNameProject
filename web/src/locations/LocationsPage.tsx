@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 
 import { LoadStatus } from '@/components/load'
+import { FormDialog } from '@/components/Overlay'
 import { buildTree, pathLabel, subtreeIds } from '@/components/tree/tree'
 import { TreeSelect } from '@/components/tree/TreeSelect'
 import { TreeView } from '@/components/tree/TreeView'
@@ -101,6 +102,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
   const [locations, reload] = useLoad(fetchLocations)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const list = useMemo(() => (locations.kind === 'ok' ? locations.data : []), [locations])
   const roots = useMemo(() => buildTree(list, parentOfLocation), [list])
@@ -138,60 +140,84 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
           )}
         </section>
 
-        <section aria-label="Detail lokasi" className="rounded-md border p-4">
-          {creating ? (
-            <LocationForm
-              key={`new-${selectedId ?? ''}`}
-              title="Lokasi baru"
-              locations={list}
-              initial={{
-                code: '',
-                name: '',
-                is_active: true,
-                type: selected ? 'RUANGAN' : 'GEDUNG',
-                parent_location_id: selected?.id ?? null,
-              }}
-              onCancel={() => setCreating(false)}
-              onSubmit={async (input) => {
-                const created = await locationApi.create(getToken(), site.id, input)
-                setCreating(false)
-                setSelectedId(created.id)
-                reload()
-              }}
-            />
-          ) : selected ? (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {pathLabel(list, parentOfLocation, selected.id)} ·{' '}
-                {selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}
-              </p>
-              <LocationForm
-                key={`${selected.id}-${selected.version}`}
-                title="Ubah lokasi"
-                locations={list}
-                editing={selected}
-                initial={{
-                  code: selected.code,
-                  name: selected.name,
-                  is_active: selected.is_active,
-                  type: selected.type,
-                  parent_location_id: selected.parent_location_id,
-                }}
-                onSubmit={async (input) => {
-                  await locationApi.update(getToken(), selected, input)
-                  reload()
-                }}
-                onDelete={async () => {
-                  await locationApi.remove(getToken(), selected)
-                  setSelectedId(null)
-                  reload()
-                }}
-              />
-            </div>
+        <section aria-label="Detail lokasi" className="space-y-3 self-start rounded-md border p-4">
+          {selected ? (
+            <>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Nama</dt>
+                <dd className="font-medium">{selected.name}</dd>
+                <dt className="text-muted-foreground">Kode</dt>
+                <dd>{selected.code}</dd>
+                <dt className="text-muted-foreground">Tipe</dt>
+                <dd>{typeLabel(selected.type)}</dd>
+                <dt className="text-muted-foreground">Letak</dt>
+                <dd>{pathLabel(list, parentOfLocation, selected.id)}</dd>
+                <dt className="text-muted-foreground">Stok</dt>
+                <dd>{selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}</dd>
+                <dt className="text-muted-foreground">Status</dt>
+                <dd>
+                  <Badge variant={selected.is_active ? 'success' : 'neutral'}>{selected.is_active ? 'Aktif' : 'Nonaktif'}</Badge>
+                </dd>
+              </dl>
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                Ubah lokasi
+              </Button>
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">Pilih lokasi di pohon untuk melihat atau mengubahnya.</p>
           )}
         </section>
+
+        <FormDialog open={creating} title="Lokasi baru" onClose={() => setCreating(false)}>
+          <LocationForm
+            key={`new-${selectedId ?? ''}`}
+            title="Lokasi baru"
+            locations={list}
+            initial={{
+              code: '',
+              name: '',
+              is_active: true,
+              type: selected ? 'RUANGAN' : 'GEDUNG',
+              parent_location_id: selected?.id ?? null,
+            }}
+            onCancel={() => setCreating(false)}
+            onSubmit={async (input) => {
+              const created = await locationApi.create(getToken(), site.id, input)
+              setCreating(false)
+              setSelectedId(created.id)
+              reload()
+            }}
+          />
+        </FormDialog>
+        <FormDialog open={editing && selected !== null} title="Ubah lokasi" onClose={() => setEditing(false)}>
+          {selected && (
+            <LocationForm
+              key={`${selected.id}-${selected.version}`}
+              title="Ubah lokasi"
+              locations={list}
+              editing={selected}
+              initial={{
+                code: selected.code,
+                name: selected.name,
+                is_active: selected.is_active,
+                type: selected.type,
+                parent_location_id: selected.parent_location_id,
+              }}
+              onCancel={() => setEditing(false)}
+              onSubmit={async (input) => {
+                await locationApi.update(getToken(), selected, input)
+                setEditing(false)
+                reload()
+              }}
+              onDelete={async () => {
+                await locationApi.remove(getToken(), selected)
+                setEditing(false)
+                setSelectedId(null)
+                reload()
+              }}
+            />
+          )}
+        </FormDialog>
       </CardContent>
     </Card>
   )

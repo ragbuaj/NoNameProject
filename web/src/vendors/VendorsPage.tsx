@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { employeeApi } from '@/employees/api'
 import { ApiError } from '@/org/api'
 import { inputClass } from '@/org/form'
 
 import { DataTable, type Column } from '@/components/DataTable'
+import { FilterBar, FilterField, type FilterChip } from '@/components/FilterBar'
+import { FormDialog } from '@/components/Overlay'
 import { roleLabels, vendorApi, vendorErrorMessage, type Vendor, type VendorFilter, type VendorInput } from './api'
 import { VendorForm } from './VendorForm'
 
@@ -48,8 +49,6 @@ export function VendorsPage({ token }: { token: string }) {
   const seqRef = useRef(0)
   const addRef = useRef<HTMLButtonElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const ids = { role: useId(), active: useId(), search: useId() }
   const key = JSON.stringify([filter, reload])
 
   // Only decides what to show; the server checks every write.
@@ -119,10 +118,6 @@ export function VendorsPage({ token }: { token: string }) {
     target?.focus()
   }
 
-  useEffect(() => {
-    if (open?.seq) panelRef.current?.focus()
-  }, [open?.seq])
-
   /** After a write: update the form that asked for it, and reload the list. */
   const finish = (seq: number, saved: Vendor | null, text: string) => {
     if (seqRef.current === seq) {
@@ -168,11 +163,17 @@ export function VendorsPage({ token }: { token: string }) {
     })
 
   const loading = !list || list.key !== key
+  // The default (only active vendors) is not a chip; anything else is.
+  const chips: FilterChip[] = [
+    filter.role && { id: 'role', label: `Peran: ${roleLabels[filter.role]}`, onRemove: () => setFilter({ ...filter, role: '' }) },
+    filter.active !== 'true' && { id: 'active', label: `Status: ${filter.active === 'false' ? 'Nonaktif' : 'Semua'}`, onRemove: () => setFilter({ ...filter, active: 'true' }) },
+  ].filter((c): c is FilterChip => Boolean(c))
   const showContact = list?.items.some((v) => v.contact) ?? false
   const columns: Column<Vendor>[] = [
     {
       id: 'name',
       header: 'Nama',
+      primary: true,
       cell: (v) => (
         <>
           {canManage ? (
@@ -183,7 +184,7 @@ export function VendorsPage({ token }: { token: string }) {
             v.name
           )}
           {!v.is_active && (
-            <Badge variant="secondary" className="ml-2">
+            <Badge variant="neutral" className="ml-2">
               Nonaktif
             </Badge>
           )}
@@ -197,62 +198,44 @@ export function VendorsPage({ token }: { token: string }) {
   ]
 
   return (
-    <div className={open ? 'grid gap-4 lg:grid-cols-[1fr_22rem]' : 'grid gap-4'}>
+    <div className="space-y-3">
       <div className="space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <label htmlFor={ids.search} className="text-sm font-medium">
-              Cari nama
-            </label>
-            <input
-              id={ids.search}
-              type="search"
-              className={inputClass}
-              value={search}
-              maxLength={100}
-              autoComplete="off"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.role} className="text-sm font-medium">
-              Peran
-            </label>
-            <select
-              id={ids.role}
-              className={inputClass}
-              value={filter.role}
-              onChange={(e) => setFilter({ ...filter, role: e.target.value as VendorFilter['role'] })}
-            >
-              <option value="">Semua</option>
-              {Object.entries(roleLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.active} className="text-sm font-medium">
-              Status
-            </label>
-            <select
-              id={ids.active}
-              className={inputClass}
-              value={filter.active}
-              onChange={(e) => setFilter({ ...filter, active: e.target.value as VendorFilter['active'] })}
-            >
-              <option value="true">Aktif</option>
-              <option value="false">Nonaktif</option>
-              <option value="">Semua</option>
-            </select>
-          </div>
-          {canManage && (
-            <Button ref={addRef} className="ml-auto" onClick={() => openForm('new')}>
-              <Plus aria-hidden="true" /> Tambah vendor
-            </Button>
-          )}
-        </div>
+        <FilterBar
+          searchLabel="Cari nama"
+          search={search}
+          onSearch={setSearch}
+          chips={chips}
+          onReset={() => setFilter((f) => ({ ...f, role: '', active: 'true' }))}
+          actions={
+            canManage && (
+              <Button ref={addRef} onClick={() => openForm('new')}>
+                <Plus aria-hidden="true" /> Tambah vendor
+              </Button>
+            )
+          }
+        >
+          <FilterField label="Peran">
+            {(id) => (
+              <select id={id} className={inputClass} value={filter.role} onChange={(e) => setFilter({ ...filter, role: e.target.value as VendorFilter['role'] })}>
+                <option value="">Semua</option>
+                {Object.entries(roleLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FilterField>
+          <FilterField label="Status">
+            {(id) => (
+              <select id={id} className={inputClass} value={filter.active} onChange={(e) => setFilter({ ...filter, active: e.target.value as VendorFilter['active'] })}>
+                <option value="true">Aktif</option>
+                <option value="false">Nonaktif</option>
+                <option value="">Semua</option>
+              </select>
+            )}
+          </FilterField>
+        </FilterBar>
 
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
@@ -294,21 +277,17 @@ export function VendorsPage({ token }: { token: string }) {
         )}
       </div>
 
-      {open && (
-        <Card className="self-start">
-          <CardContent>
-            <div ref={panelRef} tabIndex={-1}>
-              <VendorForm
-                key={open.seq}
-                initial={open.target === 'new' ? null : open.target}
-                onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
-                onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
-                onCancel={close}
-              />
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <FormDialog open={open !== null} title={open?.target === 'new' ? 'Vendor baru' : 'Ubah vendor'} onClose={close}>
+        {open && (
+          <VendorForm
+            key={open.seq}
+            initial={open.target === 'new' ? null : open.target}
+            onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
+            onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
+            onCancel={close}
+          />
+        )}
+      </FormDialog>
     </div>
   )
 }

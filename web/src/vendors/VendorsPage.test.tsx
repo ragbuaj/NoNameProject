@@ -138,7 +138,10 @@ describe('VendorsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Muat lagi' }))
     expect(await screen.findByRole('button', { name: 'Zeta' })).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Peran'), 'SUPPLIER')
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    await user.selectOptions(within(screen.getByRole('dialog', { name: 'Filter' })).getByLabelText('Peran'), 'SUPPLIER')
+    await user.click(screen.getByRole('button', { name: 'Selesai' }))
+    expect(screen.getByRole('button', { name: 'Hapus filter Peran: Supplier' })).toBeInTheDocument()
     expect(await screen.findByText('Tidak ada vendor yang cocok.')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Cari nama'), 'abc')
     expect(await screen.findByRole('button', { name: 'ABC' })).toBeInTheDocument()

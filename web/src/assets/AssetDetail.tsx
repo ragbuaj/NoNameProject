@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { LoadStatus } from '@/components/load'
@@ -15,12 +14,12 @@ import {
   eventDetail,
   eventLabels,
   formatCost,
-  statusLabels,
   type Asset,
   type AssetEvent,
   type AssetInput,
 } from './api'
 import { AssetForm } from './AssetForm'
+import { AssetStatusBadge } from './StatusBadge'
 import { AttachmentsSection } from './AttachmentsSection'
 import { MetersSection } from './MetersSection'
 
@@ -28,6 +27,9 @@ interface Props {
   token: string
   id: string
   canManage: boolean
+  /** The edit form is its own page (/aset/<id>/ubah), so the address says it. */
+  editing: boolean
+  onEdit: (on: boolean) => void
   onBack: () => void
   onOpen: (id: string) => void
 }
@@ -65,7 +67,7 @@ function Components({ token, asset, onOpen }: { token: string; asset: Asset; onO
               <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(c.id)}>
                 {c.asset_code} · {c.name}
               </button>
-              <Badge variant="secondary">{statusLabels[c.status] ?? c.status}</Badge>
+              <AssetStatusBadge status={c.status} />
             </li>
           ))}
         </ul>
@@ -211,10 +213,10 @@ function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; o
 }
 
 /** One asset: its data, components, history, and the actions for who may manage. */
-export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
+export function AssetDetail({ token, id, canManage, editing, onEdit, onBack, onOpen }: Props) {
   const [state, reload] = useLoad(useCallback((s: AbortSignal) => assetApi.get(token, id, s), [token, id]))
   const [asset, setAsset] = useState<Asset | null>(null)
-  const [mode, setMode] = useState<'view' | 'edit' | 'install'>('view')
+  const [mode, setMode] = useState<'view' | 'install'>('view')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -239,7 +241,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
   const save = async (input: AssetInput) => {
     const saved = await assetApi.update(token, a, input)
     setAsset(saved)
-    setMode('view')
+    onEdit(false)
     setNotice('Perubahan disimpan.')
   }
 
@@ -262,10 +264,10 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
         <ArrowLeft aria-hidden="true" /> Kembali ke daftar
       </Button>
 
-      {mode === 'edit' ? (
+      {editing && writable ? (
         <Card>
           <CardContent>
-            <AssetForm token={token} initial={a} onSubmit={save} onCancel={() => setMode('view')} />
+            <AssetForm token={token} initial={a} onSubmit={save} onCancel={() => onEdit(false)} />
           </CardContent>
         </Card>
       ) : (
@@ -277,7 +279,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                   <p className="text-sm text-muted-foreground">{a.asset_code}</p>
                   <h2 className="text-xl font-semibold">{a.name}</h2>
                 </div>
-                <Badge>{statusLabels[a.status] ?? a.status}</Badge>
+                <AssetStatusBadge status={a.status} />
               </div>
               <p role="status" className="text-sm text-muted-foreground">
                 {notice}
@@ -289,7 +291,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               )}
               {writable && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => setMode('edit')}>
+                  <Button size="sm" onClick={() => onEdit(true)}>
                     Ubah
                   </Button>
                   {a.parent ? (

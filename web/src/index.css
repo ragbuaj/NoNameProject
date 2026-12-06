@@ -35,6 +35,26 @@
     --color-chart-3: var(--chart-3);
     --color-chart-4: var(--chart-4);
     --color-chart-5: var(--chart-5);
+    /* Status tones: strong text colour + soft background; each pair is >= 4.5:1. */
+    --color-success: var(--success);
+    --color-success-soft: var(--success-soft);
+    --color-warning: var(--warning);
+    --color-warning-soft: var(--warning-soft);
+    --color-danger: var(--danger);
+    --color-danger-soft: var(--danger-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+    --color-heading: var(--heading);
+    --color-search: var(--search);
+    --color-search-foreground: var(--search-foreground);
+    --color-kpi-1: var(--kpi-1);
+    --color-kpi-1-foreground: var(--kpi-1-foreground);
+    --color-kpi-2: var(--kpi-2);
+    --color-kpi-2-foreground: var(--kpi-2-foreground);
+    --color-kpi-3: var(--kpi-3);
+    --color-kpi-3-foreground: var(--kpi-3-foreground);
+    --color-kpi-4: var(--kpi-4);
+    --color-kpi-4-foreground: var(--kpi-4-foreground);
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
@@ -45,73 +65,128 @@
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/*
+ * Colour tokens. Components use these names (bg-primary, text-success, ...),
+ * never a colour of their own. Palette "NexaVerse": navy sidebar and headings,
+ * deep teal buttons, white rounded cards on a light grey page, a black search
+ * pill. Every text/background pair below is checked at >= 4.5:1 (docs/shell-web.md).
+ */
 :root {
-    --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --radius: 0.75rem;
+    --background: #efefef;
+    --foreground: #0a0a0a;
+    --heading: #052f5f;
+    --card: #ffffff;
+    --card-foreground: #0a0a0a;
+    --popover: #ffffff;
+    --popover-foreground: #0a0a0a;
+    --primary: #005377;
+    --primary-foreground: #ffffff;
+    --secondary: #e1e8f1;
+    --secondary-foreground: #052f5f;
+    --muted: #e6e8ec;
+    --muted-foreground: #4b5563;
+    --accent: #dfe7f1;
+    --accent-foreground: #052f5f;
+    --destructive: #b91c1c;
+    --border: #d8dce2;
+    --input: #8a94a3;
+    --ring: #005377;
+    --chart-1: #005377;
+    --chart-2: #06a77d;
+    --chart-3: #d5c67a;
+    --chart-4: #f1a208;
+    --chart-5: #052f5f;
+    /* Search pill. */
+    --search: #0a0a0a;
+    --search-foreground: #ffffff;
+    /* KPI cards: colour only tells metrics apart, it never means a status. */
+    --kpi-1: #005377;
+    --kpi-1-foreground: #ffffff;
+    --kpi-2: #06a77d;
+    --kpi-2-foreground: #0a0a0a;
+    --kpi-3: #d5c67a;
+    --kpi-3-foreground: #0a0a0a;
+    --kpi-4: #f1a208;
+    --kpi-4-foreground: #0a0a0a;
+    /* Status tones: strong text + soft background, always shown with an icon and a word. */
+    --success: #065f46;
+    --success-soft: #d1fae5;
+    --warning: #78350f;
+    --warning-soft: #fef3c7;
+    --danger: #7f1d1d;
+    --danger-soft: #fee2e2;
+    --info: #0c4a6e;
+    --info-soft: #e0f2fe;
+    --sidebar: #052f5f;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #f1a208;
+    --sidebar-primary-foreground: #0a0a0a;
+    --sidebar-accent: #12457f;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #1d4a80;
+    --sidebar-ring: #f1a208;
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #0b1626;
+    --foreground: #e8eef5;
+    --heading: #e8eef5;
+    --card: #11223a;
+    --card-foreground: #e8eef5;
+    --popover: #11223a;
+    --popover-foreground: #e8eef5;
+    --primary: #5bc0e8;
+    --primary-foreground: #04202e;
+    --secondary: #1b3556;
+    --secondary-foreground: #d6e3f3;
+    --muted: #172a44;
+    --muted-foreground: #a9b8cc;
+    --accent: #1b3556;
+    --accent-foreground: #e8eef5;
+    --destructive: #f87171;
+    --border: #22364f;
+    --input: #6f87a6;
+    --ring: #5bc0e8;
+    --chart-1: #5bc0e8;
+    --chart-2: #2ed3a3;
+    --chart-3: #d5c67a;
+    --chart-4: #f1a208;
+    --chart-5: #8fb2dd;
+    --search: #02060c;
+    --search-foreground: #ffffff;
+    --success: #6ee7b7;
+    --success-soft: #0f2e24;
+    --warning: #fcd34d;
+    --warning-soft: #33250a;
+    --danger: #fca5a5;
+    --danger-soft: #3a1313;
+    --info: #7dd3fc;
+    --info-soft: #0c2a3d;
+    --sidebar: #041f40;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #f1a208;
+    --sidebar-primary-foreground: #0a0a0a;
+    --sidebar-accent: #0d3566;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #163e70;
+    --sidebar-ring: #f1a208;
+}
+
+/* Re-maps the tokens for controls placed on the navy sidebar (account panel, buttons), so they need no colours of their own. */
+.on-sidebar {
+    --background: var(--sidebar);
+    --foreground: var(--sidebar-foreground);
+    --muted-foreground: #c5d3e6;
+    --destructive: #fca5a5;
+    --border: var(--sidebar-border);
+    --input: var(--sidebar-border);
+    --accent: var(--sidebar-accent);
+    --accent-foreground: var(--sidebar-accent-foreground);
+    --primary: var(--sidebar-primary);
+    --primary-foreground: var(--sidebar-primary-foreground);
+    --ring: var(--sidebar-ring);
+    color: var(--sidebar-foreground);
 }
 
 @layer base {
@@ -120,6 +195,10 @@
     }
   body {
     @apply bg-background text-foreground;
+    }
+  h1,
+  h2 {
+    @apply font-semibold text-heading;
     }
 }
 /* Phones and touch screens (ADR-0018, spec 10.1). */

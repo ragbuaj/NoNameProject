@@ -85,7 +85,7 @@ describe('LocationsPage', () => {
     render(<LocationsPage token="t" />)
     await openTree()
     await user.click(screen.getByText('Gudang Teknik'))
-    expect(screen.getByText(/bisa menyimpan stok ·|· bisa menyimpan stok/i)).toBeInTheDocument()
+    expect(screen.getByText('Bisa menyimpan stok')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Tambah lokasi' }))
 
     const form = screen.getByRole('form', { name: 'Lokasi baru' })
@@ -114,10 +114,11 @@ describe('LocationsPage', () => {
     await openTree()
     await user.click(screen.getByText('Gudang Teknik'))
 
-    const form = screen.getByRole('form', { name: 'Ubah lokasi' })
-    const parent = within(form).getByLabelText('Induk')
     // A site must be picked, so that select has no empty option.
     expect(within(screen.getByLabelText('Site')).getAllByRole('option')).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Ubah lokasi' }))
+    const form = screen.getByRole('form', { name: 'Ubah lokasi' })
+    const parent = within(form).getByLabelText('Induk')
     expect(within(parent).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['', 'gd'])
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
     expect(await within(form).findByText('Pohon lokasi maksimal 16 tingkat.')).toBeInTheDocument()

@@ -82,8 +82,8 @@ function DesktopShell() {
       <a href="#konten" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-background focus:p-2">
         Lewati ke konten
       </a>
-      <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col gap-4 overflow-y-auto border-r bg-sidebar p-3">
-        <p className="px-3 pt-1 font-semibold">NoNameProject</p>
+      <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col gap-4 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground on-sidebar">
+        <p className="px-3 pt-1 text-lg font-bold">NoNameProject</p>
         <SidebarNav />
         <section aria-labelledby="account-heading" className="mt-auto space-y-2 px-1">
           <h2 id="account-heading" className="sr-only">

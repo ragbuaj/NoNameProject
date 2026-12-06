@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -144,9 +145,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** Stands in for the address: the role list, /baru and /<id> are states here. */
+function Routed({ token = 'tok', start = null }: { token?: string; start?: string | null }) {
+  const [at, setAt] = useState<string | null>(start)
+  return <AccessPage token={token} isNewRole={at === 'new'} roleId={at && at !== 'new' ? at : null} onOpenRole={setAt} />
+}
+
 describe('AccessPage', () => {
   it('shows a built-in role read-only, with the token attached', async () => {
-    render(<AccessPage token="tok" />)
+    render(<Routed start="r-viewer" />)
     expect(await screen.findByText(/Dipakai 2 pengguna/)).toBeInTheDocument()
     const read = screen.getByRole('checkbox', { name: /Lihat aset & riwayat/ })
     expect(read).toBeChecked()
@@ -167,7 +174,7 @@ describe('AccessPage', () => {
       },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('button', { name: /Role baru/ }))
     await user.type(screen.getByLabelText('Nama'), 'Teknisi Senior')
     await user.click(screen.getByRole('checkbox', { name: /Lihat aset & riwayat/ }))
@@ -187,7 +194,7 @@ describe('AccessPage', () => {
       body: { error: 'escalation', permissions: ['asset.cost.read'] },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('button', { name: /Role baru/ }))
     await user.type(screen.getByLabelText('Nama'), 'Biaya')
     await user.click(screen.getByRole('checkbox', { name: /Lihat nilai\/biaya aset/ }))
@@ -200,7 +207,7 @@ describe('AccessPage', () => {
       status: 403,
       body: { error: 'forbidden' },
     })
-    render(<AccessPage token="tok" />)
+    render(<Routed />)
     expect(await screen.findByRole('alert')).toHaveTextContent('tidak punya hak mengelola role')
   })
 
@@ -210,18 +217,20 @@ describe('AccessPage', () => {
       body: assignment,
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('tab', { name: 'Penugasan' }))
     const table = await screen.findByRole('table')
     const row = within(table).getByRole('row', { name: /Hendra/ })
     expect(row).toHaveTextContent('Kanwil Jatim beserta bawahan')
     expect(row).toHaveTextContent('Ikuti departemen pegawai')
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Pengguna' }), 'u-1')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'r-viewer')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Site' }), 's-kanwil')
-    await user.click(screen.getByRole('checkbox', { name: /Beserta semua site bawahannya/ }))
-    await user.click(screen.getByRole('button', { name: /Tambah penugasan/ }))
+    await user.click(screen.getByRole('button', { name: 'Tambah penugasan' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah penugasan' })
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Pengguna' }), 'u-1')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Role' }), 'r-viewer')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Site' }), 's-kanwil')
+    await user.click(within(dialog).getByRole('checkbox', { name: /Beserta semua site bawahannya/ }))
+    await user.click(within(dialog).getByRole('button', { name: /Tambah penugasan/ }))
     const post = calls.find((c) => c.key === 'POST /api/v1/role-assignments')
     expect(post?.body).toEqual({
       user_id: 'u-1',
@@ -241,7 +250,7 @@ describe('AccessPage', () => {
     })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    render(<Routed />)
     await user.click(await screen.findByRole('tab', { name: 'Penugasan' }))
     await user.click(await screen.findByRole('button', { name: 'Cabut Viewer dari Hendra' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('minimal satu Admin Tenant aktif')
@@ -268,7 +277,7 @@ describe('AccessPage editing', () => {
       body: { ...custom, version: 5 },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    render(<Routed start="r-custom" />)
     await user.click(await screen.findByRole('checkbox', { name: /Lihat nilai\/biaya aset/ }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
     const put = calls.find((c) => c.key === 'PUT /api/v1/roles/r-custom')
@@ -279,10 +288,10 @@ describe('AccessPage editing', () => {
   })
 
   it('does not refetch when the access token is renewed', async () => {
-    const { rerender } = render(<AccessPage token="tok" />)
+    const { rerender } = render(<Routed start="r-viewer" />)
     await screen.findByText(/Dipakai 2 pengguna/)
     const before = calls.length
-    rerender(<AccessPage token="tok-2" />)
+    rerender(<Routed token="tok-2" start="r-viewer" />)
     await screen.findByText(/Dipakai 2 pengguna/)
     expect(calls.length).toBe(before)
   })

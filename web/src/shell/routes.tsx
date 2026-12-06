@@ -50,11 +50,11 @@ export const routes: readonly AppRoute[] = [
   { id: 'org', path: '/master/organisasi', label: 'Organisasi', title: 'Organisasi', section: 'settings', access: ['org.read', 'org.manage'] },
   { id: 'locations', path: '/master/lokasi', label: 'Lokasi', title: 'Lokasi', section: 'settings', access: ['org.read', 'location.manage'] },
   { id: 'employees', path: '/master/pegawai', label: 'Pegawai', title: 'Pegawai', section: 'settings', access: ['masterdata.manage'] },
-  { id: 'categories', path: '/master/kategori', label: 'Kategori aset', title: 'Kategori aset', section: 'settings', access: ['asset.read', 'asset.manage', 'masterdata.manage'] },
+  { id: 'categories', path: '/master/kategori', prefix: true, label: 'Kategori aset', title: 'Kategori aset', section: 'settings', access: ['asset.read', 'asset.manage', 'masterdata.manage'] },
   { id: 'vendors', path: '/master/vendor', label: 'Vendor', title: 'Vendor', section: 'settings', access: ['asset.read', 'wo.read', 'masterdata.manage'] },
   { id: 'imports', path: '/impor', label: 'Impor', title: 'Impor Excel / CSV', section: 'settings', access: ['asset.manage', 'location.manage', 'masterdata.manage'] },
   { id: 'config', path: '/pengaturan/konfigurasi', label: 'Konfigurasi tenant', title: 'Konfigurasi tenant', section: 'settings', icon: Settings, access: ['tenant.settings.manage'] },
-  { id: 'roles', path: '/pengaturan/role', label: 'Role & hak akses', title: 'Role & hak akses', section: 'settings', access: ['role.manage'] },
+  { id: 'roles', path: '/pengaturan/role', prefix: true, label: 'Role & hak akses', title: 'Role & hak akses', section: 'settings', access: ['role.manage'] },
 
   // Reached from the bottom navigation on phones (ADR-0018).
   { id: 'scan', path: '/scan', label: 'Scan', title: 'Scan QR', icon: ScanLine, access: ['asset.read'], placeholder: true },

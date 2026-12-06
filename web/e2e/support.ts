@@ -21,6 +21,8 @@ const assets = [
 
 export interface MockOptions {
   permissions: string[]
+  /** Permissions held tenant-wide (some pages read this list instead). */
+  tenantWide?: string[]
   /** Every API path the app asked for, to assert what was (not) requested. */
   seen?: string[]
 }
@@ -58,7 +60,7 @@ export async function mockLogin(page: Page) {
   })
 }
 
-export async function mockApi(page: Page, { permissions, seen }: MockOptions) {
+export async function mockApi(page: Page, { permissions, tenantWide = [], seen }: MockOptions) {
   await page.route('**/healthz', (r) => r.fulfill({ json: {} }))
   await page.route('**/readyz', (r) => r.fulfill({ json: {} }))
   await page.route('**/api/v1/**', (route) => {
@@ -68,7 +70,7 @@ export async function mockApi(page: Page, { permissions, seen }: MockOptions) {
       case '/api/v1/me':
         return route.fulfill({ json: { id: 'user-1', tenant_id: 'tenant-1', display_name: 'Alice Teknisi', email: 'alice@example.test', employee_id: null } })
       case '/api/v1/me/permissions':
-        return route.fulfill({ json: { permissions, tenant_wide: [] } })
+        return route.fulfill({ json: { permissions, tenant_wide: tenantWide } })
       case '/api/v1/assets':
         return route.fulfill({ json: { items: assets, total: assets.length } })
       default:
