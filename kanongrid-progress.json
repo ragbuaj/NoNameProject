@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-05T16:01:02.991Z",
+  "exportedAt": "2026-12-05T16:27:33.415Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -89,7 +89,9 @@
     "authz-object-level": "done",
     "authz-centralize-policy": "done",
     "db-optimistic-locking": "done",
-    "db-constraints": "done"
+    "db-constraints": "done",
+    "search-permission-filter": "done",
+    "cache-no-personal-shared": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -178,6 +180,8 @@
     "authz-object-level": "backend/internal/db/employees/employees.go dan db/organization (query ber-authz.Scoped); test IDOR backend/internal/db/scopetest/scope_integration_test.go:380; lokasi backend/internal/httpapi/locations.go:134, db/locations/locations_integration_test.go:458",
     "authz-centralize-policy": "backend/internal/authz/scope.go:90 (Can) dan :165 (Filter); docs/authz.md",
     "db-optimistic-locking": "Kolom version, update gagal kalau basi (409): backend/internal/db/categories/categories.go (UpdateCategory); pola sama di db/organization dan db/employees; test categories_integration_test.go TestCreateReadUpdateDelete",
-    "db-constraints": "NOT NULL, UNIQUE per tenant, CHECK, FK: backend/migrations/00006_asset_categories.sql (juga 00003, 00005); test db/categories TestDatabaseGuards"
+    "db-constraints": "NOT NULL, UNIQUE per tenant, CHECK, FK: backend/migrations/00006_asset_categories.sql (juga 00003, 00005); test db/categories TestDatabaseGuards",
+    "search-permission-filter": "Search di server, dibatasi izin dan RLS; kontak/NPWP disembunyikan per izin: backend/internal/httpapi/vendors.go:78,191; query backend/internal/db/vendors/vendors.go:129-161 (tidak ada search index terpisah)",
+    "cache-no-personal-shared": "Semua respons JSON Cache-Control: no-store: backend/internal/httpapi/health.go:74"
   }
 }

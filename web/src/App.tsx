@@ -10,6 +10,7 @@ import { CategoriesPage } from '@/categories/CategoriesPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
 import { LocationsPage } from '@/locations/LocationsPage'
 import { EmployeesPage } from '@/employees/EmployeesPage'
+import { VendorsPage } from '@/vendors/VendorsPage'
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -39,12 +40,13 @@ function StatusBadge({ state }: { state: CheckState }) {
   return <Badge variant={variant}>{label[state]}</Badge>
 }
 
-// Pages are picked by path. There are five so far, so a router library is
+// Pages are picked by path. There are six so far, so a router library is
 // not worth it yet.
 const ORG_PATH = '/master/organisasi'
 const LOCATIONS_PATH = '/master/lokasi'
 const EMPLOYEES_PATH = '/master/pegawai'
 const CATEGORIES_PATH = '/master/kategori'
+const VENDORS_PATH = '/master/vendor'
 const ACCESS_PATH = '/pengaturan/role'
 
 function usePath(): [string, (to: string) => void] {
@@ -202,6 +204,24 @@ function Categories() {
   )
 }
 
+function Vendors() {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Master data</p>
+        <h1 className="text-2xl font-semibold">Vendor</h1>
+      </div>
+      {token ? (
+        <VendorsPage token={token} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk melihat vendor.</p>
+      )}
+    </div>
+  )
+}
+
 function Access() {
   const auth = useAuth()
   const token = auth.user?.access_token
@@ -227,6 +247,7 @@ export default function App() {
   const onLocations = path === LOCATIONS_PATH
   const onEmployees = path === EMPLOYEES_PATH
   const onCategories = path === CATEGORIES_PATH
+  const onVendors = path === VENDORS_PATH
 
   return (
     <div className="min-h-svh bg-muted/40">
@@ -234,7 +255,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
           <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
             <span className="mr-3 font-semibold">NoNameProject</span>
-            <NavLink to="/" current={!onOrg && !onLocations && !onAccess && !onEmployees && !onCategories} go={go}>
+            <NavLink to="/" current={!onOrg && !onLocations && !onAccess && !onEmployees && !onCategories && !onVendors} go={go}>
               Beranda
             </NavLink>
             <NavLink to={ORG_PATH} current={onOrg} go={go}>
@@ -249,6 +270,9 @@ export default function App() {
             <NavLink to={CATEGORIES_PATH} current={onCategories} go={go}>
               Kategori aset
             </NavLink>
+            <NavLink to={VENDORS_PATH} current={onVendors} go={go}>
+              Vendor
+            </NavLink>
             <NavLink to={ACCESS_PATH} current={onAccess} go={go}>
               Role & hak akses
             </NavLink>
@@ -261,7 +285,7 @@ export default function App() {
           </section>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : <Home />}</main>
+      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : onVendors ? <Vendors /> : <Home />}</main>
     </div>
   )
 }
