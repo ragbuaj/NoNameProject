@@ -10,6 +10,7 @@ import { CategoriesPage } from '@/categories/CategoriesPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
 import { LocationsPage } from '@/locations/LocationsPage'
 import { EmployeesPage } from '@/employees/EmployeesPage'
+import { TenantConfigPage } from '@/tenantconfig/TenantConfigPage'
 import { VendorsPage } from '@/vendors/VendorsPage'
 
 type CheckState = 'loading' | 'up' | 'down'
@@ -48,6 +49,7 @@ const EMPLOYEES_PATH = '/master/pegawai'
 const CATEGORIES_PATH = '/master/kategori'
 const VENDORS_PATH = '/master/vendor'
 const ACCESS_PATH = '/pengaturan/role'
+const CONFIG_PATH = '/pengaturan/konfigurasi'
 
 function usePath(): [string, (to: string) => void] {
   const [path, setPath] = useState(window.location.pathname)
@@ -222,6 +224,24 @@ function Vendors() {
   )
 }
 
+function TenantConfig() {
+  const auth = useAuth()
+  const token = auth.user?.access_token
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-muted-foreground">Pengaturan</p>
+        <h1 className="text-2xl font-semibold">Konfigurasi tenant</h1>
+      </div>
+      {token ? (
+        <TenantConfigPage token={token} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Masuk dulu untuk melihat konfigurasi tenant.</p>
+      )}
+    </div>
+  )
+}
+
 function Access() {
   const auth = useAuth()
   const token = auth.user?.access_token
@@ -248,6 +268,7 @@ export default function App() {
   const onEmployees = path === EMPLOYEES_PATH
   const onCategories = path === CATEGORIES_PATH
   const onVendors = path === VENDORS_PATH
+  const onConfig = path === CONFIG_PATH
 
   return (
     <div className="min-h-svh bg-muted/40">
@@ -255,7 +276,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 p-4">
           <nav aria-label="Menu utama" className="flex flex-wrap items-center gap-1">
             <span className="mr-3 font-semibold">NoNameProject</span>
-            <NavLink to="/" current={!onOrg && !onLocations && !onAccess && !onEmployees && !onCategories && !onVendors} go={go}>
+            <NavLink to="/" current={!onOrg && !onLocations && !onAccess && !onEmployees && !onCategories && !onVendors && !onConfig} go={go}>
               Beranda
             </NavLink>
             <NavLink to={ORG_PATH} current={onOrg} go={go}>
@@ -273,6 +294,9 @@ export default function App() {
             <NavLink to={VENDORS_PATH} current={onVendors} go={go}>
               Vendor
             </NavLink>
+            <NavLink to={CONFIG_PATH} current={onConfig} go={go}>
+              Konfigurasi tenant
+            </NavLink>
             <NavLink to={ACCESS_PATH} current={onAccess} go={go}>
               Role & hak akses
             </NavLink>
@@ -285,7 +309,7 @@ export default function App() {
           </section>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : onVendors ? <Vendors /> : <Home />}</main>
+      <main className="mx-auto max-w-7xl p-4">{onOrg ? <Organization /> : onLocations ? <Locations /> : onEmployees ? <Employees /> : onAccess ? <Access /> : onCategories ? <Categories /> : onVendors ? <Vendors /> : onConfig ? <TenantConfig /> : <Home />}</main>
     </div>
   )
 }

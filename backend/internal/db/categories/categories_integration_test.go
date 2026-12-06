@@ -87,7 +87,7 @@ func cleanup() {
 	defer cancel()
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
-			for _, table := range []string{"asset_categories"} {
+			for _, table := range []string{"asset_categories", "asset_conditions"} {
 				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = public.current_tenant_id()`); err != nil {
 					return err
 				}

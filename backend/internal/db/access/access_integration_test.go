@@ -117,7 +117,7 @@ func deleteTenant(ctx context.Context, id tenant.ID) error {
 				break
 			}
 		}
-		for _, sql := range []string{`DELETE FROM public.companies WHERE tenant_id = public.current_tenant_id()`, `DELETE FROM public.tenants WHERE id = public.current_tenant_id()`} {
+		for _, sql := range []string{`DELETE FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id()`, `DELETE FROM public.companies WHERE tenant_id = public.current_tenant_id()`, `DELETE FROM public.tenants WHERE id = public.current_tenant_id()`} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
 				return err
 			}

@@ -120,6 +120,7 @@ Export dan notifikasi memakai `Filter` yang sama dengan daftar di layar.
 | Role, penugasan, pengguna | `role.manage` se-tenant | sama |
 | Kategori aset | `asset.read`, `asset.manage`, atau `masterdata.manage` di cakupan mana pun (`heldAny`) | `masterdata.manage` se-tenant |
 | Vendor ([vendor.md](vendor.md)) | `asset.read`, `wo.read`, `asset.manage`, `stock.move`, `wo.create`, atau `masterdata.manage` di cakupan mana pun; kontak dan NPWP hanya untuk empat yang terakhir | `masterdata.manage` se-tenant |
+| Konfigurasi tenant: format kode aset, kondisi, kode kerusakan ([konfigurasi-tenant.md](konfigurasi-tenant.md)) | format: `asset.read`, `asset.manage`, atau `tenant.settings.manage`; kondisi: tambah `wo.read`, `damage_report.create`; kode kerusakan: `damage_report.create`, `wo.read`, `wo.create`, `wo.execute`, atau `tenant.settings.manage`, semua di cakupan mana pun (`heldAny`) | `tenant.settings.manage` se-tenant (termasuk pratinjau format) |
 | `/me`, `/me/permissions` | semua yang login | - |
 
 Konsekuensi yang disengaja:

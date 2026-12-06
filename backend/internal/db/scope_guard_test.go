@@ -14,15 +14,20 @@ import (
 // unscoped lists the reads that take no authz.Scoped, each with the reason.
 // A new entry is a decision: say who may call it and where that is checked.
 var unscoped = map[string]string{
-	"access.ListRoles":          "tenant-level data; route needs tenant-wide role.manage",
-	"access.GetRole":            "tenant-level data; route needs tenant-wide role.manage",
-	"access.ListAssignments":    "tenant-level data; route needs tenant-wide role.manage",
-	"access.ListUsers":          "tenant-level data; route needs tenant-wide role.manage",
-	"categories.ListCategories": "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
-	"categories.GetCategory":    "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
-	"vendors.ListVendors":       "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
-	"vendors.GetVendor":         "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
-	"employees.LinkableUsers":   "accounts are tenant-level; route needs tenant-wide user.manage",
+	"access.ListRoles":                "tenant-level data; route needs tenant-wide role.manage",
+	"access.GetRole":                  "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListAssignments":          "tenant-level data; route needs tenant-wide role.manage",
+	"access.ListUsers":                "tenant-level data; route needs tenant-wide role.manage",
+	"categories.ListCategories":       "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
+	"categories.GetCategory":          "tenant-level reference data; route needs asset.read, asset.manage, or masterdata.manage",
+	"vendors.ListVendors":             "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
+	"vendors.GetVendor":               "tenant-level reference data; route needs a read permission, httpapi redacts contact and tax id",
+	"tenantconfig.GetAssetCodeFormat": "tenant-level reference data; route needs asset.read, asset.manage, or tenant.settings.manage",
+	"tenantconfig.ListConditions":     "tenant-level reference data; route needs a read permission of the jobs that use conditions",
+	"tenantconfig.GetCondition":       "tenant-level reference data; route needs a read permission of the jobs that use conditions",
+	"tenantconfig.ListFailureCodes":   "tenant-level reference data; route needs a damage report or work order permission",
+	"tenantconfig.GetFailureCode":     "tenant-level reference data; route needs a damage report or work order permission",
+	"employees.LinkableUsers":         "accounts are tenant-level; route needs tenant-wide user.manage",
 }
 
 var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)

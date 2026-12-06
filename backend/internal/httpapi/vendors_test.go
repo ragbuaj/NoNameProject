@@ -64,7 +64,7 @@ func serveVendors(t *testing.T, g authz.Grants, f *fakeVendors, method, path, bo
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, f, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, f, &fakeTenantConfig{}, quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

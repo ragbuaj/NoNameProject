@@ -96,6 +96,7 @@ func cleanup() {
 	defer cancel()
 	for _, id := range []tenant.ID{tenantA, tenantB, suspended} {
 		for _, sql := range []string{
+			`DELETE FROM public.asset_conditions WHERE tenant_id = $1`,
 			`DELETE FROM public.users WHERE tenant_id = $1`,
 			// Every tenant gets built-in roles (00004).
 			`DELETE FROM public.roles WHERE tenant_id = $1`,

@@ -92,7 +92,7 @@ func cleanup() {
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
 			// The fixtures only make root sites.
-			for _, table := range []string{"user_role_assignments", "roles", "users", "employees", "departments", "sites", "companies"} {
+			for _, table := range []string{"asset_conditions", "user_role_assignments", "roles", "users", "employees", "departments", "sites", "companies"} {
 				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = public.current_tenant_id()`); err != nil {
 					return err
 				}

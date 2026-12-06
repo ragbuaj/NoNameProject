@@ -56,7 +56,7 @@ func serveCategories(t *testing.T, g authz.Grants, f *fakeCategories, method, pa
 		fixedResolver{auth.User{ID: actorID}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, f, &fakeLocations{}, &fakeVendors{}, quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, f, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

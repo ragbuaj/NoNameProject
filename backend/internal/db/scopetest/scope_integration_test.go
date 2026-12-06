@@ -32,6 +32,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
@@ -96,7 +97,7 @@ func cleanup() {
 		if _, err := tx.Exec(ctx, `UPDATE public.users SET employee_id = NULL WHERE tenant_id = public.current_tenant_id()`); err != nil {
 			return err
 		}
-		for _, table := range []string{"user_role_assignments", "role_permissions", "roles", "employees", "users", "departments"} {
+		for _, table := range []string{"asset_conditions", "user_role_assignments", "role_permissions", "roles", "employees", "users", "departments"} {
 			if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = public.current_tenant_id()`); err != nil {
 				return err
 			}
@@ -365,7 +366,7 @@ func router(user uuid.UUID) http.Handler {
 	res := access.NewResolver(appDB)
 	return httpapi.NewRouter(pinger{}, auth.Middleware(verifier{}, resolver{user}, quiet),
 		organization.NewStore(appDB), httpapi.NewAccessService(access.NewStore(appDB, res), res),
-		employees.NewStore(appDB), categories.NewStore(appDB), locations.NewStore(appDB), vendors.NewStore(appDB), quiet)
+		employees.NewStore(appDB), categories.NewStore(appDB), locations.NewStore(appDB), vendors.NewStore(appDB), tenantconfig.NewStore(appDB), quiet)
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) (int, string) {
