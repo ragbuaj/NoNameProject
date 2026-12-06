@@ -25,7 +25,7 @@ func TestConditionValidate(t *testing.T) {
 	if errs := (ConditionInput{Name: "Baik"}).Validate(false); len(errs) != 0 {
 		t.Errorf("update without code: %v", errs)
 	}
-	if errs := (ConditionInput{Code: "BAIK", Name: "a200bb"}).Validate(true); errs["name"] != "invalid_characters" {
+	if errs := (ConditionInput{Code: "BAIK", Name: "a​b"}).Validate(true); errs["name"] != "invalid_characters" {
 		t.Errorf("zero width space: %v", errs)
 	}
 }
