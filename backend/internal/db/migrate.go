@@ -14,9 +14,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver for goose
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/ragbuaj/NoNameProject/backend/migrations"
 )
@@ -77,6 +80,11 @@ func Migrate(ctx context.Context, url string, dir Direction, log *slog.Logger) e
 		}
 		if len(results) == 0 {
 			log.InfoContext(ctx, "no pending migrations")
+		}
+		// After goose, so app_runtime exists. Not rolled back by Down: the
+		// job tables hold no business data and River upgrades them itself.
+		if err := migrateRiver(ctx, url, log); err != nil {
+			return err
 		}
 	case MigrateDown:
 		r, err := provider.Down(ctx)
@@ -193,4 +201,63 @@ func scramVerifier(password string) (string, error) {
 
 	b64 := base64.StdEncoding.EncodeToString
 	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iterations, b64(salt), b64(storedKey[:]), b64(serverKey)), nil
+}
+
+// migrateRiver creates or upgrades River's own tables with the owner login
+// and grants them to AppRole. River versions its schema itself
+// (river_migration), so this only applies what is missing. Its tables hold
+// jobs, not tenant data, and have no tenant_id (docs/multi-tenancy.md).
+// Under an advisory lock, because test packages and several instances may
+// migrate at once.
+func migrateRiver(ctx context.Context, url string, log *slog.Logger) error {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return fmt.Errorf("migrate river: open: %w", err)
+	}
+	defer pool.Close()
+
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate river: connect: %w", err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext('nnp.river_migrate'))`); err != nil {
+		return fmt.Errorf("migrate river: lock: %w", err)
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtext('nnp.river_migrate'))`)
+	}()
+
+	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	if err != nil {
+		return fmt.Errorf("migrate river: %w", err)
+	}
+	res, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	if err != nil {
+		return fmt.Errorf("migrate river: %w", err)
+	}
+	for _, v := range res.Versions {
+		log.InfoContext(ctx, "river migration applied", slog.Int("version", v.Version))
+	}
+
+	// Every river_* table and sequence, whatever the River version added.
+	_, err = conn.Exec(ctx, `
+DO $$
+DECLARE
+    t text;
+BEGIN
+    FOR t IN SELECT tablename FROM pg_catalog.pg_tables
+             WHERE schemaname = 'public' AND tablename LIKE 'river\_%' LOOP
+        EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO app_runtime', t);
+    END LOOP;
+    FOR t IN SELECT sequencename FROM pg_catalog.pg_sequences
+             WHERE schemaname = 'public' AND sequencename LIKE 'river\_%' LOOP
+        EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE public.%I TO app_runtime', t);
+    END LOOP;
+END
+$$`)
+	if err != nil {
+		return fmt.Errorf("migrate river: grant: %w", sanitize(err))
+	}
+	return nil
 }

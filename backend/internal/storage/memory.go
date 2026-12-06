@@ -82,3 +82,16 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 	delete(m.objects, key)
 	return nil
 }
+
+func (m *Memory) Read(_ context.Context, key string, max int64) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, ok := m.objects[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if int64(len(o.body)) > max {
+		return nil, ErrTooLarge
+	}
+	return append([]byte(nil), o.body...), nil
+}

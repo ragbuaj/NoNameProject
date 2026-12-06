@@ -153,3 +153,24 @@ func mapErr(err error, op string) error {
 	}
 	return fmt.Errorf("storage: %s: %w", op, err)
 }
+
+// Read returns the whole object, refusing one larger than max bytes before
+// it reads them. For files the server itself processes (imports).
+func (s *S3) Read(ctx context.Context, key string, max int64) ([]byte, error) {
+	out, err := s.api.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if err != nil {
+		return nil, mapErr(err, "read")
+	}
+	defer func() { _ = out.Body.Close() }()
+	if aws.ToInt64(out.ContentLength) > max {
+		return nil, ErrTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(out.Body, max+1))
+	if err != nil {
+		return nil, fmt.Errorf("storage: read: %w", err)
+	}
+	if int64(len(data)) > max {
+		return nil, ErrTooLarge
+	}
+	return data, nil
+}
