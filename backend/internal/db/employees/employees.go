@@ -293,42 +293,58 @@ func (s *Store) write(ctx context.Context, actor uuid.UUID, allowed func(authz.G
 // ErrCompanyNotFound, ErrSiteNotFound, ErrDepartmentNotFound,
 // ErrNumberTaken.
 func (s *Store) Create(ctx context.Context, actor, companyID uuid.UUID, in Input) (Employee, error) {
-	in = in.Normalize()
 	var e Employee
 	err := s.write(ctx, actor, canManage, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
-		// Before any lookup, so a refusal says nothing about what exists.
-		if !g.Can(authz.MasterdataManage, record(companyID, in.SiteID, in.DepartmentID, uuid.Nil)) {
-			return ErrForbidden
-		}
-		// Checked first so a missing company is not reported as a bad site.
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.companies WHERE id = $1)`, companyID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return ErrCompanyNotFound
-		}
-		var id uuid.UUID
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.employees (company_id, site_id, department_id, employee_no, name, position, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			companyID, in.SiteID, in.DepartmentID, in.EmployeeNo, in.Name, in.Position, in.IsActive,
-		).Scan(&id); err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, audit.Entry{
-			Actor: actor, Action: "employee.created", EntityType: "employee", EntityID: id,
-			Data: map[string]any{
-				"company_id": companyID.String(), "site_id": in.SiteID.String(), "department_id": in.DepartmentID.String(),
-			},
-		}); err != nil {
-			return err
-		}
 		var err error
-		e, err = get(ctx, tx, id)
+		e, err = CreateIn(ctx, tx, g, actor, companyID, in)
 		return err
 	})
 	return e, mapErr(err, "create")
+}
+
+// CreateIn is Create inside a transaction the caller owns, for work that
+// must commit together with other rows (bulk import). g are the actor's
+// grants as loaded by the caller under the tenant authorization lock (see
+// write), and the caller sets lock_timeout. Errors are those of Create.
+func CreateIn(ctx context.Context, tx db.Tx, g authz.Grants, actor, companyID uuid.UUID, in Input) (Employee, error) {
+	in = in.Normalize()
+	e, err := createIn(ctx, tx, g, actor, companyID, in)
+	return e, mapErr(err, "create")
+}
+
+func createIn(ctx context.Context, tx db.Tx, g authz.Grants, actor, companyID uuid.UUID, in Input) (Employee, error) {
+	if !canManage(g) {
+		return Employee{}, ErrForbidden
+	}
+	// Before any lookup, so a refusal says nothing about what exists.
+	if !g.Can(authz.MasterdataManage, record(companyID, in.SiteID, in.DepartmentID, uuid.Nil)) {
+		return Employee{}, ErrForbidden
+	}
+	// Checked first so a missing company is not reported as a bad site.
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.companies WHERE id = $1)`, companyID).Scan(&exists); err != nil {
+		return Employee{}, err
+	}
+	if !exists {
+		return Employee{}, ErrCompanyNotFound
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO public.employees (company_id, site_id, department_id, employee_no, name, position, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		companyID, in.SiteID, in.DepartmentID, in.EmployeeNo, in.Name, in.Position, in.IsActive,
+	).Scan(&id); err != nil {
+		return Employee{}, err
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{
+		Actor: actor, Action: "employee.created", EntityType: "employee", EntityID: id,
+		Data: map[string]any{
+			"company_id": companyID.String(), "site_id": in.SiteID.String(), "department_id": in.DepartmentID.String(),
+		},
+	}); err != nil {
+		return Employee{}, err
+	}
+	return get(ctx, tx, id)
 }
 
 // Update replaces the editable fields if the record is still at version.
