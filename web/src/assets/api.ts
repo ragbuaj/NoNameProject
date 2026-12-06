@@ -232,6 +232,8 @@ export const eventLabels: Record<string, string> = {
   CUSTODIAN_CHANGED: 'Custodian berubah',
   ATTACHMENT_ADDED: 'Lampiran ditambahkan',
   ATTACHMENT_REMOVED: 'Lampiran dihapus',
+  METER_ADDED: 'Meter ditambahkan',
+  METER_RESET: 'Meter direset',
 }
 
 const fieldLabels: Record<string, string> = {
@@ -267,6 +269,11 @@ export function eventDetail(e: AssetEvent): string | null {
       }
       const parent = str(d.parent_code)
       return parent && `Induk ${parent}`
+    }
+    case 'METER_ADDED':
+    case 'METER_RESET': {
+      const name = str(d.name)
+      return name && `Meter ${name}`
     }
     case 'STATUS_CHANGED': {
       const from = str(d.from)
@@ -372,4 +379,79 @@ export function openLabelSheet(sheet: Blob) {
 export const attachmentErrorTexts: Record<string, string> = {
   too_many_attachments: 'Lampiran aset ini sudah penuh (maksimal 50).',
   upload_failed: 'Penyimpanan menolak file ini.',
+}
+
+/** One entry of a meter's log. Values are decimal strings, never numbers. */
+export interface MeterReading {
+  id: string
+  seq: number
+  kind: 'READING' | 'RESET'
+  value: string
+  delta: string
+  read_at: string
+  reason?: string
+  recorded_at: string
+}
+
+export interface Meter {
+  id: string
+  name: string
+  unit: string
+  created_at: string
+  latest: MeterReading | null
+}
+
+export interface MeterReadingPage {
+  items: MeterReading[]
+  next_cursor: number | null
+}
+
+/** Meters of assets and their append-only readings (docs/meter.md). */
+export const meterApi = {
+  list: (t: string, id: string, signal?: AbortSignal) =>
+    call<{ items: Meter[] }>(t, 'GET', `${one(id)}/meters`, undefined, signal).then((r) => r.items),
+  create: (t: string, id: string, input: { name: string; unit: string; initial_value?: string }) =>
+    call<Meter>(t, 'POST', `${one(id)}/meters`, input),
+  readings: (t: string, id: string, meterId: string, cursor: number | null, signal?: AbortSignal) =>
+    call<MeterReadingPage>(
+      t,
+      'GET',
+      `${one(id)}/meters/${encodeURIComponent(meterId)}/readings${cursor ? `?cursor=${cursor}` : ''}`,
+      undefined,
+      signal,
+    ),
+  record: (t: string, id: string, meterId: string, value: string) =>
+    call<MeterReading>(t, 'POST', `${one(id)}/meters/${encodeURIComponent(meterId)}/readings`, { value }),
+  reset: (t: string, id: string, meterId: string, value: string, reason: string) =>
+    call<MeterReading>(t, 'POST', `${one(id)}/meters/${encodeURIComponent(meterId)}/reset`, { value, reason }),
+}
+
+/** A meter value as the user typed it: plain decimal, at most 2 decimals. */
+export const meterValuePattern = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
+
+/** "1250.50" shown the Indonesian way ("1.250,5"); the string is never parsed as a float. */
+export function formatMeterValue(value: string): string {
+  const [whole, fraction] = value.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  const frac = (fraction ?? '').replace(/0+$/, '')
+  return frac ? `${grouped},${frac}` : grouped
+}
+
+export const meterErrorTexts: Record<string, string> = {
+  too_many_meters: 'Aset ini sudah punya 10 meter, batas maksimal.',
+  meter_name_taken: 'Nama meter ini sudah dipakai di aset ini.',
+  meter_changed: 'Meter baru saja berubah. Muat ulang lalu coba lagi.',
+}
+
+/** What a rejected meter form field means, in words. */
+export function meterFieldMessage(field: string, code: string | undefined): string | undefined {
+  if (!code) return undefined
+  if (code === 'backwards') return 'Nilai lebih kecil dari pembacaan terakhir. Kalau meternya diganti atau kembali ke nol, pakai Reset.'
+  if (code === 'no_baseline') return 'Meter belum punya pembacaan, belum ada yang bisa direset.'
+  if (field === 'read_at') return 'Waktu pembacaan tidak valid.'
+  if (code === 'required') return 'Wajib diisi.'
+  if (code === 'too_short') return 'Terlalu pendek.'
+  if (code === 'too_long') return 'Terlalu panjang.'
+  if (field === 'value' || field === 'initial_value') return 'Isi angka tanpa tanda minus, maksimal 2 desimal (contoh 1250.5).'
+  return 'Isian tidak valid.'
 }

@@ -123,6 +123,7 @@ Export dan notifikasi memakai `Filter` yang sama dengan daftar di layar.
 | Konfigurasi tenant: format kode aset, kondisi, kode kerusakan ([konfigurasi-tenant.md](konfigurasi-tenant.md)) | format: `asset.read`, `asset.manage`, atau `tenant.settings.manage`; kondisi: tambah `wo.read`, `damage_report.create`; kode kerusakan: `damage_report.create`, `wo.read`, `wo.create`, `wo.execute`, atau `tenant.settings.manage`, semua di cakupan mana pun (`heldAny`) | `tenant.settings.manage` se-tenant (termasuk pratinjau format) |
 | Aset dan komponennya ([aset.md](aset.md)) | `asset.read`, sesuai scope data (tenant, organisasi, departemen, kepemilikan); biaya perolehan hanya untuk pemegang `asset.cost.read` | `asset.manage` atas aset yang ditulis (dan lokasi tujuannya); pasang/lepas komponen sama |
 | Lampiran dan label QR aset ([lampiran-label.md](lampiran-label.md)) | `asset.read` atas aset induknya: daftar, unduh, label | `asset.manage` atas aset induknya: unggah, selesai, hapus |
+| Meter aset dan pembacaannya ([meter.md](meter.md)) | `asset.read` atas aset induknya: daftar meter dan log pembacaan | `asset.manage` atas aset induknya: tambah meter, catat pembacaan, reset |
 | `/me`, `/me/permissions` | semua yang login | - |
 
 Konsekuensi yang disengaja:

@@ -99,7 +99,9 @@ type attachEnv struct {
 	files *storage.Memory
 }
 
-func newEnv() attachEnv { return attachEnv{att: &fakeAttachments{}, files: storage.NewMemory()} }
+func newEnv() attachEnv {
+	return attachEnv{att: &fakeAttachments{}, files: storage.NewMemory()}
+}
 
 func serveAttachments(t *testing.T, g authz.Grants, env attachEnv, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -110,7 +112,7 @@ func serveAttachments(t *testing.T, g authz.Grants, env attachEnv, method, path,
 		quiet,
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
-		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, env.att, env.files, "https://app.test", quiet)
+		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, env.att, &fakeMeters{}, env.files, "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

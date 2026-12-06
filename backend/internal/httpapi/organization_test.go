@@ -107,7 +107,7 @@ func serve(t *testing.T, org Organization, method, path, body string) *httptest.
 		fixedResolver{auth.User{ID: uuid.New()}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{grants: tenantGrants(authz.OrgRead, authz.OrgManage)}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, storage.NewMemory(), "https://app.test", quiet)
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{grants: tenantGrants(authz.OrgRead, authz.OrgManage)}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -125,7 +125,7 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 func TestOrganizationRoutesRequireAuth(t *testing.T) {
-	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
+	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
 	for _, p := range []string{"/api/v1/companies", "/api/v1/sites?company_id=" + companyID.String(), "/api/v1/departments"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, p, nil)
 		rec := httptest.NewRecorder()
@@ -371,7 +371,7 @@ func TestSiteWritesInvalidateGrants(t *testing.T) {
 		want int
 	}{{nil, 1}, {organization.ErrInUse, 0}} {
 		acc := &fakeAccess{grants: tenantGrants(authz.OrgRead, authz.OrgManage)}
-		h := NewRouter(fakePinger{}, authn, &fakeOrg{err: c.err}, acc, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, storage.NewMemory(), "https://app.test", quiet)
+		h := NewRouter(fakePinger{}, authn, &fakeOrg{err: c.err}, acc, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, storage.NewMemory(), "https://app.test", quiet)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v1/sites/"+uuid.NewString(), nil)
 		req.Header.Set("Authorization", "Bearer x")
 		rec := httptest.NewRecorder()
