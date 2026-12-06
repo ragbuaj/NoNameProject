@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-06T09:15:51.056Z",
+  "exportedAt": "2026-12-06T10:20:47.455Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -102,7 +102,13 @@
     "fs-validate-content": "done",
     "fs-presigned-upload": "done",
     "fs-random-names": "done",
-    "fs-private-bucket": "done"
+    "fs-private-bucket": "done",
+    "job-idempotent": "done",
+    "job-timeout-retry": "done",
+    "job-chunking": "done",
+    "job-distributed-cron": "na",
+    "job-priority-queues": "na",
+    "job-safe-cancel": "na"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -163,7 +169,7 @@
     "mt-isolation-model": "Tabel bersama + tenant_id + RLS (ADR-0001): backend/migrations/00001_tenants_rls.sql:68 enable_tenant_rls(), pola di docs/multi-tenancy.md",
     "mt-enforce-filter": "RLS FORCE + policy RESTRICTIVE: backend/migrations/00001_tenants_rls.sql:87,95; helper SET LOCAL backend/internal/db/db.go:122,142; guard katalog backend/internal/db/isolation_integration_test.go:496",
     "authz-tenant-isolation": "Semua akses lewat db.InTx (backend/internal/db/db.go:122) + depguard backend/.golangci.yml:26; test lintas tenant backend/internal/db/isolation_integration_test.go:257,304,371,391",
-    "mt-tenant-context": "Tenant dari klaim tenant_id token terverifikasi: backend/internal/auth/middleware.go:88 -> backend/internal/auth/tenantctx.go:13 (satu-satunya tenant.WithID produksi, forbidigo backend/.golangci.yml); dibawa ke db.InTx, log, cache, job (#2)",
+    "mt-tenant-context": "Job membawa tenant.Job dan worker memulai dengan args.Context(ctx): backend/internal/db/imports/worker.go:55,75; test worker memulihkan tenant: imports_integration_test.go TestImportIsPrivateToItsTenantAndUser",
     "authz-deny-by-default": "backend/internal/httpapi/routes.go:33 (rule nol menolak), backend/internal/authz/scope.go:90; test: httpapi/routes_test.go TestEveryRouteDeniesWithoutGrants",
     "auth-short-lived-tokens": "Access token 5 menit + refresh token sekali pakai: keycloak/realm-nonameproject-dev.json:20,23; verifikasi signature/exp/iss/aud/typ/azp di backend/internal/auth/verifier.go:106, alg dikunci RS256 backend/internal/auth/jwks.go:20; token web di memori web/src/auth/oidc.ts:44",
     "auth-use-standards": "OIDC lewat Keycloak (ADR-0006): go-oidc backend/go.mod:6 + backend/internal/auth/verifier.go:106; web oidc-client-ts Authorization Code + PKCE S256 web/src/auth/oidc.ts:35, keycloak/realm-nonameproject-dev.json:46",
@@ -177,7 +183,7 @@
     "api-validate-input": "Validasi field + DisallowUnknownFields + MaxBytesReader: backend/internal/db/organization/input.go; backend/internal/httpapi/organization.go:533. Meter: nilai desimal string divalidasi backend/internal/db/meters/meters.go:159 (Input.Validate) dan :187 (ValidValue); JSON number ditolak di backend/internal/httpapi/meters.go",
     "api-error-format": "Satu bentuk error {error, fields}: backend/internal/httpapi/organization.go:467; docs/organisasi.md",
     "api-status-codes": "400/404/409/413/422/503/500 dipetakan di backend/internal/httpapi/organization.go:478, dites TestStoreErrorsMapToStatus organization_test.go:252",
-    "api-limits": "Body maks 16KB (maxBodyBytes) dan lock_timeout 5s: backend/internal/httpapi/organization.go:533; backend/internal/db/organization/organization.go (lockTimeout)",
+    "api-limits": "Body maks 16KB + lock_timeout 5s: backend/internal/httpapi/organization.go:533. Impor: 5 MiB, 2000 baris, 80 kolom, 1000 karakter/sel di backend/internal/importfile/importfile.go:32",
     "db-indexes": "Index untuk pola query + FK komposit: backend/migrations/00003_organization.sql:73 (anak site), :89 PK INCLUDE(depth) untuk subtree index-only, :101 (leluhur); users: 00002_users.sql",
     "db-transactions": "Semua akses lewat db.InTx (backend/internal/db/db.go); closure site_paths ditulis trigger di transaksi yang sama dengan perubahan induk: backend/migrations/00003_organization.sql (sites_paths_insert/move)",
     "a11y-forms": "Label terhubung, aria-invalid + aria-describedby, fokus ke field invalid pertama: web/src/org/RecordForm.tsx:21",
@@ -198,12 +204,18 @@
     "search-permission-filter": "List/Export/Get memakai authz.Scoped dari authz.Filter(AssetRead, assets.Data(\"a\")): backend/internal/db/assets/assets.go:311, handler httpapi/assets.go:310; biaya difilter terpisah (AssetCostRead). Test: assets_integration_test.go (scope per site/departemen)",
     "al-reliable-write": "backend/internal/db/audit/audit.go:70 Record dipanggil di tx yang sama, mis. backend/internal/db/assets/assets.go:702; test rollback: audit_integration_test.go TestAuditRowRollsBackWithTheChange",
     "al-tamper-evident": "backend/migrations/00011_audit_log.sql:61 trigger audit; meter_readings juga append-only: backend/migrations/00013_asset_meters.sql:117-133 trigger tolak UPDATE/DELETE/TRUNCATE (juga owner) + grant INSERT/SELECT saja; test TestDatabaseRefusesBranchesAndBadRows di internal/db/meters/meters_rules_integration_test.go",
-    "al-privacy": "backend/internal/db/audit/audit.go:64 daftar kunci sensitif ditolak (ErrSensitiveKey); employees hanya catat nama field; test TestSensitiveDataNeverReachesTheLog",
+    "al-privacy": "audit.go:64 daftar kunci sensitif ditolak (ErrSensitiveKey), test TestSensitiveDataNeverReachesTheLog. Impor: import_rows hanya nomor baris + kode galat (migrations/00014_imports.sql); test integrasi cek tak ada NPWP/email di audit dan hasil",
     "al-separate-app-logs": "Tabel sendiri backend/migrations/00011_audit_log.sql:19 dengan RLS FORCE dan grant sendiri, terpisah dari log aplikasi",
     "authz-audit-trail": "Perubahan role dan penugasan tercatat: backend/internal/db/access/access.go:757 (role_assignment.created) dan role.* ; ekspor data belum dicatat",
-    "fs-validate-content": "internal/db/attachments/policy.go:68 SniffOK; dipanggil saat complete di internal/httpapi/attachments.go:249",
-    "fs-presigned-upload": "internal/storage/s3.go:78 PresignUpload (tipe+ukuran ter-sign); dipakai internal/httpapi/attachments.go create",
-    "fs-random-names": "internal/storage/storage.go:86 AssetObjectKey dari id saja; nama asli di kolom file_name (migrations/00012_attachments.sql)",
-    "fs-private-bucket": "internal/storage/s3.go:97 PresignDownload 60 dtk setelah cek scope di internal/httpapi/attachments.go:263; tanpa URL publik"
+    "fs-validate-content": "Lampiran: internal/db/attachments/policy.go:68 SniffOK, dipanggil di httpapi/attachments.go:249. Impor: importfile/importfile.go:94 Sniff + importfile/xlsx.go:50,52 tolak makro/objek tertanam/zip bomb; rumus tidak dievaluasi",
+    "fs-presigned-upload": "Lampiran: internal/storage/s3.go:78 PresignUpload (tipe+ukuran ter-sign), dipakai httpapi/attachments.go create. Impor: db/imports/service.go:53 Begin memakai presigned PUT yang sama",
+    "fs-random-names": "Lampiran: internal/storage/storage.go:86 AssetObjectKey dari id saja. Impor: storage.go:119 ImportObjectKey dari id saja. Nama asli hanya di kolom file_name (disanitasi)",
+    "fs-private-bucket": "internal/storage/s3.go:97 PresignDownload 60 dtk setelah cek scope di internal/httpapi/attachments.go:263; tanpa URL publik",
+    "job-idempotent": "backend/internal/db/imports/runner.go:318 applyOne: record + import_rows.entity_id (:339) dalam satu tx per baris; baris ber-entity_id dilewati; sha256 file dicek (:290); unique job ByArgs backend/internal/db/imports/worker.go:33. Test: imports_integration_test.go TestVendorImportEndToEnd",
+    "job-timeout-retry": "backend/internal/db/imports/worker.go:15 jobTimeout 10 menit, :33 MaxAttempts; percobaan terakhir menandai impor FAILED internal_error (:62,:81)",
+    "job-chunking": "Satu transaksi per baris dengan penanda entity_id sebagai checkpoint: backend/internal/db/imports/runner.go:318; lanjut dari baris yang belum APPLIED. Batas 2000 baris: backend/internal/importfile/importfile.go",
+    "job-distributed-cron": "Impor dipicu user, bukan job terjadwal; tidak ada cron di issue ini",
+    "job-priority-queues": "Masih satu antrean default dan satu jenis job (impor); dipecah saat ada job penting lain (notifikasi, OTP)",
+    "job-safe-cancel": "Belum ada pembatalan impor; apply aman dihentikan karena per baris atomik dan bisa dilanjutkan. Dicatat di docs/import.md"
   }
 }

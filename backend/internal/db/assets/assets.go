@@ -633,82 +633,99 @@ func auditAsset(ctx context.Context, tx db.Tx, actor, id uuid.UUID, action strin
 // department, its custodian), and asset.cost.read to set the cost. Errors:
 // ErrForbidden, ErrBusy, ErrCodeTaken, *FieldsError.
 func (s *Store) Create(ctx context.Context, actor uuid.UUID, in Input) (Asset, error) {
-	in = in.Normalize()
-	g := authz.GrantsFrom(ctx)
 	var a Asset
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		cat, err := categories.LockForUse(ctx, tx, in.CategoryID)
-		if err = ref("category_id", err); err != nil {
-			return err
-		}
-		if !cat.IsActive {
-			return fieldErr("category_id", "inactive")
-		}
-		loc, err := lockLocation(ctx, tx, in.LocationID)
-		if err != nil {
-			return err
-		}
-		rec := record(loc.company, loc.site, in.DepartmentID, in.CustodianID)
-		if !g.Can(authz.AssetManage, rec) {
-			return ErrForbidden
-		}
-		if in.CostSet && !g.Can(authz.AssetCostRead, rec) {
-			return fieldErr("acquisition_cost", "not_allowed")
-		}
-		if err := lockDepartment(ctx, tx, in.DepartmentID, loc.company); err != nil {
-			return err
-		}
-		if in.ParentID != nil {
-			if err := lockParent(ctx, tx, g, *in.ParentID, loc.site); err != nil {
-				return err
-			}
-		}
-		if err := refs(ctx, tx, in, Asset{}); err != nil {
-			return err
-		}
-		custom, err := customValues(cat.Fields, in, nil)
-		if err != nil {
-			return err
-		}
-		// Last: the counter row stays locked until this transaction ends.
-		code, err := tenantconfig.NextAssetCode(ctx, tx, loc.siteCode, cat.Code)
-		switch {
-		case errors.Is(err, tenantconfig.ErrBadCodePart), errors.Is(err, tenantconfig.ErrCodeTooLong):
-			return fieldErr("asset_code", "unavailable")
-		case errors.Is(err, tenantconfig.ErrBusy):
-			return ErrBusy
-		case err != nil:
-			return err
-		}
-		var id uuid.UUID
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.assets (asset_code, name, category_id, parent_asset_id, company_id, site_id, location_id,
-			       department_id, custodian_employee_id, supplier_vendor_id, service_vendor_id, status, condition_id,
-			       is_tool, acquisition_cost, acquired_at, custom_fields)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::text::numeric, $16::text::date, $17)
-			RETURNING id`,
-			code, in.Name, in.CategoryID, in.ParentID, loc.company, loc.site, in.LocationID,
-			in.DepartmentID, in.CustodianID, in.SupplierID, in.ServiceID, in.Status, in.ConditionID,
-			in.IsTool, in.Cost, in.AcquiredAt, string(custom)).Scan(&id); err != nil {
-			return err
-		}
-		data := map[string]any{"asset_code": code, "location_id": in.LocationID}
-		if in.ParentID != nil {
-			data["parent_asset_id"] = *in.ParentID
-		}
-		if err := addEvent(ctx, tx, id, actor, EventCreated, data); err != nil {
-			return err
-		}
-		if err := auditAsset(ctx, tx, actor, id, "asset.created", data); err != nil {
-			return err
-		}
-		a, err = getByID(ctx, tx, id)
+		var err error
+		a, err = createIn(ctx, tx, actor, in)
 		return err
 	})
 	if err != nil {
 		return Asset{}, wrap(err, "create")
 	}
 	return a, nil
+}
+
+// CreateIn is Create inside a transaction the caller owns, for work that
+// must commit together with other rows (bulk import). The grants of the
+// actor come from ctx (authz.WithGrants) as for Create, and the caller sets
+// lock_timeout. Errors are those of Create.
+func CreateIn(ctx context.Context, tx db.Tx, actor uuid.UUID, in Input) (Asset, error) {
+	a, err := createIn(ctx, tx, actor, in)
+	if err != nil {
+		return Asset{}, wrap(err, "create")
+	}
+	return a, nil
+}
+
+func createIn(ctx context.Context, tx db.Tx, actor uuid.UUID, in Input) (Asset, error) {
+	in = in.Normalize()
+	g := authz.GrantsFrom(ctx)
+	cat, err := categories.LockForUse(ctx, tx, in.CategoryID)
+	if err = ref("category_id", err); err != nil {
+		return Asset{}, err
+	}
+	if !cat.IsActive {
+		return Asset{}, fieldErr("category_id", "inactive")
+	}
+	loc, err := lockLocation(ctx, tx, in.LocationID)
+	if err != nil {
+		return Asset{}, err
+	}
+	rec := record(loc.company, loc.site, in.DepartmentID, in.CustodianID)
+	if !g.Can(authz.AssetManage, rec) {
+		return Asset{}, ErrForbidden
+	}
+	if in.CostSet && !g.Can(authz.AssetCostRead, rec) {
+		return Asset{}, fieldErr("acquisition_cost", "not_allowed")
+	}
+	if err := lockDepartment(ctx, tx, in.DepartmentID, loc.company); err != nil {
+		return Asset{}, err
+	}
+	if in.ParentID != nil {
+		if err := lockParent(ctx, tx, g, *in.ParentID, loc.site); err != nil {
+			return Asset{}, err
+		}
+	}
+	if err := refs(ctx, tx, in, Asset{}); err != nil {
+		return Asset{}, err
+	}
+	custom, err := customValues(cat.Fields, in, nil)
+	if err != nil {
+		return Asset{}, err
+	}
+	// Last: the counter row stays locked until this transaction ends.
+	code, err := tenantconfig.NextAssetCode(ctx, tx, loc.siteCode, cat.Code)
+	switch {
+	case errors.Is(err, tenantconfig.ErrBadCodePart), errors.Is(err, tenantconfig.ErrCodeTooLong):
+		return Asset{}, fieldErr("asset_code", "unavailable")
+	case errors.Is(err, tenantconfig.ErrBusy):
+		return Asset{}, ErrBusy
+	case err != nil:
+		return Asset{}, err
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO public.assets (asset_code, name, category_id, parent_asset_id, company_id, site_id, location_id,
+		       department_id, custodian_employee_id, supplier_vendor_id, service_vendor_id, status, condition_id,
+		       is_tool, acquisition_cost, acquired_at, custom_fields)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::text::numeric, $16::text::date, $17)
+		RETURNING id`,
+		code, in.Name, in.CategoryID, in.ParentID, loc.company, loc.site, in.LocationID,
+		in.DepartmentID, in.CustodianID, in.SupplierID, in.ServiceID, in.Status, in.ConditionID,
+		in.IsTool, in.Cost, in.AcquiredAt, string(custom)).Scan(&id); err != nil {
+		return Asset{}, err
+	}
+	data := map[string]any{"asset_code": code, "location_id": in.LocationID}
+	if in.ParentID != nil {
+		data["parent_asset_id"] = *in.ParentID
+	}
+	if err := addEvent(ctx, tx, id, actor, EventCreated, data); err != nil {
+		return Asset{}, err
+	}
+	if err := auditAsset(ctx, tx, actor, id, "asset.created", data); err != nil {
+		return Asset{}, err
+	}
+	return getByID(ctx, tx, id)
 }
 
 // lockParent checks that a new component may go under asset id: the caller

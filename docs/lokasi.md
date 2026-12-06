@@ -58,7 +58,7 @@ Menu **Lokasi** (`/master/lokasi`): pilih perusahaan dan site, pohon lokasi, for
 ## Belum dicakup
 
 - Audit log dan pagination (seluruh pohon satu site dikirim sekaligus).
-- Import Excel lokasi.
+- Import Excel lokasi sudah ada: [import.md](import.md).
 - Batas jumlah lokasi per site dan `statement_timeout`.
 - Membuat atau memindah lokasi di bawah site atau induk yang nonaktif masih diterima.
 - Cek izin tulis memakai grant yang di-cache (maks. ±1 menit), sama seperti master organisasi.

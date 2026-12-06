@@ -203,15 +203,26 @@ func (s *Store) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
 
 // CreateVendor inserts a vendor. in must be valid. Errors: ErrNameTaken.
 func (s *Store) CreateVendor(ctx context.Context, in Input) (Vendor, error) {
-	in = in.Normalize()
 	var v Vendor
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
-		v, err = scan(tx.QueryRow(ctx, `
-			INSERT INTO public.vendors (name, is_supplier, is_service, tax_id, contact_name, contact_phone, contact_email, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+columns, values(in)...))
+		v, err = CreateIn(ctx, tx, in)
 		return err
 	})
+	if err != nil {
+		return Vendor{}, err
+	}
+	return v, nil
+}
+
+// CreateIn is CreateVendor inside a transaction the caller owns, for work
+// that must commit together with other rows (bulk import). Errors are the
+// ones of CreateVendor, already mapped.
+func CreateIn(ctx context.Context, tx db.Tx, in Input) (Vendor, error) {
+	in = in.Normalize()
+	v, err := scan(tx.QueryRow(ctx, `
+		INSERT INTO public.vendors (name, is_supplier, is_service, tax_id, contact_name, contact_phone, contact_email, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+columns, values(in)...))
 	if err != nil {
 		return Vendor{}, wrap(err, "create")
 	}

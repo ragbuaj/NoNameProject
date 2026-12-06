@@ -26,6 +26,8 @@ var (
 	ErrNotFound = errors.New("storage: object not found")
 	// ErrInvalidKey: the key is not one this application builds for the tenant.
 	ErrInvalidKey = errors.New("storage: invalid object key")
+	// ErrTooLarge: the object is bigger than the caller allows.
+	ErrTooLarge = errors.New("storage: object too large")
 )
 
 // Lifetimes of presigned URLs. Short on purpose: a leaked URL stops working
@@ -47,6 +49,9 @@ type FileStorage interface {
 	Stat(ctx context.Context, key string) (ObjectInfo, error)
 	// Head returns the first n bytes of the object, to check its real type.
 	Head(ctx context.Context, key string, n int) ([]byte, error)
+	// Read returns the whole object for processing on the server (imports).
+	// ErrTooLarge if it is bigger than max bytes; nothing past max is read.
+	Read(ctx context.Context, key string, max int64) ([]byte, error)
 	// Delete removes the object. Deleting a missing object is not an error.
 	Delete(ctx context.Context, key string) error
 }
@@ -107,4 +112,10 @@ func CheckKey(tenantID uuid.UUID, key string) error {
 		}
 	}
 	return nil
+}
+
+// ImportObjectKey builds the key of the file of one import. Ids only, so the
+// user's file name never reaches it.
+func ImportObjectKey(tenantID, importID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/imports/%s/source", tenantID, importID)
 }

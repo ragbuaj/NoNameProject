@@ -584,6 +584,22 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 			if !canRead || canWrite {
 				t.Errorf("global catalog %s: %s may read=%v write=%v, want read only", r.name, AppRole, canRead, canWrite)
 			}
+		case r.kind == "r" && strings.HasPrefix(r.name, "public.river_"):
+			// River's own job tables (ADR-0007, migrateRiver): they are created
+			// by River's migrator, not by enable_tenant_rls(), and hold jobs, not
+			// business rows. What keeps them safe is that a job carries only ids
+			// and its worker reads data through InTx. A tenant_id column here
+			// would mean someone stored tenant data in a table RLS skips.
+			var hasTenantColumn bool
+			if err := owner.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+				                WHERE attrelid = $1::regclass AND attname = 'tenant_id' AND NOT attisdropped)`,
+				r.name).Scan(&hasTenantColumn); err != nil {
+				t.Fatal(err)
+			}
+			if hasTenantColumn {
+				t.Errorf("%s has a tenant_id column but no row level security", r.name)
+			}
 		case r.kind == "m":
 			t.Errorf("%s is a materialized view; RLS does not apply to it", r.name)
 		case r.kind == "f":

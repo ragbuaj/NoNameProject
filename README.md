@@ -6,7 +6,7 @@ ERP SaaS. Modul pertama: asset management. Spesifikasi ada di [`docs/spec/asset-
 
 | Folder | Isi |
 |---|---|
-| `backend/` | API Go (pgx; sqlc, goose, dan River menyusul). Entry point di `cmd/api`, konfigurasi di `internal/config` |
+| `backend/` | API Go (pgx, goose, River; sqlc menyusul). Entry point di `cmd/api`, konfigurasi di `internal/config` |
 | `web/` | SPA React + Vite + TypeScript + shadcn/ui (Tailwind v4) |
 | `docs/` | Spesifikasi dan ADR |
 | `docker-compose.yml` | PostgreSQL, Keycloak, MinIO untuk development |

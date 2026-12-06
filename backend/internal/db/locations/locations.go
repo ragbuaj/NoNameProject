@@ -198,22 +198,30 @@ func (s *Store) GetLocation(ctx context.Context, scope authz.Scoped, id uuid.UUI
 // CreateLocation inserts a location in a site. Errors: ErrSiteNotFound,
 // ErrInvalidParent, ErrTooDeep, ErrCodeTaken, ErrBusy.
 func (s *Store) CreateLocation(ctx context.Context, siteID uuid.UUID, in Input) (Location, error) {
-	in = in.Normalize()
 	var l Location
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT public.locations_lock_for_change($1)`, siteID); err != nil {
-			return err
-		}
 		var err error
-		l, err = scan(tx.QueryRow(ctx, `
-			INSERT INTO public.locations (company_id, site_id, parent_location_id, type, code, name, is_active)
-			SELECT company_id, id, $2, $3, $4, $5, $6 FROM public.sites WHERE id = $1
-			RETURNING `+columns, siteID, in.ParentLocationID, in.Type, in.Code, in.Name, in.IsActive))
-		if errors.Is(err, db.ErrNoRows) {
-			return ErrSiteNotFound
-		}
+		l, err = CreateIn(ctx, tx, siteID, in)
 		return err
 	})
+	return l, mapWrite(err, "create")
+}
+
+// CreateIn is CreateLocation inside a transaction the caller owns, for work
+// that must commit together with other rows (bulk import). The caller sets
+// lock_timeout. Errors are the ones of CreateLocation, already mapped.
+func CreateIn(ctx context.Context, tx db.Tx, siteID uuid.UUID, in Input) (Location, error) {
+	in = in.Normalize()
+	if _, err := tx.Exec(ctx, `SELECT public.locations_lock_for_change($1)`, siteID); err != nil {
+		return Location{}, mapWrite(err, "create")
+	}
+	l, err := scan(tx.QueryRow(ctx, `
+		INSERT INTO public.locations (company_id, site_id, parent_location_id, type, code, name, is_active)
+		SELECT company_id, id, $2, $3, $4, $5, $6 FROM public.sites WHERE id = $1
+		RETURNING `+columns, siteID, in.ParentLocationID, in.Type, in.Code, in.Name, in.IsActive))
+	if errors.Is(err, db.ErrNoRows) {
+		return Location{}, ErrSiteNotFound
+	}
 	return l, mapWrite(err, "create")
 }
 

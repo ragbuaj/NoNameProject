@@ -20,6 +20,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/attachments"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/imports"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/meters"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
@@ -89,9 +90,27 @@ func run() error {
 		}
 	}
 
+	// Bulk imports run as River jobs on the same PostgreSQL (ADR-0007). The
+	// workers start with the process and are stopped after the HTTP server.
+	importStore := imports.NewStore(database)
+	jobs, err := database.NewJobs(imports.Workers(imports.NewRunner(importStore, files, log)), log)
+	if err != nil {
+		return err
+	}
+	if err := jobs.Start(ctx); err != nil {
+		return err
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer cancel()
+		if err := jobs.Stop(stopCtx); err != nil {
+			log.Warn("job workers did not stop in time", slog.Any("error", err))
+		}
+	}()
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
