@@ -97,6 +97,9 @@ func cleanup() {
 	defer cancel()
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
+			if err := dropAudit(ctx, tx); err != nil {
+				return err
+			}
 			// History cannot be deleted, not even by the owner: a test tenant
 			// is the one place where the guard is lifted, for this transaction.
 			if _, err := tx.Exec(ctx, `ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`); err != nil {
@@ -926,4 +929,95 @@ func TestEventsKeepActorAndPayload(t *testing.T) {
 	if err := json.Unmarshal(e.Data, &data); err != nil || e.ActorID != w.actor || data["asset_code"] != a.Code {
 		t.Errorf("event = %+v data %v, %v", e, data, err)
 	}
+}
+
+// auditActions lists the audit actions of one asset, oldest first, with the
+// raw payloads.
+func auditActions(t *testing.T, w world, asset uuid.UUID) (actions []string, payloads []string) {
+	t.Helper()
+	err := appDB.InTx(ctxOf(w.id), func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT action, data::text FROM public.audit_log
+			WHERE entity_type = 'asset' AND entity_id = $1 ORDER BY occurred_at, id`, asset)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a, d string
+			if err := rows.Scan(&a, &d); err != nil {
+				return err
+			}
+			actions, payloads = append(actions, a), append(payloads, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actions, payloads
+}
+
+func TestAuditTrailOfAssetChanges(t *testing.T) {
+	w := newWorld(t, tenantA)
+	s := NewStore(appDB)
+	ctx := w.as(authz.AssetManage, authz.AssetRead, authz.AssetCostRead)
+	a := w.create(t, w.input("Diaudit"))
+	parent := w.create(t, w.input("Induk"))
+
+	in := w.input("Diaudit 2")
+	in.Status = StatusIdle
+	cost := "123456789.50"
+	in.Cost, in.CostSet = &cost, true
+	if _, err := s.Update(ctx, w.actor, a.ID, 1, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, w.actor, a.ID, 2, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Remove(ctx, w.actor, a.ID, 3, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	actions, payloads := auditActions(t, w, a.ID)
+	want := []string{"asset.created", "asset.updated", "asset.installed", "asset.removed"}
+	if !slices.Equal(actions, want) {
+		t.Fatalf("audit actions = %v, want %v", actions, want)
+	}
+	for _, p := range payloads {
+		if strings.Contains(p, "123456789") || strings.Contains(p, "cost") {
+			t.Errorf("the cost reached the audit log: %s", p)
+		}
+	}
+	// The actor is the user who made the change.
+	var who uuid.UUID
+	err := appDB.InTx(ctxOf(w.id), func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT actor_user_id FROM public.audit_log WHERE entity_id = $1 AND action = 'asset.updated'`, a.ID).Scan(&who)
+	})
+	if err != nil || who != w.actor {
+		t.Errorf("actor = %v, %v; want %v", who, err, w.actor)
+	}
+
+	// A refused change leaves no row: the audit row lives and dies with it.
+	if _, err := s.Update(ctx, w.actor, a.ID, 1, in); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("stale update = %v", err)
+	}
+	if again, _ := auditActions(t, w, a.ID); len(again) != len(want) {
+		t.Errorf("a refused update left audit rows: %v", again)
+	}
+}
+
+// dropAudit clears the audit rows of the tenant in tx (the table refuses
+// DELETE; a test tenant is the one place where the guard is lifted, for this
+// transaction). DDL commits with the transaction, so the guard is back after.
+func dropAudit(ctx context.Context, tx pgx.Tx) error {
+	for _, sql := range []string{
+		`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
+		`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
+		`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
+	} {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return nil
 }

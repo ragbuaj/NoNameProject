@@ -98,6 +98,9 @@ func cleanup() {
 
 func deleteTenant(ctx context.Context, id tenant.ID) error {
 	return asOwner(ctx, id, func(tx pgx.Tx) error {
+		if err := dropAudit(ctx, tx); err != nil {
+			return err
+		}
 		for _, sql := range []string{
 			`DELETE FROM public.user_role_assignments WHERE tenant_id = public.current_tenant_id()`,
 			`DELETE FROM public.roles WHERE tenant_id = public.current_tenant_id()`,
@@ -920,4 +923,81 @@ func TestGrantTenantAdmin(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("assignments after two grants = %d (%v), want 1", len(list), err)
 	}
+	// One change, one audit row, by the platform (no actor); the second,
+	// idempotent grant changed nothing and wrote nothing.
+	var n int
+	err = appDB.InTx(ctxOf(tenantA), func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM public.audit_log
+			WHERE action = 'role_assignment.created' AND actor_user_id IS NULL AND data->>'user_id' = $1`, u.String()).Scan(&n)
+	})
+	if err != nil || n != 1 {
+		t.Errorf("bootstrap audit rows = %d (%v), want 1", n, err)
+	}
+}
+
+func TestRoleChangesAreAudited(t *testing.T) {
+	s := newStore()
+	admin := newUser(t, tenantA)
+	if err := db.GrantTenantAdmin(context.Background(), ownerURL, uuid.MustParse(tenantA.String()), admin); err != nil {
+		t.Fatal(err)
+	}
+	ctx := ctxOf(tenantA)
+	r, err := s.CreateRole(ctx, admin, RoleInput{Name: "Diaudit " + uuid.NewString()[:6]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateRole(ctx, admin, r.ID, r.Version, RoleInput{Name: r.Name + "!"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRole(ctx, admin, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	err = appDB.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT action FROM public.audit_log
+			WHERE entity_type = 'role' AND entity_id = $1 AND actor_user_id = $2 ORDER BY occurred_at, id`, r.ID, admin)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				return err
+			}
+			actions = append(actions, a)
+		}
+		return rows.Err()
+	})
+	if err != nil || !slices.Equal(actions, []string{"role.created", "role.updated", "role.deleted"}) {
+		t.Errorf("role audit = %v (%v)", actions, err)
+	}
+
+	// A refused change leaves nothing behind.
+	if _, err := s.UpdateRole(ctx, admin, r.ID, 1, RoleInput{Name: "Hilang"}); err == nil {
+		t.Fatal("updating a deleted role worked")
+	}
+	var after int
+	_ = appDB.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM public.audit_log WHERE entity_id = $1`, r.ID).Scan(&after)
+	})
+	if after != 3 {
+		t.Errorf("audit rows for the role = %d, want 3", after)
+	}
+}
+
+// dropAudit clears the audit rows of the tenant in tx (the table refuses
+// DELETE; a test tenant is the one place where the guard is lifted, for this
+// transaction). DDL commits with the transaction, so the guard is back after.
+func dropAudit(ctx context.Context, tx pgx.Tx) error {
+	for _, sql := range []string{
+		`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
+		`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
+		`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
+	} {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return nil
 }

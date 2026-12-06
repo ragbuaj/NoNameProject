@@ -33,6 +33,7 @@ import (
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
@@ -375,13 +376,39 @@ func (s *Store) CreateRole(ctx context.Context, actor uuid.UUID, in RoleInput) (
 	var r Role
 	err := s.write(ctx, actor, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
 		var err error
-		r, err = createRole(ctx, tx, g, in)
+		r, err = createRole(ctx, tx, g, actor, in)
 		return err
 	})
 	return r, err
 }
 
-func createRole(ctx context.Context, tx db.Tx, g authz.Grants, in RoleInput) (Role, error) {
+// permissionCodes lists "code:scope" for the audit trail.
+func permissionCodes(ps []RolePermission) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, string(p.Code)+":"+string(p.DataScope))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// scopeData describes an assignment scope for the audit trail: ids only.
+func scopeData(sc authz.Scope) map[string]any {
+	d := map[string]any{"type": string(sc.Type), "department_mode": string(sc.DepartmentMode)}
+	if sc.CompanyID != uuid.Nil {
+		d["company_id"] = sc.CompanyID.String()
+	}
+	if sc.SiteID != uuid.Nil {
+		d["site_id"] = sc.SiteID.String()
+		d["include_descendants"] = sc.IncludeDescendants
+	}
+	if sc.DepartmentID != uuid.Nil {
+		d["department_id"] = sc.DepartmentID.String()
+	}
+	return d
+}
+
+func createRole(ctx context.Context, tx db.Tx, g authz.Grants, actor uuid.UUID, in RoleInput) (Role, error) {
 	if err := checkRoleGrants(g, in.Permissions); err != nil {
 		return Role{}, err
 	}
@@ -394,7 +421,12 @@ func createRole(ctx context.Context, tx db.Tx, g authz.Grants, in RoleInput) (Ro
 	if err := insertPermissions(ctx, tx, id, in.Permissions); err != nil {
 		return Role{}, err
 	}
-	// AUDIT(#13): role.created {role_id, name, permissions} by actor.
+	if err := audit.Record(ctx, tx, audit.Entry{
+		Actor: actor, Action: "role.created", EntityType: "role", EntityID: id,
+		Data: map[string]any{"name": in.Name, "permissions": permissionCodes(in.Permissions)},
+	}); err != nil {
+		return Role{}, err
+	}
 	return getRole(ctx, tx, id)
 }
 
@@ -413,9 +445,14 @@ func (s *Store) DuplicateRole(ctx context.Context, actor, id uuid.UUID, name str
 		if errs := in.Validate(); len(errs) > 0 {
 			return &ValidationError{Fields: errs}
 		}
-		r, err = createRole(ctx, tx, g, in)
-		// AUDIT(#13): role.duplicated {from_role_id} (in addition to role.created).
-		return err
+		r, err = createRole(ctx, tx, g, actor, in)
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "role.duplicated", EntityType: "role", EntityID: r.ID,
+			Data: map[string]any{"from_role_id": id.String()},
+		})
 	})
 	return r, err
 }
@@ -479,7 +516,15 @@ func (s *Store) UpdateRole(ctx context.Context, actor, id uuid.UUID, version int
 		if err := insertPermissions(ctx, tx, id, in.Permissions); err != nil {
 			return err
 		}
-		// AUDIT(#13): role.updated {role_id, before, after, assigned_users}.
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "role.updated", EntityType: "role", EntityID: id,
+			Data: map[string]any{
+				"before": permissionCodes(cur.Permissions), "after": permissionCodes(in.Permissions),
+				"assigned_users": cur.AssignedUsers, "renamed": cur.Name != in.Name,
+			},
+		}); err != nil {
+			return err
+		}
 		r, err = getRole(ctx, tx, id)
 		return err
 	})
@@ -506,8 +551,13 @@ func (s *Store) DeleteRole(ctx context.Context, actor, id uuid.UUID) error {
 		if errors.As(err, &pg) && pg.Code == "23503" { // assigned meanwhile
 			return ErrInUse
 		}
-		// AUDIT(#13): role.deleted {role_id, name}.
-		return err
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "role.deleted", EntityType: "role", EntityID: id,
+			Data: map[string]any{"name": cur.Name},
+		})
 	})
 }
 
@@ -703,7 +753,12 @@ func (s *Store) CreateAssignment(ctx context.Context, actor uuid.UUID, in Assign
 		).Scan(&id); err != nil {
 			return err
 		}
-		// AUDIT(#13): role_assignment.created {assignment_id, user_id, role_id, scope} by actor.
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "role_assignment.created", EntityType: "role_assignment", EntityID: id,
+			Data: map[string]any{"user_id": in.UserID.String(), "role_id": in.RoleID.String(), "scope": scopeData(scope)},
+		}); err != nil {
+			return err
+		}
 		a, err = getAssignment(ctx, tx, id)
 		return err
 	})
@@ -742,8 +797,10 @@ func (s *Store) DeleteAssignment(ctx context.Context, actor, id uuid.UUID) error
 				return ErrLastAdmin
 			}
 		}
-		// AUDIT(#13): role_assignment.deleted {assignment_id, user_id, role_id, scope} by actor.
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			Actor: actor, Action: "role_assignment.deleted", EntityType: "role_assignment", EntityID: id,
+			Data: map[string]any{"user_id": a.UserID.String(), "role_id": a.RoleID.String(), "scope": scopeData(a.Scope)},
+		})
 	})
 }
 
