@@ -128,9 +128,12 @@ export function AccessPage({ token, roleTarget, onNavigate }: AccessPageProps) {
   // Full-page Role & Permission Matrix route (/pengaturan/role/baru or /pengaturan/role/:id)
   if (activeTarget !== null) {
     const isNew = activeTarget === 'new'
+    const fromList = isNew ? null : (roles.find((r) => r.id === activeTarget) ?? null)
     const selected = isNew
       ? null
-      : (roles.find((r) => r.id === activeTarget) ?? (justSaved && justSaved.id === activeTarget ? justSaved : null))
+      : justSaved && justSaved.id === activeTarget && (!fromList || justSaved.version >= fromList.version)
+        ? justSaved
+        : fromList
     const pageTitle = isNew ? 'Role baru' : selected ? selected.name : 'Detail role'
 
     return (
@@ -468,6 +471,7 @@ function RoleEditor({
   }, [permissions])
 
   const run = async (action: () => Promise<void>) => {
+    if (busy) return
     setBusy(true)
     setError(null)
     setFields({})
@@ -1151,6 +1155,7 @@ function AssignmentForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (busy) return
     setBusy(true)
     setError(null)
     setFields({})

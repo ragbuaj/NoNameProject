@@ -23,7 +23,6 @@
                                     </#if>
                                 </label>
                                 <input
-                                    tabindex="2"
                                     id="username"
                                     class="ss-input<#if messagesPerField.existsError('username','password')> is-invalid</#if>"
                                     name="username"
@@ -47,7 +46,7 @@
                             <div class="ss-label-row">
                                 <label for="password" class="ss-label">${msg("password")}</label>
                                 <#if realm.resetPasswordAllowed>
-                                    <a tabindex="6" href="${url.loginResetCredentialsUrl}" class="ss-link ss-link-sm">
+                                    <a href="${url.loginResetCredentialsUrl}" class="ss-link ss-link-sm">
                                         ${msg("doForgotPassword")}
                                     </a>
                                 </#if>
@@ -55,7 +54,6 @@
 
                             <div class="ss-password-wrap">
                                 <input
-                                    tabindex="3"
                                     id="password"
                                     class="ss-input ss-input-password<#if messagesPerField.existsError('username','password')> is-invalid</#if>"
                                     name="password"
@@ -98,7 +96,6 @@
                             <div id="kc-form-options" class="ss-options">
                                 <label class="ss-checkbox-label" for="rememberMe">
                                     <input
-                                        tabindex="5"
                                         id="rememberMe"
                                         name="rememberMe"
                                         type="checkbox"
@@ -118,7 +115,6 @@
                                 <#if auth.selectedCredential?has_content>value="${auth.selectedCredential}"</#if>
                             />
                             <button
-                                tabindex="7"
                                 class="ss-btn ss-btn-primary ss-btn-block"
                                 name="login"
                                 id="kc-login"
@@ -136,7 +132,7 @@
             <div id="kc-registration-container" class="ss-registration">
                 <span>
                     ${msg("noAccount")}
-                    <a tabindex="8" href="${url.registrationUrl}" class="ss-link">
+                    <a href="${url.registrationUrl}" class="ss-link">
                         ${msg("doRegister")}
                     </a>
                 </span>

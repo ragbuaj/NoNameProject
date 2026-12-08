@@ -198,7 +198,7 @@ function MeterCard({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!modalMode) return
+    if (busy || !modalMode) return
     const v = value.trim()
     const problems: Record<string, string> = {}
     if (!meterValuePattern.test(v)) problems.value = meterFieldMessage('value', 'invalid') ?? ''
@@ -374,6 +374,7 @@ function AddMeterModal({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (busy) return
     const problems: Record<string, string> = {}
     if (!name.trim()) problems.name = 'Wajib diisi.'
     if (!unit.trim()) problems.unit = 'Wajib diisi.'

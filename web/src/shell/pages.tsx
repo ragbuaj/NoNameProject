@@ -114,7 +114,8 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
         </AuthedPage>
       )
     case 'categories': {
-      const segment = path.startsWith(CATEGORIES + '/') ? safeDecode(path.slice(CATEGORIES.length + 1)) : null
+      const rawSeg = path.startsWith(CATEGORIES + '/') ? path.slice(CATEGORIES.length + 1).split('/').filter(Boolean)[0] : undefined
+      const segment = rawSeg ? safeDecode(rawSeg) : null
       const formTarget = segment === 'baru' ? 'new' : segment
       return (
         <AuthedPage signedOut="Masuk dulu untuk mengelola kategori aset.">
@@ -149,7 +150,8 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
         </AuthedPage>
       )
     case 'roles': {
-      const segment = path.startsWith(ROLES + '/') ? safeDecode(path.slice(ROLES.length + 1)) : null
+      const rawSeg = path.startsWith(ROLES + '/') ? path.slice(ROLES.length + 1).split('/').filter(Boolean)[0] : undefined
+      const segment = rawSeg ? safeDecode(rawSeg) : null
       const roleTarget = segment === 'baru' ? 'new' : segment
       return (
         <AuthedPage signedOut="Masuk dulu untuk mengelola role dan penugasan.">

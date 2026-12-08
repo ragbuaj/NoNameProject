@@ -63,6 +63,10 @@ export function CategoriesPage({ token, formTarget, onNavigate }: CategoriesPage
   )
 
   useEffect(() => {
+    seqRef.current += 1
+  }, [activeTarget])
+
+  useEffect(() => {
     const ctrl = new AbortController()
     categoryApi
       .list(getToken(), ctrl.signal)
@@ -213,7 +217,6 @@ export function CategoriesPage({ token, formTarget, onNavigate }: CategoriesPage
   if (activeTarget !== null) {
     const isNew = activeTarget === 'new'
     const pageTitle = isNew ? 'Kategori baru' : selected ? selected.name : 'Ubah kategori'
-    const currentSeq = seqRef.current
 
     return (
       <div className="space-y-4">
@@ -269,8 +272,8 @@ export function CategoriesPage({ token, formTarget, onNavigate }: CategoriesPage
             <CategoryForm
               key={`${activeTarget}-${formSeq}-${selected?.version ?? 'new'}`}
               initial={isNew ? null : selected}
-              onSubmit={(input) => submit(currentSeq, isNew ? null : selected, input)}
-              onDelete={!isNew && selected ? () => remove(currentSeq, selected) : undefined}
+              onSubmit={(input) => submit(seqRef.current, isNew ? null : selected, input)}
+              onDelete={!isNew && selected ? () => remove(seqRef.current, selected) : undefined}
               onCancel={closeForm}
               focusHeading={savedFocus}
             />

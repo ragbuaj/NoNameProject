@@ -114,6 +114,7 @@ function ConditionForm({
   const ids = { code: useId(), name: useId(), severity: useId(), active: useId() }
 
   const run = async (action: () => Promise<unknown>) => {
+    if (busy) return
     setBusy(true)
     setErrors({})
     setMessage(null)
@@ -226,7 +227,7 @@ function ConditionForm({
         <Button type="submit" size="sm" disabled={busy}>
           Simpan
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>
           Batal
         </Button>
         {initial && (
