@@ -38,15 +38,19 @@ export function TenantConfigPage({ token }: { token: string }) {
   return (
     <div className="space-y-4">
       {permError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[12px] border border-danger-outline bg-tone-danger-bg px-4 py-3 text-[13px] font-medium text-tone-danger-fg">
           {permError}
         </p>
       )}
       {!canManage && !permError && (
-        <p className="text-sm text-muted-foreground">Anda bisa melihat konfigurasi ini, tetapi tidak mengubahnya.</p>
+        <p className="rounded-[12px] border border-border bg-surface px-4 py-2.5 text-[13px] font-medium text-ink-secondary">
+          Anda bisa melihat konfigurasi ini, tetapi tidak mengubahnya.
+        </p>
       )}
-      <FormatSection getToken={getToken} canManage={canManage} />
-      <ConditionsSection getToken={getToken} canManage={canManage} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <FormatSection getToken={getToken} canManage={canManage} />
+        <ConditionsSection getToken={getToken} canManage={canManage} />
+      </div>
       <FailureCodesSection getToken={getToken} canManage={canManage} />
     </div>
   )

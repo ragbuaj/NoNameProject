@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Building2, MapPin, Pencil, Plus } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { useLoad } from '@/components/useLoad'
+import { DataTable, type Column } from '@/components/DataTable'
 import { LoadStatus } from '@/components/load'
+import { StatusPill } from '@/components/StatusPill'
 import { buildTree, pathLabel, subtreeIds } from '@/components/tree/tree'
 import { TreeSelect } from '@/components/tree/TreeSelect'
 import { TreeView } from '@/components/tree/TreeView'
+import { Button } from '@/components/ui/button'
+import { useLoad } from '@/components/useLoad'
 
 import { orgApi, type Company, type Department, type Site, type SiteInput } from './api'
 import { Field, RecordForm } from './RecordForm'
@@ -38,55 +38,76 @@ export function OrganizationPage({ token }: { token: string }) {
   const company = selectedId === undefined ? (list[0] ?? null) : (list.find((c) => c.id === selectedId) ?? null)
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
-      <Card className="self-start">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Perusahaan</CardTitle>
+    <div className="grid gap-4 lg:grid-cols-[19rem_minmax(0,1fr)]">
+      <section className="self-start rounded-[18px] border border-border bg-surface p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-bold text-ink">Perusahaan</h2>
+            {companies.kind === 'ok' && (
+              <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+                {list.length}
+              </span>
+            )}
+          </div>
           <Button size="sm" variant="outline" onClick={() => setMode('new')}>
-            <Plus /> Tambah
+            <Plus aria-hidden="true" /> Tambah
           </Button>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        </div>
+
+        <div className="space-y-3">
           <LoadStatus state={companies} onRetry={reloadCompanies} />
           {companies.kind === 'ok' && list.length === 0 && mode !== 'new' && (
-            <p className="text-sm text-muted-foreground">Belum ada perusahaan yang bisa Anda lihat.</p>
+            <p className="text-[13px] text-ink-secondary">Belum ada perusahaan yang bisa Anda lihat.</p>
           )}
           <nav aria-label="Daftar perusahaan">
             <ul className="space-y-1">
-              {list.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    aria-current={company?.id === c.id ? 'true' : undefined}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-[current=true]:bg-accent aria-[current=true]:font-medium"
-                    onClick={() => {
-                      setSelectedId(c.id)
-                      setMode('view')
-                    }}
-                  >
-                    <span className="truncate">{c.name}</span>
-                    {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
-                  </button>
-                </li>
-              ))}
+              {list.map((c) => {
+                const active = company?.id === c.id && mode !== 'new'
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      aria-current={active ? 'true' : undefined}
+                      className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] font-semibold text-ink outline-none transition-colors hover:bg-canvas focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=true]:bg-cobalt-tint aria-[current=true]:font-bold aria-[current=true]:text-primary"
+                      onClick={() => {
+                        setSelectedId(c.id)
+                        setMode('view')
+                      }}
+                    >
+                      <Building2 className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{c.name}</span>
+                        <span className="block font-mono text-[11px] font-medium text-ink-muted">{c.code}</span>
+                      </span>
+                      {!c.is_active && (
+                        <StatusPill tone="neutral" dot={false}>
+                          Nonaktif
+                        </StatusPill>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           </nav>
           {mode === 'new' && (
-            <RecordForm
-              title="Perusahaan baru"
-              initial={emptyInput}
-              submitLabel="Simpan"
-              onCancel={() => setMode('view')}
-              onSubmit={async (input) => {
-                const created = await orgApi.createCompany(getToken(), input)
-                setSelectedId(created.id)
-                setMode('view')
-                reloadCompanies()
-              }}
-            />
+            <div className="rounded-[14px] border border-border bg-canvas/60 p-4">
+              <RecordForm
+                title="Perusahaan baru"
+                initial={emptyInput}
+                submitLabel="Simpan"
+                onCancel={() => setMode('view')}
+                onSubmit={async (input) => {
+                  const created = await orgApi.createCompany(getToken(), input)
+                  setSelectedId(created.id)
+                  setMode('view')
+                  reloadCompanies()
+                }}
+              />
+            </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {company && (
         <CompanyDetail
@@ -123,79 +144,105 @@ function CompanyDetail({
   onDeleted: () => void
 }) {
   const [tab, setTab] = useState<'sites' | 'departments'>('sites')
+  const baseId = useId()
   const tabs = [
     { id: 'sites', label: 'Site' },
     { id: 'departments', label: 'Departemen' },
   ] as const
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
-        <div>
-          <CardTitle className="text-base">{company.name}</CardTitle>
-          <p className="text-sm text-muted-foreground">Kode {company.code}</p>
+    <section className="rounded-[18px] border border-border bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div
+            aria-hidden="true"
+            className="flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-cobalt-tint text-primary"
+          >
+            <Building2 className="size-6" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold text-ink">{company.name}</h2>
+              <StatusPill tone={company.is_active ? 'success' : 'neutral'}>
+                {company.is_active ? 'Aktif' : 'Nonaktif'}
+              </StatusPill>
+            </div>
+            <p className="text-xs font-medium text-ink-secondary">
+              Kode <span className="font-mono font-semibold text-ink">{company.code}</span>
+            </p>
+          </div>
         </div>
         {!editing && (
           <Button size="sm" variant="outline" onClick={() => onEdit(true)}>
-            Ubah perusahaan
+            <Pencil aria-hidden="true" /> Ubah perusahaan
           </Button>
         )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {editing && (
-          <div className="max-w-md rounded-md border p-4">
-            <RecordForm
-              title="Ubah perusahaan"
-              initial={{ code: company.code, name: company.name, is_active: company.is_active }}
-              submitLabel="Simpan"
-              onCancel={() => onEdit(false)}
-              onSubmit={async (input) => {
-                await orgApi.updateCompany(getToken(), company, input)
-                onEdit(false)
-                onChanged()
-              }}
-              deleteLabel="Hapus perusahaan"
-              onDelete={async () => {
-                await orgApi.deleteCompany(getToken(), company)
-                onDeleted()
-              }}
-            />
-          </div>
-        )}
+      </div>
 
-        <div role="tablist" aria-label="Data organisasi" className="flex gap-1 border-b">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              id={`tab-${t.id}`}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              aria-controls={tab === t.id ? `panel-${t.id}` : undefined}
-              tabIndex={tab === t.id ? 0 : -1}
-              className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm aria-selected:border-primary aria-selected:font-medium"
-              onClick={() => setTab(t.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  const next = tab === 'sites' ? 'departments' : 'sites'
-                  setTab(next)
-                  document.getElementById(`tab-${next}`)?.focus()
-                }
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
+      {editing && (
+        <div className="mt-4 max-w-md rounded-[14px] border border-border bg-canvas/60 p-4">
+          <RecordForm
+            key={`${company.id}-${company.version}`}
+            title="Ubah perusahaan"
+            initial={{ code: company.code, name: company.name, is_active: company.is_active }}
+            submitLabel="Simpan"
+            onCancel={() => onEdit(false)}
+            onSubmit={async (input) => {
+              await orgApi.updateCompany(getToken(), company, input)
+              onEdit(false)
+              onChanged()
+            }}
+            deleteLabel="Hapus perusahaan"
+            onDelete={async () => {
+              await orgApi.deleteCompany(getToken(), company)
+              onDeleted()
+            }}
+          />
         </div>
-        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-          {tab === 'sites' ? (
-            <SitesPanel getToken={getToken} company={company} />
-          ) : (
-            <DepartmentsPanel getToken={getToken} company={company} />
-          )}
-        </div>
-      </CardContent>
-    </Card>
+      )}
+
+      <div role="tablist" aria-label="Data organisasi" className="mt-5 flex gap-1 border-b border-border">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            id={`${baseId}-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls={tab === t.id ? `${baseId}-panel-${t.id}` : undefined}
+            tabIndex={tab === t.id ? 0 : -1}
+            className="-mb-px border-b-2 border-transparent px-4 py-2.5 text-[13px] font-semibold text-ink-secondary outline-none transition-colors hover:text-ink focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-selected:border-primary aria-selected:font-bold aria-selected:text-primary"
+            onClick={() => setTab(t.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault()
+                const next = tab === 'sites' ? 'departments' : 'sites'
+                setTab(next)
+                document.getElementById(`${baseId}-tab-${next}`)?.focus()
+              } else if (e.key === 'Home') {
+                e.preventDefault()
+                setTab('sites')
+                document.getElementById(`${baseId}-tab-sites`)?.focus()
+              } else if (e.key === 'End') {
+                e.preventDefault()
+                setTab('departments')
+                document.getElementById(`${baseId}-tab-departments`)?.focus()
+              }
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id={`${baseId}-panel-${tab}`} aria-labelledby={`${baseId}-tab-${tab}`} className="pt-4">
+        {tab === 'sites' ? (
+          <SitesPanel getToken={getToken} company={company} />
+        ) : (
+          <DepartmentsPanel getToken={getToken} company={company} />
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -208,24 +255,40 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
   const list = useMemo(() => (sites.kind === 'ok' ? sites.data : []), [sites])
   const roots = useMemo(() => buildTree(list, parentOfSite), [list])
   const selected = list.find((s) => s.id === selectedId) ?? null
+  const childCount = useMemo(
+    () => (selected ? list.filter((s) => s.parent_site_id === selected.id).length : 0),
+    [list, selected],
+  )
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(18rem,24rem)]">
-      <section aria-label="Pohon site" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="font-medium">Pohon site</h3>
+    <div className="grid gap-4 xl:grid-cols-[minmax(18rem,1.1fr)_minmax(18rem,1fr)]">
+      <section aria-label="Pohon site" className="space-y-3 rounded-[14px] border border-border bg-surface p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[14px] font-bold text-ink">Pohon site</h3>
+            {sites.kind === 'ok' && (
+              <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+                {list.length}
+              </span>
+            )}
+          </div>
           <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-            <Plus /> Tambah site
+            <Plus aria-hidden="true" /> Tambah site
           </Button>
         </div>
         <LoadStatus state={sites} onRetry={reload} />
         {sites.kind === 'ok' && list.length === 0 && (
-          <p className="text-sm text-muted-foreground">Belum ada site. Tambahkan kantor pusat lebih dulu.</p>
+          <p className="text-[13px] text-ink-secondary">Belum ada site. Tambahkan kantor pusat lebih dulu.</p>
         )}
         <TreeView
           roots={roots}
           selectedId={selectedId}
           label={`Site ${company.name}`}
+          meta={() => (
+            <span className="ml-auto shrink-0 rounded-[6px] bg-soft-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-ink-secondary">
+              SITE
+            </span>
+          )}
           onSelect={(id) => {
             setSelectedId(id)
             setCreating(false)
@@ -233,7 +296,7 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
         />
       </section>
 
-      <section aria-label="Detail site" className="rounded-md border p-4">
+      <section aria-label="Detail site" className="rounded-[14px] border border-border bg-canvas/50 p-4 sm:p-5">
         {creating ? (
           <SiteForm
             key={`new-${selectedId ?? ''}`}
@@ -249,29 +312,61 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
             }}
           />
         ) : selected ? (
-          <SiteForm
-            key={`${selected.id}-${selected.version}`}
-            title="Ubah site"
-            sites={list}
-            editing={selected}
-            initial={{
-              code: selected.code,
-              name: selected.name,
-              is_active: selected.is_active,
-              parent_site_id: selected.parent_site_id,
-            }}
-            onSubmit={async (input) => {
-              await orgApi.updateSite(getToken(), selected, input)
-              reload()
-            }}
-            onDelete={async () => {
-              await orgApi.deleteSite(getToken(), selected)
-              setSelectedId(null)
-              reload()
-            }}
-          />
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-[12px] border border-border bg-surface p-3.5">
+              <div
+                aria-hidden="true"
+                className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-cobalt-tint text-primary"
+              >
+                <MapPin className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="truncate text-[15px] font-bold text-ink">{selected.name}</p>
+                  <StatusPill tone={selected.is_active ? 'success' : 'neutral'}>
+                    {selected.is_active ? 'Aktif' : 'Nonaktif'}
+                  </StatusPill>
+                </div>
+                <p className="text-xs text-ink-secondary">
+                  {pathLabel(list, parentOfSite, selected.id)} ·{' '}
+                  <span className="font-mono font-semibold text-primary">{selected.code}</span>
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-[12px] border border-border bg-surface px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-ink-muted">Subsite Langsung</p>
+                <p className="font-mono text-lg font-bold text-ink">{childCount}</p>
+              </div>
+              <div className="rounded-[12px] border border-border bg-surface px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-ink-muted">Total Site</p>
+                <p className="font-mono text-lg font-bold text-ink">{list.length}</p>
+              </div>
+            </div>
+            <SiteForm
+              key={`${selected.id}-${selected.version}`}
+              title="Ubah site"
+              sites={list}
+              editing={selected}
+              initial={{
+                code: selected.code,
+                name: selected.name,
+                is_active: selected.is_active,
+                parent_site_id: selected.parent_site_id,
+              }}
+              onSubmit={async (input) => {
+                await orgApi.updateSite(getToken(), selected, input)
+                reload()
+              }}
+              onDelete={async () => {
+                await orgApi.deleteSite(getToken(), selected)
+                setSelectedId(null)
+                reload()
+              }}
+            />
+          </div>
         ) : (
-          <p className="text-sm text-muted-foreground">Pilih site di pohon untuk melihat atau mengubahnya.</p>
+          <p className="text-[13px] text-ink-secondary">Pilih site di pohon untuk melihat atau mengubahnya.</p>
         )}
       </section>
     </div>
@@ -343,58 +438,63 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
   const [editing, setEditing] = useState<Department | 'new' | null>(null)
   const list = departments.kind === 'ok' ? departments.data : []
 
+  const columns: Column<Department>[] = [
+    {
+      id: 'code',
+      header: 'Kode',
+      cell: (d) => <span className="font-mono text-xs font-semibold text-primary">{d.code}</span>,
+    },
+    {
+      id: 'name',
+      header: 'Nama',
+      cell: (d) => <span className="font-semibold text-ink">{d.name}</span>,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (d) => (
+        <StatusPill tone={d.is_active ? 'success' : 'neutral'}>{d.is_active ? 'Aktif' : 'Nonaktif'}</StatusPill>
+      ),
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      cell: (d) => (
+        <div className="text-right">
+          <Button size="sm" variant="ghost" aria-label={`Ubah ${d.name}`} onClick={() => setEditing(d)}>
+            Ubah
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(18rem,24rem)]">
+    <div className="grid gap-4 xl:grid-cols-[minmax(18rem,1.25fr)_minmax(18rem,1fr)]">
       <section aria-label="Daftar departemen" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="font-medium">Departemen</h3>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[14px] font-bold text-ink">Departemen</h3>
+            {departments.kind === 'ok' && (
+              <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+                {list.length}
+              </span>
+            )}
+          </div>
           <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
-            <Plus /> Tambah departemen
+            <Plus aria-hidden="true" /> Tambah departemen
           </Button>
         </div>
         <LoadStatus state={departments} onRetry={reload} />
         {departments.kind === 'ok' && list.length === 0 && (
-          <p className="text-sm text-muted-foreground">Belum ada departemen.</p>
+          <p className="text-[13px] text-ink-secondary">Belum ada departemen.</p>
         )}
         {list.length > 0 && (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th scope="col" className="py-2 font-medium">
-                  Kode
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  Nama
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  Status
-                </th>
-                <th scope="col" className="py-2">
-                  <span className="sr-only">Aksi</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((d) => (
-                <tr key={d.id} className="border-b last:border-0">
-                  <td className="py-2">{d.code}</td>
-                  <td className="py-2">{d.name}</td>
-                  <td className="py-2">
-                    <Badge variant={d.is_active ? 'default' : 'secondary'}>{d.is_active ? 'Aktif' : 'Nonaktif'}</Badge>
-                  </td>
-                  <td className="py-2 text-right">
-                    <Button size="sm" variant="ghost" aria-label={`Ubah ${d.name}`} onClick={() => setEditing(d)}>
-                      Ubah
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable caption={`Departemen ${company.name}`} columns={columns} rows={list} rowKey={(d) => d.id} />
         )}
       </section>
 
-      <section aria-label="Detail departemen" className="rounded-md border p-4">
+      <section aria-label="Detail departemen" className="rounded-[14px] border border-border bg-canvas/50 p-4 sm:p-5">
         {editing === 'new' ? (
           <RecordForm
             title="Departemen baru"
@@ -427,7 +527,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
             }}
           />
         ) : (
-          <p className="text-sm text-muted-foreground">Pilih departemen untuk mengubahnya, atau tambah yang baru.</p>
+          <p className="text-[13px] text-ink-secondary">Pilih departemen untuk mengubahnya, atau tambah yang baru.</p>
         )}
       </section>
     </div>

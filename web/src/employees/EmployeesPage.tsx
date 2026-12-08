@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { DataTable, type Column } from '@/components/DataTable'
+import { StatusPill } from '@/components/StatusPill'
+import { Button } from '@/components/ui/button'
 import { orgApi } from '@/org/api'
 import { inputClass } from '@/org/form'
 
@@ -65,8 +64,8 @@ export function EmployeesPage({ token }: { token: string }) {
 
   if (error) {
     return (
-      <div className="space-y-2">
-        <p role="alert" className="text-sm text-destructive">
+      <div className="space-y-2 rounded-[14px] border border-danger-outline bg-tone-danger-bg p-4">
+        <p role="alert" className="text-[13px] font-medium text-tone-danger-fg">
           {error}
         </p>
         <Button
@@ -84,13 +83,17 @@ export function EmployeesPage({ token }: { token: string }) {
   }
   if (!basics) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-[13px] text-ink-secondary">
         Memuat…
       </p>
     )
   }
   if (!basics.canManage) {
-    return <p className="text-sm text-muted-foreground">Anda tidak punya izin untuk melihat data pegawai.</p>
+    return (
+      <div className="rounded-[18px] border border-border bg-surface p-5">
+        <p className="text-[13px] text-ink-secondary">Anda tidak punya izin untuk melihat data pegawai.</p>
+      </div>
+    )
   }
   return <Directory getToken={getToken} basics={basics} />
 }
@@ -191,49 +194,85 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
   const nameOf = (rows: { id: string; name: string }[], id: string) => rows.find((r) => r.id === id)?.name ?? '—'
   const loading = !list || list.key !== key
   const columns: Column<Employee>[] = [
-    { id: 'no', header: 'Nomor', cell: (e) => e.employee_no },
+    {
+      id: 'no',
+      header: 'NIP',
+      cell: (e) => <span className="font-mono text-xs font-semibold text-primary">{e.employee_no}</span>,
+    },
     {
       id: 'name',
       header: 'Nama',
       cell: (e) => (
-        <>
-          <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(e)}>
-            {e.name}
-          </button>
-          {!e.is_active && (
-            <Badge variant="secondary" className="ml-2">
-              Nonaktif
-            </Badge>
-          )}
-        </>
+        <button
+          type="button"
+          className="rounded-sm text-left font-semibold text-ink outline-none transition-colors hover:text-primary hover:underline underline-offset-2 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={() => openForm(e)}
+        >
+          {e.name}
+        </button>
       ),
     },
-    { id: 'position', header: 'Jabatan', cell: (e) => e.position || '—' },
-    { id: 'site', header: 'Site', cell: (e) => nameOf(reference.sites, e.site_id) },
-    { id: 'department', header: 'Departemen', cell: (e) => nameOf(reference.departments, e.department_id) },
-    { id: 'account', header: 'Akun', cell: (e) => (e.user ? 'Tertaut' : '—') },
+    {
+      id: 'position',
+      header: 'Jabatan / Departemen',
+      cell: (e) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium text-ink">{e.position || '—'}</p>
+          <p className="truncate text-xs text-ink-muted">{nameOf(reference.departments, e.department_id)}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'site',
+      header: 'Site',
+      cell: (e) => <span className="font-medium text-ink-secondary">{nameOf(reference.sites, e.site_id)}</span>,
+    },
+    {
+      id: 'account',
+      header: 'Akun Login',
+      cell: (e) =>
+        e.user ? (
+          <div className="min-w-0">
+            <p className="truncate font-mono text-xs font-semibold text-ink">{e.user.email}</p>
+            <p className="text-[11px] font-medium text-tone-success-fg">Tertaut</p>
+          </div>
+        ) : (
+          <span className="text-xs font-medium text-ink-muted">Tidak ditautkan</span>
+        ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (e) => (
+        <StatusPill tone={e.is_active ? 'success' : 'neutral'}>{e.is_active ? 'Aktif' : 'Nonaktif'}</StatusPill>
+      ),
+    },
   ]
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <label htmlFor={ids.search} className="text-sm font-medium">
+    <div className={open ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]' : 'space-y-4'}>
+      <div className="space-y-4 rounded-[18px] border border-border bg-surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[14rem] flex-1 space-y-1.5">
+            <label htmlFor={ids.search} className="block text-[13px] font-semibold text-ink">
               Cari nama atau nomor
             </label>
-            <input
-              id={ids.search}
-              type="search"
-              className={inputClass}
-              value={search}
-              maxLength={100}
-              autoComplete="off"
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input
+                id={ids.search}
+                type="search"
+                placeholder="Cari NIP, nama, jabatan…"
+                className={`${inputClass} pl-9`}
+                value={search}
+                maxLength={100}
+                autoComplete="off"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.company} className="text-sm font-medium">
+          <div className="min-w-[11rem] space-y-1.5">
+            <label htmlFor={ids.company} className="block text-[13px] font-semibold text-ink">
               Perusahaan
             </label>
             <select
@@ -250,8 +289,8 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
               ))}
             </select>
           </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.active} className="text-sm font-medium">
+          <div className="min-w-[9rem] space-y-1.5">
+            <label htmlFor={ids.active} className="block text-[13px] font-semibold text-ink">
               Status
             </label>
             <select
@@ -271,8 +310,8 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
         </div>
 
         {list?.error && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
+          <div className="space-y-2 rounded-[12px] border border-danger-outline bg-tone-danger-bg p-3">
+            <p role="alert" className="text-[13px] font-medium text-tone-danger-fg">
               {list.error}
             </p>
             <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
@@ -287,7 +326,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
           rowKey={(e) => e.id}
           loading={loading}
         />
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-[13px] text-ink-secondary">
           {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada pegawai yang cocok.' : ''}
         </p>
         {!loading && list.next && (
@@ -298,34 +337,39 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       </div>
 
       {open && (
-        <Card>
-          <CardContent>
-            <div ref={panelRef} tabIndex={-1} className="space-y-4">
-              <p role="status" className="text-sm text-muted-foreground">
-                {notice}
-              </p>
-              <EmployeeForm
-                key={open.target === 'new' ? `new:${open.seq}` : `${open.seq}:${open.target.id}:${open.target.version}`}
+        <section className="self-start rounded-[18px] border border-border bg-surface p-5">
+          <div ref={panelRef} tabIndex={-1} className="space-y-4 outline-none">
+            <p
+              role="status"
+              className={
+                notice
+                  ? 'rounded-[11px] border border-border bg-canvas px-3 py-2 text-xs font-semibold text-ink-secondary'
+                  : 'sr-only'
+              }
+            >
+              {notice}
+            </p>
+            <EmployeeForm
+              key={open.target === 'new' ? `new:${open.seq}` : `${open.seq}:${open.target.id}:${open.target.version}`}
+              getToken={getToken}
+              reference={reference}
+              employee={open.target === 'new' ? null : open.target}
+              defaultCompanyId={filter.companyId}
+              onSaved={(e) => show(open.seq, e, 'Tersimpan.')}
+              onStale={(id) => void refresh(open.seq, id)}
+              onCancel={closeForm}
+            />
+            {canLink && open.target !== 'new' && (
+              <AccountLink
+                key={`${open.seq}:${open.target.id}`}
                 getToken={getToken}
-                reference={reference}
-                employee={open.target === 'new' ? null : open.target}
-                defaultCompanyId={filter.companyId}
-                onSaved={(e) => show(open.seq, e, 'Tersimpan.')}
+                employee={open.target}
+                onChanged={(e) => show(open.seq, e, 'Tautan akun diperbarui.')}
                 onStale={(id) => void refresh(open.seq, id)}
-                onCancel={closeForm}
               />
-              {canLink && open.target !== 'new' && (
-                <AccountLink
-                  key={`${open.seq}:${open.target.id}`}
-                  getToken={getToken}
-                  employee={open.target}
-                  onChanged={(e) => show(open.seq, e, 'Tautan akun diperbarui.')}
-                  onStale={(id) => void refresh(open.seq, id)}
-                />
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            )}
+          </div>
+        </section>
       )}
     </div>
   )

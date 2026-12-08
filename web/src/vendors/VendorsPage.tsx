@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
+import { DataTable, type Column } from '@/components/DataTable'
+import { StatusPill } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { employeeApi } from '@/employees/api'
 import { ApiError } from '@/org/api'
 import { inputClass } from '@/org/form'
 
-import { DataTable, type Column } from '@/components/DataTable'
 import { roleLabels, vendorApi, vendorErrorMessage, type Vendor, type VendorFilter, type VendorInput } from './api'
 import { VendorForm } from './VendorForm'
 
@@ -168,54 +167,98 @@ export function VendorsPage({ token }: { token: string }) {
     })
 
   const loading = !list || list.key !== key
+  const showTaxId = list?.items.some((v) => v.tax_id) ?? false
   const showContact = list?.items.some((v) => v.contact) ?? false
   const columns: Column<Vendor>[] = [
     {
       id: 'name',
       header: 'Nama',
+      cell: (v) =>
+        canManage ? (
+          <button
+            type="button"
+            className="rounded-sm text-left font-semibold text-ink outline-none transition-colors hover:text-primary hover:underline underline-offset-2 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            onClick={() => openForm(v)}
+          >
+            {v.name}
+          </button>
+        ) : (
+          <span className="font-semibold text-ink">{v.name}</span>
+        ),
+    },
+    ...(showTaxId
+      ? [
+          {
+            id: 'tax_id',
+            header: 'NPWP',
+            cell: (v: Vendor) =>
+              v.tax_id ? (
+                <span className="font-mono text-xs font-semibold text-primary">{v.tax_id}</span>
+              ) : (
+                <span className="text-xs text-ink-muted">—</span>
+              ),
+          },
+        ]
+      : []),
+    {
+      id: 'roles',
+      header: 'Peran',
       cell: (v) => (
-        <>
-          {canManage ? (
-            <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(v)}>
-              {v.name}
-            </button>
-          ) : (
-            v.name
-          )}
-          {!v.is_active && (
-            <Badge variant="secondary" className="ml-2">
-              Nonaktif
-            </Badge>
-          )}
-        </>
+        <div className="flex flex-wrap gap-1.5">
+          {v.roles.map((r) => (
+            <StatusPill key={r} tone={r === 'SUPPLIER' ? 'info' : 'neutral'}>
+              {r === 'SUPPLIER' ? 'SUPPLIER' : 'JASA'}
+            </StatusPill>
+          ))}
+        </div>
       ),
     },
-    { id: 'roles', header: 'Peran', cell: (v) => v.roles.map((r) => roleLabels[r]).join(', ') },
     ...(showContact
-      ? [{ id: 'contact', header: 'Kontak', cell: (v: Vendor) => [v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—' }]
+      ? [
+          {
+            id: 'contact',
+            header: 'Kontak',
+            cell: (v: Vendor) => (
+              <span className="font-medium text-ink-secondary">
+                {[v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—'}
+              </span>
+            ),
+          },
+        ]
       : []),
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (v) => (
+        <StatusPill tone={v.is_active ? 'success' : 'neutral'}>{v.is_active ? 'Aktif' : 'Nonaktif'}</StatusPill>
+      ),
+    },
   ]
 
   return (
-    <div className={open ? 'grid gap-4 lg:grid-cols-[1fr_22rem]' : 'grid gap-4'}>
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <label htmlFor={ids.search} className="text-sm font-medium">
+    <div className={open ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]' : 'space-y-4'}>
+      <div className="space-y-4 rounded-[18px] border border-border bg-surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[14rem] flex-1 space-y-1.5">
+            <label htmlFor={ids.search} className="block text-[13px] font-semibold text-ink">
               Cari nama
             </label>
-            <input
-              id={ids.search}
-              type="search"
-              className={inputClass}
-              value={search}
-              maxLength={100}
-              autoComplete="off"
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input
+                id={ids.search}
+                type="search"
+                placeholder="Cari nama vendor, NPWP…"
+                className={`${inputClass} pl-9`}
+                value={search}
+                maxLength={100}
+                autoComplete="off"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.role} className="text-sm font-medium">
+          <div className="min-w-[11rem] space-y-1.5">
+            <label htmlFor={ids.role} className="block text-[13px] font-semibold text-ink">
               Peran
             </label>
             <select
@@ -232,8 +275,8 @@ export function VendorsPage({ token }: { token: string }) {
               ))}
             </select>
           </div>
-          <div className="space-y-1">
-            <label htmlFor={ids.active} className="text-sm font-medium">
+          <div className="min-w-[9rem] space-y-1.5">
+            <label htmlFor={ids.active} className="block text-[13px] font-semibold text-ink">
               Status
             </label>
             <select
@@ -254,12 +297,19 @@ export function VendorsPage({ token }: { token: string }) {
           )}
         </div>
 
-        <p role="status" className="text-sm text-muted-foreground">
+        <p
+          role="status"
+          className={
+            notice
+              ? 'rounded-[11px] border border-border bg-canvas px-3 py-2 text-[13px] font-medium text-ink-secondary'
+              : 'sr-only'
+          }
+        >
           {notice}
         </p>
         {permError && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
+          <div className="space-y-2 rounded-[12px] border border-danger-outline bg-tone-danger-bg p-3">
+            <p role="alert" className="text-[13px] font-medium text-tone-danger-fg">
               Gagal memeriksa izin. {permError}
             </p>
             <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
@@ -268,8 +318,8 @@ export function VendorsPage({ token }: { token: string }) {
           </div>
         )}
         {list?.error && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
+          <div className="space-y-2 rounded-[12px] border border-danger-outline bg-tone-danger-bg p-3">
+            <p role="alert" className="text-[13px] font-medium text-tone-danger-fg">
               {list.error}
             </p>
             <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
@@ -284,7 +334,7 @@ export function VendorsPage({ token }: { token: string }) {
           rowKey={(v) => v.id}
           loading={loading}
         />
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-[13px] text-ink-secondary">
           {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada vendor yang cocok.' : ''}
         </p>
         {!loading && list.next && (
@@ -295,19 +345,17 @@ export function VendorsPage({ token }: { token: string }) {
       </div>
 
       {open && (
-        <Card className="self-start">
-          <CardContent>
-            <div ref={panelRef} tabIndex={-1}>
-              <VendorForm
-                key={open.seq}
-                initial={open.target === 'new' ? null : open.target}
-                onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
-                onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
-                onCancel={close}
-              />
-            </div>
-          </CardContent>
-        </Card>
+        <section className="self-start rounded-[18px] border border-border bg-surface p-5">
+          <div ref={panelRef} tabIndex={-1} className="outline-none">
+            <VendorForm
+              key={open.seq}
+              initial={open.target === 'new' ? null : open.target}
+              onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
+              onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
+              onCancel={close}
+            />
+          </div>
+        </section>
       )}
     </div>
   )

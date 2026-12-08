@@ -1,10 +1,9 @@
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { LoadStatus } from '@/components/load'
+import { StatusPill, type StatusTone } from '@/components/StatusPill'
+import { Button } from '@/components/ui/button'
 import { useLoad } from '@/components/useLoad'
 import { ApiError, type FieldErrors } from '@/org/api'
 import { inputClass } from '@/org/form'
@@ -13,6 +12,12 @@ import { configApi, configErrorMessage, configFieldMessage, kindLabels, type Fai
 
 // What to add under a code of this kind (symptom → cause → action).
 const childKind: Partial<Record<FailureKind, FailureKind>> = { SYMPTOM: 'CAUSE', CAUSE: 'ACTION' }
+
+const kindTone: Record<FailureKind, StatusTone> = {
+  SYMPTOM: 'warning',
+  CAUSE: 'danger',
+  ACTION: 'info',
+}
 
 type Open = { mode: 'new'; kind: FailureKind; parent: FailureCode | null } | { mode: 'edit'; code: FailureCode }
 
@@ -35,37 +40,6 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
     reload()
   }
 
-  const node = (c: FailureCode) => (
-    <li key={c.id} className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2 py-1">
-        <span className="text-xs text-muted-foreground">{kindLabels[c.kind]}</span>
-        <code className="text-xs">{c.code}</code>
-        <span className="font-medium">{c.name}</span>
-        {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
-        {canManage && (
-          <span className="ml-auto flex gap-1">
-            {childKind[c.kind] && (
-              <Button
-                size="xs"
-                variant="outline"
-                aria-label={`Tambah ${kindLabels[childKind[c.kind]!].toLowerCase()} untuk ${c.name}`}
-                onClick={() => setOpen({ mode: 'new', kind: childKind[c.kind]!, parent: c })}
-              >
-                <Plus aria-hidden="true" />
-                {kindLabels[childKind[c.kind]!]}
-              </Button>
-            )}
-            <Button size="xs" variant="outline" aria-label={`Ubah ${c.name}`} onClick={() => setOpen({ mode: 'edit', code: c })}>
-              Ubah
-            </Button>
-          </span>
-        )}
-      </div>
-      {open && formFor(open, c)}
-      {(children.get(c.id)?.length ?? 0) > 0 && <ul className="ml-4 border-l pl-3">{children.get(c.id)!.map(node)}</ul>}
-    </li>
-  )
-
   // The form opens right under the code it belongs to.
   const formFor = (o: Open, at: FailureCode | null) => {
     const anchor = o.mode === 'edit' ? o.code.id : (o.parent?.id ?? null)
@@ -81,35 +55,104 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
     )
   }
 
+  const node = (c: FailureCode) => (
+    <li key={c.id} className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2.5 rounded-[10px] px-2.5 py-2 transition-colors hover:bg-canvas/70">
+        <code className="min-w-[4.5rem] font-mono text-xs font-semibold text-primary">{c.code}</code>
+        <StatusPill tone={kindTone[c.kind]}>{kindLabels[c.kind]}</StatusPill>
+        <span className="text-[13px] font-semibold text-ink">{c.name}</span>
+        {!c.is_active && (
+          <StatusPill tone="neutral" dot={false}>
+            Nonaktif
+          </StatusPill>
+        )}
+        {canManage && (
+          <span className="ml-auto flex flex-wrap gap-1.5">
+            {childKind[c.kind] && (
+              <Button
+                size="xs"
+                variant="outline"
+                aria-label={`Tambah ${kindLabels[childKind[c.kind]!].toLowerCase()} untuk ${c.name}`}
+                onClick={() => setOpen({ mode: 'new', kind: childKind[c.kind]!, parent: c })}
+              >
+                <Plus aria-hidden="true" />
+                {kindLabels[childKind[c.kind]!]}
+              </Button>
+            )}
+            <Button size="xs" variant="ghost" aria-label={`Ubah ${c.name}`} onClick={() => setOpen({ mode: 'edit', code: c })}>
+              Ubah
+            </Button>
+          </span>
+        )}
+      </div>
+      {open && formFor(open, c)}
+      {(children.get(c.id)?.length ?? 0) > 0 && (
+        <ul className="ml-5 space-y-1 border-l border-border pl-3.5">{children.get(c.id)!.map(node)}</ul>
+      )}
+    </li>
+  )
+
   const roots = children.get(null) ?? []
   return (
-    <Card>
-      <CardContent className="space-y-3 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Kode kerusakan</h2>
-            <p className="text-sm text-muted-foreground">
-              Gejala → penyebab → tindakan. Dipakai pada laporan kerusakan dan work order. Kode yang punya turunan atau sudah dipakai
-              tidak bisa dihapus, cukup dinonaktifkan.
-            </p>
+    <section className="rounded-[18px] border border-border bg-surface p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-bold text-ink">Kode kerusakan</h2>
+            <div className="flex items-center gap-1.5">
+              <StatusPill tone="warning">GEJALA</StatusPill>
+              <span aria-hidden="true" className="text-xs text-ink-muted">
+                →
+              </span>
+              <StatusPill tone="danger">PENYEBAB</StatusPill>
+              <span aria-hidden="true" className="text-xs text-ink-muted">
+                →
+              </span>
+              <StatusPill tone="info">TINDAKAN</StatusPill>
+            </div>
           </div>
-          {canManage && (
-            <Button size="sm" onClick={() => setOpen({ mode: 'new', kind: 'SYMPTOM', parent: null })}>
-              <Plus aria-hidden="true" />
-              Tambah gejala
-            </Button>
-          )}
+          <p className="text-xs text-ink-secondary">
+            Gejala → penyebab → tindakan. Dipakai pada laporan kerusakan dan work order. Kode yang punya turunan atau sudah dipakai tidak bisa
+            dihapus, cukup dinonaktifkan.
+          </p>
         </div>
-        <LoadStatus state={state} onRetry={reload} />
-        {open && formFor(open, null)}
-        {state.kind === 'ok' && roots.length === 0 && <p className="text-sm text-muted-foreground">Belum ada kode kerusakan.</p>}
-        {roots.length > 0 && <ul className="rounded-md border bg-background px-3 py-1">{roots.map(node)}</ul>}
-      </CardContent>
-    </Card>
+        {canManage && (
+          <Button size="sm" onClick={() => setOpen({ mode: 'new', kind: 'SYMPTOM', parent: null })}>
+            <Plus aria-hidden="true" />
+            Tambah gejala
+          </Button>
+        )}
+      </div>
+      <LoadStatus state={state} onRetry={reload} />
+      {open && formFor(open, null)}
+      {state.kind === 'ok' && roots.length === 0 && (
+        <p className="text-[13px] text-ink-secondary">Belum ada kode kerusakan.</p>
+      )}
+      {roots.length > 0 && (
+        <div className="overflow-hidden rounded-[14px] border border-border bg-surface">
+          <div className="flex items-center gap-2.5 border-b border-border bg-canvas px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.04em] text-ink-secondary">
+            <span className="min-w-[4.5rem]">Kode</span>
+            <span className="min-w-[6.5rem]">Lapis</span>
+            <span>Deskripsi</span>
+          </div>
+          <ul className="space-y-1 p-2">{roots.map(node)}</ul>
+        </div>
+      )}
+    </section>
   )
 }
 
-function FailureCodeForm({ getToken, open, onDone, onCancel }: { getToken: () => string; open: Open; onDone: () => void; onCancel: () => void }) {
+function FailureCodeForm({
+  getToken,
+  open,
+  onDone,
+  onCancel,
+}: {
+  getToken: () => string
+  open: Open
+  onDone: () => void
+  onCancel: () => void
+}) {
   const initial = open.mode === 'edit' ? open.code : null
   const kind = open.mode === 'edit' ? open.code.kind : open.kind
   const [code, setCode] = useState(initial?.code ?? '')
@@ -153,33 +196,61 @@ function FailureCodeForm({ getToken, open, onDone, onCancel }: { getToken: () =>
   const label = initial ? `Ubah ${initial.name}` : `${kindLabels[kind]} baru`
 
   return (
-    <form aria-label={label} onSubmit={submit} className="my-2 space-y-3 rounded-md border bg-muted/30 p-3">
+    <form aria-label={label} onSubmit={submit} className="my-2 space-y-3.5 rounded-[14px] border border-border bg-canvas p-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-        <div className="space-y-1">
-          <label htmlFor={ids.code} className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor={ids.code} className="block text-[13px] font-semibold text-ink">
             Kode
           </label>
-          <input id={ids.code} className={inputClass} value={code} aria-invalid={err('code') ? true : undefined} onChange={(e) => setCode(e.target.value)} />
-          {err('code') && <p className="text-xs text-destructive">{err('code')}</p>}
+          <input
+            id={ids.code}
+            className={`${inputClass} font-mono`}
+            value={code}
+            aria-invalid={err('code') ? true : undefined}
+            aria-describedby={err('code') ? `${ids.code}-err` : undefined}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          {err('code') && (
+            <p id={`${ids.code}-err`} className="text-xs font-medium text-destructive">
+              {err('code')}
+            </p>
+          )}
         </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.name} className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor={ids.name} className="block text-[13px] font-semibold text-ink">
             Nama
           </label>
-          <input id={ids.name} className={inputClass} value={name} aria-invalid={err('name') ? true : undefined} onChange={(e) => setName(e.target.value)} />
-          {err('name') && <p className="text-xs text-destructive">{err('name')}</p>}
+          <input
+            id={ids.name}
+            className={inputClass}
+            value={name}
+            aria-invalid={err('name') ? true : undefined}
+            aria-describedby={err('name') ? `${ids.name}-err` : undefined}
+            onChange={(e) => setName(e.target.value)}
+          />
+          {err('name') && (
+            <p id={`${ids.name}-err`} className="text-xs font-medium text-destructive">
+              {err('name')}
+            </p>
+          )}
         </div>
       </div>
-      <label htmlFor={ids.active} className="flex items-center gap-2 text-sm">
-        <input id={ids.active} type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+      <label htmlFor={ids.active} className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+        <input
+          id={ids.active}
+          type="checkbox"
+          className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          checked={active}
+          onChange={(e) => setActive(e.target.checked)}
+        />
         Aktif
       </label>
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy}>
           Simpan
         </Button>
@@ -187,7 +258,7 @@ function FailureCodeForm({ getToken, open, onDone, onCancel }: { getToken: () =>
           Batal
         </Button>
         {initial && (
-          <Button type="button" size="sm" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          <Button type="button" size="sm" variant="dangerOutline" className="ml-auto" disabled={busy} onClick={remove}>
             Hapus
           </Button>
         )}

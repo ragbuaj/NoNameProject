@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { MapPin, Plus, Search, Warehouse } from 'lucide-react'
 
 import { LoadStatus } from '@/components/load'
-import { buildTree, pathLabel, subtreeIds } from '@/components/tree/tree'
+import { StatusPill } from '@/components/StatusPill'
+import { buildTree, pathLabel, subtreeIds, type TreeNode } from '@/components/tree/tree'
 import { TreeSelect } from '@/components/tree/TreeSelect'
 import { TreeView } from '@/components/tree/TreeView'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLoad } from '@/components/useLoad'
 import { orgApi, type Site } from '@/org/api'
 import { inputClass } from '@/org/form'
@@ -17,6 +16,18 @@ import { locationApi, locationTypes, parentOfLocation, type Location, type Locat
 
 const parentOfSite = (s: Site) => s.parent_site_id
 const typeLabel = (type: LocationType) => locationTypes.find((t) => t.value === type)?.label ?? type
+
+function filterTree(nodes: TreeNode<Location>[], query: string): TreeNode<Location>[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return nodes
+  const out: TreeNode<Location>[] = []
+  for (const n of nodes) {
+    const kids = filterTree(n.children, q)
+    const hit = n.item.name.toLowerCase().includes(q) || n.item.code.toLowerCase().includes(q)
+    if (hit || kids.length > 0) out.push({ ...n, children: kids })
+  }
+  return out
+}
 
 /** Master data → Lokasi: pick a company and a site, then edit its tree. */
 export function LocationsPage({ token }: { token: string }) {
@@ -38,30 +49,47 @@ export function LocationsPage({ token }: { token: string }) {
     <div className="space-y-4">
       <LoadStatus state={companies} onRetry={reloadCompanies} />
       {companies.kind === 'ok' && !company && (
-        <p className="text-sm text-muted-foreground">Belum ada perusahaan yang bisa Anda lihat.</p>
+        <p className="text-[13px] text-ink-secondary">Belum ada perusahaan yang bisa Anda lihat.</p>
       )}
       {company && (
-        <>
-          <div className="max-w-sm space-y-1">
-            <label htmlFor={selectId} className="text-sm font-medium">
-              Perusahaan
-            </label>
-            <select id={selectId} className={inputClass} value={company.id} onChange={(e) => setCompanyId(e.target.value)}>
-              {companyList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <CompanyLocations key={company.id} getToken={getToken} companyId={company.id} />
-        </>
+        <CompanyLocations
+          key={company.id}
+          getToken={getToken}
+          companyId={company.id}
+          companySelect={
+            <div className="space-y-1.5">
+              <label htmlFor={selectId} className="block text-[13px] font-semibold text-ink">
+                Perusahaan
+              </label>
+              <select
+                id={selectId}
+                className={inputClass}
+                value={company.id}
+                onChange={(e) => setCompanyId(e.target.value)}
+              >
+                {companyList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
+        />
       )}
     </div>
   )
 }
 
-function CompanyLocations({ getToken, companyId }: { getToken: () => string; companyId: string }) {
+function CompanyLocations({
+  getToken,
+  companyId,
+  companySelect,
+}: {
+  getToken: () => string
+  companyId: string
+  companySelect: React.ReactNode
+}) {
   const fetchSites = useCallback((signal: AbortSignal) => orgApi.listSites(getToken(), companyId, signal), [getToken, companyId])
   const [sites, reload] = useLoad(fetchSites)
   const [siteId, setSiteId] = useState<string | null>(null)
@@ -73,25 +101,29 @@ function CompanyLocations({ getToken, companyId }: { getToken: () => string; com
 
   return (
     <>
-      <LoadStatus state={sites} onRetry={reload} />
-      {sites.kind === 'ok' && !site && <p className="text-sm text-muted-foreground">Belum ada site yang bisa Anda lihat.</p>}
-      {site && (
-        <>
-          <div className="max-w-sm space-y-1">
-            <label htmlFor={selectId} className="text-sm font-medium">
-              Site
-            </label>
-            <TreeSelect
-              id={selectId}
-              items={list}
-              parentOf={parentOfSite}
-              value={site.id}
-              onChange={setSiteId}
-            />
+      <div className="rounded-[18px] border border-border bg-surface p-4 sm:p-5">
+        <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+          {companySelect}
+          <div className="space-y-1.5">
+            {site ? (
+              <>
+                <label htmlFor={selectId} className="block text-[13px] font-semibold text-ink">
+                  Site
+                </label>
+                <TreeSelect id={selectId} items={list} parentOf={parentOfSite} value={site.id} onChange={setSiteId} />
+              </>
+            ) : (
+              <div className="pt-6">
+                <LoadStatus state={sites} onRetry={reload} />
+                {sites.kind === 'ok' && !site && (
+                  <p className="text-[13px] text-ink-secondary">Belum ada site yang bisa Anda lihat.</p>
+                )}
+              </div>
+            )}
           </div>
-          <SiteLocations key={site.id} getToken={getToken} site={site} />
-        </>
-      )}
+        </div>
+      </div>
+      {site && <SiteLocations key={site.id} getToken={getToken} site={site} />}
     </>
   )
 }
@@ -101,70 +133,158 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
   const [locations, reload] = useLoad(fetchLocations)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [search, setSearch] = useState('')
+  const searchId = useId()
 
   const list = useMemo(() => (locations.kind === 'ok' ? locations.data : []), [locations])
   const roots = useMemo(() => buildTree(list, parentOfLocation), [list])
+  const visibleRoots = useMemo(() => filterTree(roots, search), [roots, search])
   const selected = list.find((l) => l.id === selectedId) ?? null
 
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-base">Pohon lokasi</CardTitle>
-        <Button size="sm" variant="outline" disabled={locations.kind !== 'ok'} onClick={() => setCreating(true)}>
-          <Plus /> Tambah lokasi
-        </Button>
-      </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(18rem,24rem)]">
-        <section aria-label="Pohon lokasi" className="space-y-3">
-          <LoadStatus state={locations} onRetry={reload} />
-          {locations.kind === 'ok' && list.length === 0 && (
-            <p className="text-sm text-muted-foreground">Belum ada lokasi. Tambahkan gedung atau gudang lebih dulu.</p>
-          )}
-          {roots.length > 0 && (
-            <TreeView
-              roots={roots}
-              selectedId={selectedId}
-              label={`Lokasi ${site.name}`}
-              meta={(l) => (
-                <Badge variant="outline" className="shrink-0">
-                  {typeLabel(l.type)}
-                </Badge>
-              )}
-              onSelect={(id) => {
-                setSelectedId(id)
-                setCreating(false)
-              }}
-            />
-          )}
-        </section>
+  const warehouseCount = useMemo(() => list.filter((l) => l.type === 'GUDANG').length, [list])
+  const directChildren = useMemo(
+    () => (selected ? list.filter((l) => l.parent_location_id === selected.id).length : 0),
+    [list, selected],
+  )
 
-        <section aria-label="Detail lokasi" className="rounded-md border p-4">
-          {creating ? (
-            <LocationForm
-              key={`new-${selectedId ?? ''}`}
-              title="Lokasi baru"
-              locations={list}
-              initial={{
-                code: '',
-                name: '',
-                is_active: true,
-                type: selected ? 'RUANGAN' : 'GEDUNG',
-                parent_location_id: selected?.id ?? null,
-              }}
-              onCancel={() => setCreating(false)}
-              onSubmit={async (input) => {
-                const created = await locationApi.create(getToken(), site.id, input)
-                setCreating(false)
-                setSelectedId(created.id)
-                reload()
-              }}
-            />
-          ) : selected ? (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {pathLabel(list, parentOfLocation, selected.id)} ·{' '}
-                {selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}
-              </p>
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(20rem,440px)_minmax(0,1fr)]">
+      <section aria-label="Pohon lokasi" className="self-start rounded-[18px] border border-border bg-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-bold text-ink">Pohon lokasi</h2>
+            {locations.kind === 'ok' && (
+              <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+                {list.length}
+              </span>
+            )}
+          </div>
+          <Button size="sm" disabled={locations.kind !== 'ok'} onClick={() => setCreating(true)}>
+            <Plus aria-hidden="true" /> Tambah lokasi
+          </Button>
+        </div>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+          <input
+            id={searchId}
+            type="search"
+            aria-label="Cari lokasi"
+            placeholder="Cari lokasi…"
+            className={`${inputClass} h-10 pl-9`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        <LoadStatus state={locations} onRetry={reload} />
+        {locations.kind === 'ok' && list.length === 0 && (
+          <p className="text-[13px] text-ink-secondary">Belum ada lokasi. Tambahkan gedung atau gudang lebih dulu.</p>
+        )}
+        {locations.kind === 'ok' && list.length > 0 && visibleRoots.length === 0 && (
+          <p className="text-[13px] text-ink-secondary">Tidak ada lokasi yang cocok dengan pencarian.</p>
+        )}
+        {visibleRoots.length > 0 && (
+          <TreeView
+            key={search.trim() ? 'filtered' : 'all'}
+            roots={visibleRoots}
+            selectedId={selectedId}
+            label={`Lokasi ${site.name}`}
+            meta={(l) => {
+              const isWarehouse = l.type === 'GUDANG'
+              return (
+                <span
+                  className={
+                    isWarehouse
+                      ? 'ml-auto shrink-0 rounded-[6px] bg-cobalt-tint px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-primary'
+                      : 'ml-auto shrink-0 rounded-[6px] bg-soft-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-ink-secondary'
+                  }
+                >
+                  {typeLabel(l.type)}
+                </span>
+              )
+            }}
+            onSelect={(id) => {
+              setSelectedId(id)
+              setCreating(false)
+            }}
+          />
+        )}
+      </section>
+
+      <section aria-label="Detail lokasi" className="self-start rounded-[18px] border border-border bg-surface p-5">
+        {creating ? (
+          <LocationForm
+            key={`new-${selectedId ?? ''}`}
+            title="Lokasi baru"
+            locations={list}
+            initial={{
+              code: '',
+              name: '',
+              is_active: true,
+              type: selected ? 'RUANGAN' : 'GEDUNG',
+              parent_location_id: selected?.id ?? null,
+            }}
+            onCancel={() => setCreating(false)}
+            onSubmit={async (input) => {
+              const created = await locationApi.create(getToken(), site.id, input)
+              setCreating(false)
+              setSelectedId(created.id)
+              reload()
+            }}
+          />
+        ) : selected ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-start gap-3.5">
+              <div
+                aria-hidden="true"
+                className={
+                  selected.type === 'GUDANG' || selected.warehouse_location_id
+                    ? 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-cobalt-tint text-primary'
+                    : 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-soft-surface text-ink-secondary'
+                }
+              >
+                {selected.type === 'GUDANG' || selected.warehouse_location_id ? (
+                  <Warehouse className="size-6" />
+                ) : (
+                  <MapPin className="size-6" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xl font-bold text-ink">{selected.name}</h3>
+                  <StatusPill tone={selected.type === 'GUDANG' ? 'info' : 'neutral'} dot={false}>
+                    {typeLabel(selected.type)}
+                  </StatusPill>
+                  {!selected.is_active && <StatusPill tone="neutral">Nonaktif</StatusPill>}
+                </div>
+                <p className="text-xs font-medium text-ink-secondary">
+                  {pathLabel(list, parentOfLocation, selected.id)} ·{' '}
+                  {selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-[12px] bg-canvas px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-ink-muted">Kode Lokasi</p>
+                <p className="mt-0.5 truncate font-mono text-[15px] font-bold text-primary">{selected.code}</p>
+              </div>
+              <div className="rounded-[12px] bg-canvas px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-ink-muted">Sublokasi Langsung</p>
+                <p className="mt-0.5 font-mono text-[15px] font-bold text-ink">{directChildren}</p>
+              </div>
+              <div className="rounded-[12px] bg-canvas px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-ink-muted">Gudang di Site</p>
+                <p className="mt-0.5 font-mono text-[15px] font-bold text-ink">{warehouseCount}</p>
+              </div>
+              <div className="rounded-[12px] bg-canvas px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-ink-muted">Simpan Stok</p>
+                <p className="mt-0.5 text-[15px] font-bold text-ink">{selected.warehouse_location_id ? 'Ya' : 'Tidak'}</p>
+              </div>
+            </div>
+
+            <div className="border-t border-border pt-5">
               <LocationForm
                 key={`${selected.id}-${selected.version}`}
                 title="Ubah lokasi"
@@ -188,12 +308,17 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 }}
               />
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Pilih lokasi di pohon untuk melihat atau mengubahnya.</p>
-          )}
-        </section>
-      </CardContent>
-    </Card>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-2 py-6">
+            <p className="text-[14px] font-semibold text-ink">Belum ada lokasi terpilih</p>
+            <p className="text-[13px] text-ink-secondary">
+              Pilih lokasi di pohon sebelah kiri untuk melihat ringkasan dan mengubahnya, atau klik Tambah lokasi.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
 
@@ -214,7 +339,7 @@ function LocationForm({
   onCancel?: () => void
   onDelete?: () => Promise<void>
 }) {
-  // A location cannot move under itself or its descendants; the server
+  // A location cannot move under itself or its own descendants; the server
   // refuses that too, this only keeps them out of the list.
   const blocked = useMemo(
     () => (editing ? subtreeIds(locations, parentOfLocation, editing.id) : new Set<string>()),

@@ -72,22 +72,22 @@ export function AccountLink({
   }
 
   return (
-    <section aria-labelledby={headingId} className="space-y-2 border-t pt-4">
-      <h3 id={headingId} className="font-medium">
+    <section aria-labelledby={headingId} className="space-y-3 border-t border-border pt-4">
+      <h3 id={headingId} className="text-[14px] font-bold text-ink">
         Akun pengguna
       </h3>
       {employee.user ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm">{userLabel(employee.user)}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-canvas px-3 py-2.5">
+          <p className="font-mono text-xs font-semibold text-ink">{userLabel(employee.user)}</p>
           <Button size="sm" variant="outline" disabled={busy} onClick={unlink}>
             Lepas tautan
           </Button>
         </div>
       ) : !employee.is_active ? (
-        <p className="text-sm text-muted-foreground">Pegawai nonaktif tidak bisa ditautkan.</p>
+        <p className="text-[13px] text-ink-secondary">Pegawai nonaktif tidak bisa ditautkan.</p>
       ) : (
         <div className="space-y-2">
-          <label htmlFor={selectId} className="text-sm">
+          <label htmlFor={selectId} className="block text-[13px] font-semibold text-ink">
             Akun yang belum tertaut
           </label>
           <select id={selectId} className={inputClass} value={userId} onChange={(e) => setUserId(e.target.value)}>
@@ -108,7 +108,7 @@ export function AccountLink({
         </div>
       )}
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}

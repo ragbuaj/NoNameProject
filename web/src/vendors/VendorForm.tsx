@@ -89,7 +89,7 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
 
   return (
     <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 id={headingId} className="font-medium">
+      <h2 id={headingId} className="text-[15px] font-bold text-ink">
         {initial ? 'Ubah vendor' : 'Vendor baru'}
       </h2>
       {/* Nothing typed during a save would be kept, so inputs are locked. */}
@@ -106,23 +106,25 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
             />
           )}
         </Field>
-        <fieldset className="space-y-1" aria-describedby={errors.roles ? rolesErrorId : undefined}>
-          <legend className="text-sm font-medium">Peran</legend>
-          {roles.map((role) => (
-            <label key={role} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4"
-                aria-invalid={Boolean(errors.roles)}
-                aria-describedby={errors.roles ? rolesErrorId : undefined}
-                checked={value.roles.includes(role)}
-                onChange={(e) => toggleRole(role, e.target.checked)}
-              />
-              {roleLabels[role]}
-            </label>
-          ))}
+        <fieldset className="space-y-2 rounded-[12px] border border-border bg-canvas/50 p-3.5" aria-describedby={errors.roles ? rolesErrorId : undefined}>
+          <legend className="px-1 text-[13px] font-semibold text-ink">Peran</legend>
+          <div className="space-y-2">
+            {roles.map((role) => (
+              <label key={role} className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+                <input
+                  type="checkbox"
+                  className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  aria-invalid={Boolean(errors.roles)}
+                  aria-describedby={errors.roles ? rolesErrorId : undefined}
+                  checked={value.roles.includes(role)}
+                  onChange={(e) => toggleRole(role, e.target.checked)}
+                />
+                {roleLabels[role]}
+              </label>
+            ))}
+          </div>
           {errors.roles && (
-            <p id={rolesErrorId} className="text-sm text-destructive">
+            <p id={rolesErrorId} className="text-xs font-medium text-destructive">
               {vendorFieldMessage('roles', errors.roles)}
             </p>
           )}
@@ -131,7 +133,7 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
           {(p) => (
             <input
               {...p}
-              className={inputClass}
+              className={`${inputClass} font-mono`}
               value={value.tax_id}
               maxLength={40}
               autoComplete="off"
@@ -139,17 +141,17 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
             />
           )}
         </Field>
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">Kontak</legend>
-          <p className="text-xs text-muted-foreground">Cukup satu kontak kerja. Jangan isi data pribadi lain.</p>
+        <fieldset className="space-y-3 rounded-[12px] border border-border bg-canvas/50 p-3.5">
+          <legend className="px-1 text-[13px] font-semibold text-ink">Kontak</legend>
+          <p className="text-xs text-ink-muted">Cukup satu kontak kerja. Jangan isi data pribadi lain.</p>
           {contact('name', 'Nama kontak', 100)}
           {contact('phone', 'Telepon', 30, 'tel')}
           {contact('email', 'Email', 254, 'email')}
         </fieldset>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
           <input
             type="checkbox"
-            className="size-4"
+            className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             checked={value.is_active}
             onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
           />
@@ -158,11 +160,11 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
       </fieldset>
 
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         <Button type="submit" disabled={busy}>
           {busy ? 'Menyimpan…' : 'Simpan'}
         </Button>
@@ -170,7 +172,7 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
           Batal
         </Button>
         {onDelete && (
-          <Button type="button" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          <Button type="button" variant="dangerOutline" className="ml-auto" disabled={busy} onClick={remove}>
             Hapus
           </Button>
         )}

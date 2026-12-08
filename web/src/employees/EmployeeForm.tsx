@@ -95,12 +95,12 @@ export function EmployeeForm({
     }
   }
 
-  const text = (field: 'employee_no' | 'name' | 'position', label: string, max: number) => (
+  const text = (field: 'employee_no' | 'name' | 'position', label: string, max: number, mono = false) => (
     <Field label={label} error={errors[field]} errorText={employeeFieldMessage(field, errors[field])}>
       {(p) => (
         <input
           {...p}
-          className={inputClass}
+          className={mono ? `${inputClass} font-mono` : inputClass}
           value={value[field]}
           maxLength={max}
           autoComplete="off"
@@ -141,8 +141,8 @@ export function EmployeeForm({
   )
 
   return (
-    <form ref={formRef} onSubmit={(e) => void submit(e)} aria-labelledby={headingId} className="space-y-3" noValidate>
-      <h2 id={headingId} className="font-medium">
+    <form ref={formRef} onSubmit={(e) => void submit(e)} aria-labelledby={headingId} className="space-y-3.5" noValidate>
+      <h2 id={headingId} className="text-[15px] font-bold text-ink">
         {employee ? 'Ubah pegawai' : 'Tambah pegawai'}
       </h2>
       <Field label="Perusahaan" error={errors.company_id} hint={employee ? 'Tidak bisa diganti.' : undefined}>
@@ -168,24 +168,24 @@ export function EmployeeForm({
       </Field>
       {pick('site_id', 'Site', reference.sites)}
       {pick('department_id', 'Departemen', reference.departments)}
-      {text('employee_no', 'Nomor induk', 50)}
+      {text('employee_no', 'Nomor induk', 50, true)}
       {text('name', 'Nama', 200)}
       {text('position', 'Jabatan', 100)}
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
         <input
           type="checkbox"
-          className="size-4"
+          className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           checked={value.is_active}
           onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
         />
         Aktif
       </label>
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex gap-2 pt-1">
         <Button type="submit" disabled={busy}>
           {busy ? 'Menyimpan…' : 'Simpan'}
         </Button>

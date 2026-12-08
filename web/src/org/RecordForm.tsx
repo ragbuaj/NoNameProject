@@ -19,13 +19,13 @@ export function Field({ label, error, errorText, hint, children }: FieldProps) {
   const msgId = `${id}-msg`
   const message = (error ? (errorText ?? fieldMessage(error)) : undefined) ?? hint
   return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-sm font-medium">
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-[13px] font-semibold text-ink">
         {label}
       </label>
       {children({ id, 'aria-invalid': Boolean(error), 'aria-describedby': message ? msgId : undefined })}
       {message && (
-        <p id={msgId} className={error ? 'text-sm text-destructive' : 'text-xs text-muted-foreground'}>
+        <p id={msgId} className={error ? 'text-xs font-medium text-destructive' : 'text-xs text-ink-muted'}>
           {message}
         </p>
       )}
@@ -101,50 +101,52 @@ export function RecordForm<T extends CompanyInput>({
   }
 
   return (
-    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-3" noValidate>
-      <h3 id={headingId} className="font-medium">
+    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
+      <h3 id={headingId} className="text-[15px] font-bold text-ink">
         {title}
       </h3>
-      <Field label="Kode" error={errors.code} hint="Contoh: JKT-01">
-        {(p) => (
+      <div className="space-y-3.5">
+        <Field label="Kode" error={errors.code} hint="Contoh: JKT-01">
+          {(p) => (
+            <input
+              {...p}
+              className={`${inputClass} font-mono`}
+              value={value.code}
+              maxLength={50}
+              autoComplete="off"
+              onChange={(e) => setValue({ ...value, code: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Nama" error={errors.name}>
+          {(p) => (
+            <input
+              {...p}
+              className={inputClass}
+              value={value.name}
+              maxLength={200}
+              autoComplete="off"
+              onChange={(e) => setValue({ ...value, name: e.target.value })}
+            />
+          )}
+        </Field>
+        {extra?.(value, setValue, errors)}
+        <label className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
           <input
-            {...p}
-            className={inputClass}
-            value={value.code}
-            maxLength={50}
-            autoComplete="off"
-            onChange={(e) => setValue({ ...value, code: e.target.value })}
+            type="checkbox"
+            className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            checked={value.is_active}
+            onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
           />
-        )}
-      </Field>
-      <Field label="Nama" error={errors.name}>
-        {(p) => (
-          <input
-            {...p}
-            className={inputClass}
-            value={value.name}
-            maxLength={200}
-            autoComplete="off"
-            onChange={(e) => setValue({ ...value, name: e.target.value })}
-          />
-        )}
-      </Field>
-      {extra?.(value, setValue, errors)}
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="size-4"
-          checked={value.is_active}
-          onChange={(e) => setValue({ ...value, is_active: e.target.checked })}
-        />
-        Aktif
-      </label>
+          Aktif
+        </label>
+      </div>
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         <Button type="submit" disabled={busy}>
           {busy ? 'Menyimpan…' : submitLabel}
         </Button>
@@ -154,7 +156,7 @@ export function RecordForm<T extends CompanyInput>({
           </Button>
         )}
         {onDelete && (
-          <Button type="button" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          <Button type="button" variant="dangerOutline" className="ml-auto" disabled={busy} onClick={remove}>
             {deleteLabel}
           </Button>
         )}

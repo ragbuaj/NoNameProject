@@ -1,15 +1,21 @@
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { LoadStatus } from '@/components/load'
+import { StatusPill, type StatusTone } from '@/components/StatusPill'
+import { Button } from '@/components/ui/button'
 import { useLoad } from '@/components/useLoad'
 import { ApiError, type FieldErrors } from '@/org/api'
 import { inputClass } from '@/org/form'
 
 import { configApi, configErrorMessage, configFieldMessage, type Condition } from './api'
+
+function conditionTone(c: Condition): StatusTone {
+  if (!c.is_active) return 'neutral'
+  if (c.severity === 0) return 'success'
+  if (c.severity === 1) return 'warning'
+  return 'danger'
+}
 
 /** The asset condition list. The code is fixed once created; the rest can change. */
 export function ConditionsSection({ getToken, canManage }: { getToken: () => string; canManage: boolean }) {
@@ -23,43 +29,59 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
   }
 
   return (
-    <Card>
-      <CardContent className="space-y-3 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Kondisi aset</h2>
-            <p className="text-sm text-muted-foreground">
-              Urut dari terbaik. Yang sudah dipakai aset tidak bisa dihapus, cukup dinonaktifkan.
-            </p>
-          </div>
-          {canManage && (
-            <Button size="sm" onClick={() => setOpen('new')}>
-              <Plus aria-hidden="true" />
-              Tambah kondisi
-            </Button>
-          )}
+    <section className="rounded-[18px] border border-border bg-surface p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1">
+          <h2 className="text-[15px] font-bold text-ink">Kondisi aset</h2>
+          <p className="text-xs text-ink-secondary">
+            Urut dari terbaik. Yang sudah dipakai aset tidak bisa dihapus, cukup dinonaktifkan.
+          </p>
         </div>
-        <LoadStatus state={state} onRetry={reload} />
-        {state.kind === 'ok' && (
-          <ul className="divide-y rounded-md border bg-background">
-            {state.data.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                <code className="text-xs">{c.code}</code>
-                <span className="font-medium">{c.name}</span>
-                <span className="text-xs text-muted-foreground">tingkat {c.severity}</span>
-                {!c.is_active && <Badge variant="secondary">Nonaktif</Badge>}
-                {canManage && (
-                  <Button size="sm" variant="outline" className="ml-auto" aria-label={`Ubah ${c.name}`} onClick={() => setOpen(c)}>
-                    Ubah
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+        {canManage && (
+          <Button size="sm" variant="outline" onClick={() => setOpen('new')}>
+            <Plus aria-hidden="true" />
+            Tambah kondisi
+          </Button>
         )}
-        {open && <ConditionForm key={open === 'new' ? 'new' : open.id} getToken={getToken} target={open} onDone={done} onCancel={() => setOpen(null)} />}
-      </CardContent>
-    </Card>
+      </div>
+      <LoadStatus state={state} onRetry={reload} />
+      {state.kind === 'ok' && (
+        <ul className="divide-y divide-border rounded-[14px] border border-border bg-surface">
+          {state.data.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5">
+              <StatusPill tone={conditionTone(c)}>{c.code}</StatusPill>
+              <span className="text-[13px] font-semibold text-ink">{c.name}</span>
+              <span className="font-mono text-[11px] font-medium text-ink-muted">tingkat {c.severity}</span>
+              {!c.is_active && (
+                <StatusPill tone="neutral" dot={false}>
+                  Nonaktif
+                </StatusPill>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto"
+                  aria-label={`Ubah ${c.name}`}
+                  onClick={() => setOpen(c)}
+                >
+                  Ubah
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <ConditionForm
+          key={open === 'new' ? 'new' : open.id}
+          getToken={getToken}
+          target={open}
+          onDone={done}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+    </section>
   )
 }
 
@@ -113,31 +135,51 @@ function ConditionForm({
   const err = (f: string) => configFieldMessage(f, errors[f])
 
   return (
-    <form aria-label={initial ? `Ubah ${initial.name}` : 'Kondisi baru'} onSubmit={submit} className="space-y-3 rounded-md border bg-background p-3">
+    <form
+      aria-label={initial ? `Ubah ${initial.name}` : 'Kondisi baru'}
+      onSubmit={submit}
+      className="space-y-3.5 rounded-[14px] border border-border bg-canvas p-4"
+    >
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1">
-          <label htmlFor={ids.code} className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor={ids.code} className="block text-[13px] font-semibold text-ink">
             Kode
           </label>
           <input
             id={ids.code}
-            className={inputClass}
+            className={`${inputClass} font-mono`}
             value={code}
             disabled={initial !== null}
             aria-invalid={err('code') ? true : undefined}
+            aria-describedby={err('code') ? `${ids.code}-err` : undefined}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
           />
-          {err('code') && <p className="text-xs text-destructive">{err('code')}</p>}
+          {err('code') && (
+            <p id={`${ids.code}-err`} className="text-xs font-medium text-destructive">
+              {err('code')}
+            </p>
+          )}
         </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.name} className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor={ids.name} className="block text-[13px] font-semibold text-ink">
             Nama
           </label>
-          <input id={ids.name} className={inputClass} value={name} aria-invalid={err('name') ? true : undefined} onChange={(e) => setName(e.target.value)} />
-          {err('name') && <p className="text-xs text-destructive">{err('name')}</p>}
+          <input
+            id={ids.name}
+            className={inputClass}
+            value={name}
+            aria-invalid={err('name') ? true : undefined}
+            aria-describedby={err('name') ? `${ids.name}-err` : undefined}
+            onChange={(e) => setName(e.target.value)}
+          />
+          {err('name') && (
+            <p id={`${ids.name}-err`} className="text-xs font-medium text-destructive">
+              {err('name')}
+            </p>
+          )}
         </div>
-        <div className="space-y-1">
-          <label htmlFor={ids.severity} className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor={ids.severity} className="block text-[13px] font-semibold text-ink">
             Tingkat keparahan (0 = terbaik)
           </label>
           <input
@@ -145,24 +187,35 @@ function ConditionForm({
             type="number"
             min={0}
             max={100}
-            className={inputClass}
+            className={`${inputClass} font-mono`}
             value={severity}
             aria-invalid={err('severity') ? true : undefined}
+            aria-describedby={err('severity') ? `${ids.severity}-err` : undefined}
             onChange={(e) => setSeverity(e.target.value)}
           />
-          {err('severity') && <p className="text-xs text-destructive">{err('severity')}</p>}
+          {err('severity') && (
+            <p id={`${ids.severity}-err`} className="text-xs font-medium text-destructive">
+              {err('severity')}
+            </p>
+          )}
         </div>
       </div>
-      <label htmlFor={ids.active} className="flex items-center gap-2 text-sm">
-        <input id={ids.active} type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+      <label htmlFor={ids.active} className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+        <input
+          id={ids.active}
+          type="checkbox"
+          className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          checked={active}
+          onChange={(e) => setActive(e.target.checked)}
+        />
         Aktif
       </label>
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy}>
           Simpan
         </Button>
@@ -170,7 +223,7 @@ function ConditionForm({
           Batal
         </Button>
         {initial && (
-          <Button type="button" size="sm" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          <Button type="button" size="sm" variant="dangerOutline" className="ml-auto" disabled={busy} onClick={remove}>
             Hapus
           </Button>
         )}

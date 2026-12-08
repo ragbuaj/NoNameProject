@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Copy, Plus, Trash2 } from 'lucide-react'
+import { Copy, Lock, Plus, Shield, Trash2, UserCheck } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
+import { DataTable, type Column } from '@/components/DataTable'
+import { StatusPill } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, orgApi, type Company, type Department, type Site } from '@/org/api'
 import { inputClass } from '@/org/form'
 
@@ -44,15 +44,15 @@ function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>, toMessage: (er
 function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void }) {
   if (state.kind === 'loading') {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-[13px] text-ink-secondary">
         Memuat…
       </p>
     )
   }
   if (state.kind === 'error') {
     return (
-      <div className="space-y-2">
-        <p role="alert" className="text-sm text-destructive">
+      <div className="space-y-2 rounded-[14px] border border-danger-outline bg-tone-danger-bg p-4">
+        <p role="alert" className="text-[13px] font-medium text-tone-danger-fg">
           {state.message}
         </p>
         <Button size="sm" variant="outline" onClick={onRetry}>
@@ -96,7 +96,7 @@ export function AccessPage({ token }: { token: string }) {
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Role & hak akses" className="flex gap-1 border-b">
+      <div role="tablist" aria-label="Role & hak akses" className="flex gap-1 border-b border-border">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -109,12 +109,21 @@ export function AccessPage({ token }: { token: string }) {
             onClick={() => setTab(t.id)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault()
                 const next = tab === 'roles' ? 'assignments' : 'roles'
                 setTab(next)
                 document.getElementById(`${baseId}-tab-${next}`)?.focus()
+              } else if (e.key === 'Home') {
+                e.preventDefault()
+                setTab('roles')
+                document.getElementById(`${baseId}-tab-roles`)?.focus()
+              } else if (e.key === 'End') {
+                e.preventDefault()
+                setTab('assignments')
+                document.getElementById(`${baseId}-tab-assignments`)?.focus()
               }
             }}
-            className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm aria-selected:border-primary aria-selected:font-medium"
+            className="-mb-px border-b-2 border-transparent px-4 py-2.5 text-[13px] font-semibold text-ink-secondary outline-none transition-colors hover:text-ink focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-selected:border-primary aria-selected:font-bold aria-selected:text-primary"
           >
             {t.label}
           </button>
@@ -181,43 +190,63 @@ function RolesPanel({
     roles.find((r) => r.id === selectedId) ?? (justSaved && justSaved.id === selectedId ? justSaved : null)
   const [creating, setCreating] = useState(false)
 
+  const builtinRoles = useMemo(() => roles.filter((r) => r.builtin_key != null), [roles])
+  const customRoles = useMemo(() => roles.filter((r) => r.builtin_key == null), [roles])
+
   const pick = (id: string) => {
     setCreating(false)
     setSelectedId(id)
   }
 
+  const renderRoleButton = (r: Role, isBuiltin: boolean) => (
+    <li key={r.id}>
+      <button
+        type="button"
+        onClick={() => pick(r.id)}
+        aria-current={!creating && r.id === selectedId ? 'true' : undefined}
+        className="flex h-11 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] font-semibold text-ink outline-none transition-colors hover:bg-canvas focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=true]:bg-cobalt-tint aria-[current=true]:font-bold aria-[current=true]:text-primary"
+      >
+        {isBuiltin ? (
+          <Lock className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+        ) : (
+          <Shield className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+        )}
+        <span className="min-w-0 flex-1 truncate">{r.name}</span>
+        <span className="shrink-0 font-mono text-[11px] font-semibold opacity-75" title="Jumlah pengguna">
+          {r.assigned_users}
+        </span>
+      </button>
+    </li>
+  )
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-base">Role</CardTitle>
+    <div className="grid gap-4 lg:grid-cols-[18.5rem_minmax(0,1fr)]">
+      <section className="self-start rounded-[18px] border border-border bg-surface p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-[15px] font-bold text-ink">Daftar Role</h2>
           <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-            <Plus aria-hidden /> Role baru
+            <Plus aria-hidden="true" /> Role baru
           </Button>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-1">
-            {roles.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  onClick={() => pick(r.id)}
-                  aria-current={!creating && r.id === selectedId ? 'true' : undefined}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-[current=true]:bg-accent"
-                >
-                  <span className="truncate">{r.name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {r.builtin_key && <Badge variant="secondary">Bawaan</Badge>}
-                    <span className="text-xs text-muted-foreground" title="Jumlah pengguna">
-                      {r.assigned_users}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+        </div>
+
+        <div className="space-y-3">
+          {builtinRoles.length > 0 && (
+            <div className="space-y-1">
+              <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">Role Bawaan</p>
+              <ul className="space-y-0.5">{builtinRoles.map((r) => renderRoleButton(r, true))}</ul>
+            </div>
+          )}
+          <div className="space-y-1">
+            <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">Role Custom</p>
+            {customRoles.length > 0 ? (
+              <ul className="space-y-0.5">{customRoles.map((r) => renderRoleButton(r, false))}</ul>
+            ) : (
+              <p className="px-2 py-1 text-xs text-ink-muted">Belum ada role custom.</p>
+            )}
+          </div>
+        </div>
+      </section>
+
       <RoleEditor
         // Remount on another role or a newer version, so a draft is never
         // sent with a version it was not based on (that would overwrite
@@ -333,93 +362,111 @@ function RoleEditor({
     setDraft((d) => ({ ...d, perms: new Map(d.perms).set(code, scope) }))
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{role ? role.name : 'Role baru'}</CardTitle>
-        {role && role.assigned_users > 0 && (
-          <p className="text-sm text-muted-foreground">
-            Dipakai {role.assigned_users} pengguna. Perubahan langsung berlaku untuk mereka (paling lambat ±1 menit).
-          </p>
-        )}
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={save} className="space-y-4">
-          {readOnly ? (
-            <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
-              <p>Role bawaan terkunci. Duplikat untuk membuat versi yang bisa diubah.</p>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="space-y-1">
-                  <label htmlFor={copyId} className="text-xs text-muted-foreground">
-                    Nama salinan
-                  </label>
-                  <input
-                    id={copyId}
-                    className={inputClass}
-                    value={copyName}
-                    onChange={(e) => setCopyName(e.target.value)}
-                  />
-                </div>
-                <Button type="button" variant="outline" onClick={duplicate} disabled={busy || copyName.trim() === ''}>
-                  <Copy aria-hidden /> Duplikat
-                </Button>
-              </div>
-              {fields.name && <p className="text-xs text-destructive">{accessFieldMessage(fields.name)}</p>}
-            </div>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor={nameId} className="text-sm font-medium">
-                  Nama
-                </label>
-                <input
-                  id={nameId}
-                  className={inputClass}
-                  value={draft.name}
-                  maxLength={100}
-                  aria-invalid={fields.name ? true : undefined}
-                  aria-describedby={fields.name ? `${nameId}-err` : undefined}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
-                {fields.name && (
-                  <p id={`${nameId}-err`} className="text-xs text-destructive">
-                    {accessFieldMessage(fields.name)}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1">
-                <label htmlFor={descId} className="text-sm font-medium">
-                  Keterangan
-                </label>
-                <input
-                  id={descId}
-                  className={inputClass}
-                  value={draft.description}
-                  maxLength={500}
-                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                />
-              </div>
-            </div>
+    <section className="rounded-[18px] border border-border bg-surface p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-ink">{role ? role.name : 'Role baru'}</h2>
+            {role && (
+              <StatusPill tone={readOnly ? 'neutral' : 'info'} dot={false}>
+                {readOnly ? 'Bawaan' : 'Custom'}
+              </StatusPill>
+            )}
+          </div>
+          {role && role.assigned_users > 0 && (
+            <p className="text-xs font-medium text-ink-secondary">
+              Dipakai {role.assigned_users} pengguna. Perubahan langsung berlaku untuk mereka (paling lambat ±1 menit).
+            </p>
           )}
+        </div>
+      </div>
 
-          <table className="w-full text-sm">
+      <form onSubmit={save} className="space-y-4">
+        {readOnly ? (
+          <div className="space-y-3 rounded-[14px] border border-border bg-canvas p-4 text-[13px]">
+            <p className="font-medium text-ink-secondary">
+              Role bawaan terkunci. Duplikat untuk membuat versi custom yang bisa diubah.
+            </p>
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="min-w-[14rem] flex-1 space-y-1">
+                <label htmlFor={copyId} className="block text-xs font-semibold text-ink-secondary">
+                  Nama salinan
+                </label>
+                <input
+                  id={copyId}
+                  className={inputClass}
+                  value={copyName}
+                  aria-invalid={fields.name ? true : undefined}
+                  aria-describedby={fields.name ? `${copyId}-err` : undefined}
+                  onChange={(e) => setCopyName(e.target.value)}
+                />
+              </div>
+              <Button type="button" variant="outline" onClick={duplicate} disabled={busy || copyName.trim() === ''}>
+                <Copy aria-hidden="true" /> Duplikat
+              </Button>
+            </div>
+            {fields.name && (
+              <p id={`${copyId}-err`} className="text-xs font-medium text-destructive">
+                {accessFieldMessage(fields.name)}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="grid gap-3.5 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor={nameId} className="block text-[13px] font-semibold text-ink">
+                Nama
+              </label>
+              <input
+                id={nameId}
+                className={inputClass}
+                value={draft.name}
+                maxLength={100}
+                aria-invalid={fields.name ? true : undefined}
+                aria-describedby={fields.name ? `${nameId}-err` : undefined}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              />
+              {fields.name && (
+                <p id={`${nameId}-err`} className="text-xs font-medium text-destructive">
+                  {accessFieldMessage(fields.name)}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={descId} className="block text-[13px] font-semibold text-ink">
+                Keterangan
+              </label>
+              <input
+                id={descId}
+                className={inputClass}
+                value={draft.description}
+                maxLength={500}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto rounded-[14px] border border-border">
+          <table className="w-full text-[13px]">
             <caption className="sr-only">Hak akses role</caption>
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th scope="col" className="py-2 font-medium">
+            <thead className="border-b border-border bg-canvas text-left text-[11px] font-bold uppercase tracking-[0.04em] text-ink-secondary">
+              <tr>
+                <th scope="col" className="h-[40px] px-4 font-bold">
                   Hak akses
                 </th>
-                <th scope="col" className="w-48 py-2 font-medium">
+                <th scope="col" className="h-[40px] w-52 px-4 font-bold">
                   Cakupan data
                 </th>
               </tr>
             </thead>
             {groups.map(([group, perms]) => (
               <tbody key={group}>
-                <tr>
+                <tr className="border-t border-border bg-canvas/60">
                   <th
                     scope="rowgroup"
                     colSpan={2}
-                    className="pt-3 pb-1 text-left text-xs font-semibold uppercase text-muted-foreground"
+                    className="px-4 py-2 text-left text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted"
                   >
                     {group}
                   </th>
@@ -428,25 +475,35 @@ function RoleEditor({
                   const scope = draft.perms.get(p.code)
                   const err = fields[`permissions.${p.code}`]
                   return (
-                    <tr key={p.code} className="border-b last:border-0">
-                      <td className="py-1.5">
-                        <label className="flex items-center gap-2">
+                    <tr
+                      key={p.code}
+                      className={`border-t border-border transition-colors ${p.is_sensitive ? 'bg-tone-warning-bg/35' : 'bg-surface hover:bg-canvas/50'}`}
+                    >
+                      <td className="px-4 py-2.5">
+                        <label className="flex flex-wrap items-center gap-2.5">
                           <input
                             type="checkbox"
+                            className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                             checked={scope !== undefined}
                             disabled={readOnly || busy}
                             onChange={(e) => toggle(p.code, e.target.checked)}
                           />
-                          <span>{p.label}</span>
-                          {p.is_sensitive && <Badge variant="outline">Sensitif</Badge>}
+                          <span className="font-semibold text-ink">{p.label}</span>
+                          <span className="font-mono text-[11px] font-medium text-ink-muted">{p.code}</span>
+                          {p.is_sensitive && (
+                            <StatusPill tone="warning" dot={false}>
+                              <Lock className="size-3" aria-hidden="true" />
+                              Sensitif · Tenant
+                            </StatusPill>
+                          )}
                         </label>
-                        {err && <p className="pl-6 text-xs text-destructive">{accessFieldMessage(err)}</p>}
+                        {err && <p className="mt-1 pl-6 text-xs font-medium text-destructive">{accessFieldMessage(err)}</p>}
                       </td>
-                      <td className="py-1.5">
+                      <td className="px-4 py-2.5">
                         {p.has_data_scope && scope !== undefined ? (
                           <select
                             aria-label={`Cakupan data ${p.label}`}
-                            className={inputClass}
+                            className={`${inputClass} h-9 text-xs`}
                             value={scope}
                             disabled={readOnly || busy}
                             onChange={(e) => setScope(p.code, e.target.value as DataScope)}
@@ -455,7 +512,7 @@ function RoleEditor({
                             <option value="OWN">Hanya miliknya</option>
                           </select>
                         ) : (
-                          <span className="text-xs text-muted-foreground">{scope ? 'Semua di cakupan' : '—'}</span>
+                          <span className="text-xs font-medium text-ink-muted">{scope ? 'Semua di cakupan' : '—'}</span>
                         )}
                       </td>
                     </tr>
@@ -464,27 +521,27 @@ function RoleEditor({
               </tbody>
             ))}
           </table>
+        </div>
 
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {!readOnly && (
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy}>
-                {role ? 'Simpan' : 'Buat role'}
+        {error && (
+          <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
+            {error}
+          </p>
+        )}
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button type="submit" disabled={busy}>
+              {role ? 'Simpan' : 'Buat role'}
+            </Button>
+            {role && (
+              <Button type="button" variant="dangerOutline" className="ml-auto" onClick={remove} disabled={busy}>
+                <Trash2 aria-hidden="true" /> Hapus
               </Button>
-              {role && (
-                <Button type="button" variant="outline" onClick={remove} disabled={busy}>
-                  <Trash2 aria-hidden /> Hapus
-                </Button>
-              )}
-            </div>
-          )}
-        </form>
-      </CardContent>
-    </Card>
+            )}
+          </div>
+        )}
+      </form>
+    </section>
   )
 }
 
@@ -506,6 +563,19 @@ const deptModeLabel: Record<DepartmentMode, string> = {
   ALL: 'Semua departemen',
   FIXED: 'Departemen tertentu',
   FOLLOW_EMPLOYEE: 'Ikuti departemen pegawai',
+}
+
+const deptSegments: { mode: DepartmentMode; short: string }[] = [
+  { mode: 'ALL', short: 'Semua' },
+  { mode: 'FIXED', short: 'Tertentu' },
+  { mode: 'FOLLOW_EMPLOYEE', short: 'Ikuti Pegawai' },
+]
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
 function AssignmentsPanel({
@@ -547,16 +617,8 @@ function AssignmentsPanel({
 
   const siteName = (companyId: string | null, siteId: string | null) =>
     org.sites.get(companyId ?? '')?.find((s) => s.id === siteId)?.name ?? 'site tidak dikenal'
-  const scopeLabel = (a: Assignment) => {
-    switch (a.scope_type) {
-      case 'TENANT':
-        return 'Seluruh tenant'
-      case 'COMPANY':
-        return org.companies.find((c) => c.id === a.scope_id)?.name ?? 'perusahaan tidak dikenal'
-      case 'SITE':
-        return siteName(a.company_id, a.scope_id) + (a.include_descendants ? ' beserta bawahan' : '')
-    }
-  }
+  const companyName = (companyId: string | null) =>
+    org.companies.find((c) => c.id === companyId)?.name ?? 'perusahaan tidak dikenal'
   const deptLabel = (a: Assignment) =>
     a.department_mode === 'FIXED'
       ? (org.departments.get(a.company_id ?? '')?.find((d) => d.id === a.department_id)?.name ??
@@ -578,6 +640,130 @@ function AssignmentsPanel({
     }
   }
 
+  const columns: Column<Assignment>[] = [
+    {
+      id: 'user',
+      header: 'Pengguna',
+      cell: (a) => {
+        const display = a.user_name || a.user_email
+        return (
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-soft-surface text-xs font-bold text-ink-secondary"
+            >
+              {initialsOf(display)}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-ink">{display}</p>
+              {a.user_name && a.user_email && <p className="truncate text-[11px] text-ink-muted">{a.user_email}</p>}
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      cell: (a) => (
+        <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+          {a.role_name}
+          {/* Tells a built-in role from a custom one with a lookalike name. */}
+          {a.role_builtin_key && (
+            <StatusPill tone="neutral" dot={false}>
+              Bawaan
+            </StatusPill>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: 'scope',
+      header: 'Scope Organisasi',
+      cell: (a) => {
+        if (a.scope_type === 'TENANT') {
+          return (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">Seluruh tenant</span>
+              <StatusPill tone="info" dot={false}>
+                TENANT
+              </StatusPill>
+            </div>
+          )
+        }
+        if (a.scope_type === 'COMPANY') {
+          return (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">{companyName(a.scope_id)}</span>
+              <StatusPill tone="info" dot={false}>
+                PERUSAHAAN
+              </StatusPill>
+            </div>
+          )
+        }
+        const name = siteName(a.company_id, a.scope_id)
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-ink">
+              {name}
+              {a.include_descendants && <span className="sr-only"> beserta bawahan</span>}
+            </span>
+            <StatusPill
+              tone={a.include_descendants ? 'info' : 'neutral'}
+              dot={false}
+              aria-hidden={a.include_descendants ? 'true' : undefined}
+            >
+              {a.include_descendants ? '+ BAWAHAN' : 'SITE INI SAJA'}
+            </StatusPill>
+          </div>
+        )
+      },
+    },
+    {
+      id: 'department',
+      header: 'Filter Departemen',
+      cell: (a) => (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            aria-hidden="true"
+            className="inline-flex rounded-[9px] bg-soft-surface p-0.5 text-[11px] font-semibold text-ink-secondary"
+          >
+            {deptSegments.map((s) => (
+              <span
+                key={s.mode}
+                className={
+                  a.department_mode === s.mode
+                    ? 'rounded-[7px] bg-surface px-2 py-0.5 font-bold text-ink shadow-xs'
+                    : 'px-2 py-0.5'
+                }
+              >
+                {s.short}
+              </span>
+            ))}
+          </div>
+          <span className="text-xs font-medium text-ink-secondary">{deptLabel(a)}</span>
+        </div>
+      ),
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      cell: (a) => (
+        <div className="text-right">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Cabut ${a.role_name} dari ${a.user_name || a.user_email}`}
+            disabled={removing !== null}
+            onClick={() => void remove(a)}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
   return (
     <div className="space-y-4">
       <AssignmentForm
@@ -591,70 +777,27 @@ function AssignmentsPanel({
           onChanged()
         }}
       />
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Penugasan</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {assignments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Belum ada penugasan.</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th scope="col" className="py-2 font-medium">
-                    Pengguna
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Role
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Cakupan
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Departemen
-                  </th>
-                  <th scope="col" className="py-2">
-                    <span className="sr-only">Aksi</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {assignments.map((a) => (
-                  <tr key={a.id} className="border-b last:border-0">
-                    <td className="py-2">{a.user_name || a.user_email}</td>
-                    <td className="py-2">
-                      <span className="flex items-center gap-1">
-                        {a.role_name}
-                        {/* Tells a built-in role from a custom one with a lookalike name. */}
-                        {a.role_builtin_key && <Badge variant="secondary">Bawaan</Badge>}
-                      </span>
-                    </td>
-                    <td className="py-2">{scopeLabel(a)}</td>
-                    <td className="py-2">{deptLabel(a)}</td>
-                    <td className="py-2 text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Cabut ${a.role_name} dari ${a.user_name || a.user_email}`}
-                        disabled={removing !== null}
-                        onClick={() => void remove(a)}
-                      >
-                        <Trash2 aria-hidden />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </CardContent>
-      </Card>
+      <section className="rounded-[18px] border border-border bg-surface p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <UserCheck className="size-4 text-primary" aria-hidden="true" />
+            <h2 className="text-[15px] font-bold text-ink">Penugasan Role</h2>
+            <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+              {assignments.length}
+            </span>
+          </div>
+        </div>
+        {error && (
+          <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
+            {error}
+          </p>
+        )}
+        {assignments.length === 0 ? (
+          <p className="text-[13px] text-ink-secondary">Belum ada penugasan.</p>
+        ) : (
+          <DataTable caption="Penugasan role" columns={columns} rows={assignments} rowKey={(a) => a.id} />
+        )}
+      </section>
     </div>
   )
 }
@@ -722,199 +865,203 @@ function AssignmentForm({
 
   const fieldError = (name: string) =>
     fields[name] ? (
-      <p id={`${id}-${name}-err`} className="text-xs text-destructive">
+      <p id={`${id}-${name}-err`} className="text-xs font-medium text-destructive">
         {accessFieldMessage(fields[name])}
       </p>
     ) : null
   const described = (name: string) => (fields[name] ? `${id}-${name}-err` : undefined)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Tambah penugasan</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={(e) => void submit(e)} className="grid gap-3 md:grid-cols-3">
-          <div className="space-y-1">
-            <label htmlFor={`${id}-user`} className="text-sm font-medium">
-              Pengguna
+    <section className="rounded-[18px] border border-border bg-surface p-5 space-y-4">
+      <h2 className="text-[15px] font-bold text-ink">Tambah penugasan</h2>
+      <form onSubmit={(e) => void submit(e)} className="grid gap-4 md:grid-cols-3">
+        <div className="space-y-1.5">
+          <label htmlFor={`${id}-user`} className="block text-[13px] font-semibold text-ink">
+            Pengguna
+          </label>
+          <select
+            id={`${id}-user`}
+            className={inputClass}
+            value={userId}
+            aria-invalid={fields.user_id ? true : undefined}
+            aria-describedby={described('user_id')}
+            onChange={(e) => setUserId(e.target.value)}
+          >
+            <option value="">Pilih pengguna…</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {(u.display_name || u.email) + (u.status === 'active' ? '' : ' (nonaktif)')}
+              </option>
+            ))}
+          </select>
+          {fieldError('user_id')}
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor={`${id}-role`} className="block text-[13px] font-semibold text-ink">
+            Role
+          </label>
+          <select
+            id={`${id}-role`}
+            className={inputClass}
+            value={roleId}
+            aria-invalid={fields.role_id ? true : undefined}
+            aria-describedby={described('role_id')}
+            onChange={(e) => setRoleId(e.target.value)}
+          >
+            <option value="">Pilih role…</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          {fieldError('role_id')}
+          {sensitive && (
+            <p className="rounded-[10px] border border-tone-warning-border bg-tone-warning-bg px-2.5 py-1.5 text-xs font-medium text-tone-warning-fg">
+              Role ini berisi hak sensitif: hanya untuk seluruh tenant, semua departemen.
+            </p>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor={`${id}-scope`} className="block text-[13px] font-semibold text-ink">
+            Cakupan
+          </label>
+          <select
+            id={`${id}-scope`}
+            className={inputClass}
+            value={scopeType}
+            aria-invalid={fields.scope_type ? true : undefined}
+            aria-describedby={described('scope_type')}
+            onChange={(e) => {
+              const next = e.target.value as ScopeType
+              setScopeType(next)
+              // A fixed department needs a company or site scope.
+              if (next === 'TENANT' && deptMode === 'FIXED') setDeptMode('ALL')
+            }}
+          >
+            <option value="TENANT">Seluruh tenant</option>
+            <option value="COMPANY">Satu perusahaan</option>
+            <option value="SITE">Satu site</option>
+          </select>
+          {fieldError('scope_type')}
+        </div>
+
+        {scopeType !== 'TENANT' && (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-company`} className="block text-[13px] font-semibold text-ink">
+              Perusahaan
             </label>
             <select
-              id={`${id}-user`}
+              id={`${id}-company`}
               className={inputClass}
-              value={userId}
-              aria-describedby={described('user_id')}
-              onChange={(e) => setUserId(e.target.value)}
-            >
-              <option value="">Pilih pengguna…</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {(u.display_name || u.email) + (u.status === 'active' ? '' : ' (nonaktif)')}
-                </option>
-              ))}
-            </select>
-            {fieldError('user_id')}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={`${id}-role`} className="text-sm font-medium">
-              Role
-            </label>
-            <select
-              id={`${id}-role`}
-              className={inputClass}
-              value={roleId}
-              aria-describedby={described('role_id')}
-              onChange={(e) => setRoleId(e.target.value)}
-            >
-              <option value="">Pilih role…</option>
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            {fieldError('role_id')}
-            {sensitive && (
-              <p className="text-xs text-muted-foreground">
-                Role ini berisi hak sensitif: hanya untuk seluruh tenant, semua departemen.
-              </p>
-            )}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={`${id}-scope`} className="text-sm font-medium">
-              Cakupan
-            </label>
-            <select
-              id={`${id}-scope`}
-              className={inputClass}
-              value={scopeType}
-              aria-describedby={described('scope_type')}
+              value={companyId}
+              aria-invalid={scopeType === 'COMPANY' && fields.scope_id ? true : undefined}
+              aria-describedby={scopeType === 'COMPANY' ? described('scope_id') : undefined}
               onChange={(e) => {
-                const next = e.target.value as ScopeType
-                setScopeType(next)
-                // A fixed department needs a company or site scope.
-                if (next === 'TENANT' && deptMode === 'FIXED') setDeptMode('ALL')
+                setCompanyId(e.target.value)
+                setSiteId('')
+                setDeptId('')
               }}
             >
-              <option value="TENANT">Seluruh tenant</option>
-              <option value="COMPANY">Satu perusahaan</option>
-              <option value="SITE">Satu site</option>
+              {org.companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
             </select>
-            {fieldError('scope_type')}
+            {scopeType === 'COMPANY' && fieldError('scope_id')}
           </div>
-
-          {scopeType !== 'TENANT' && (
-            <div className="space-y-1">
-              <label htmlFor={`${id}-company`} className="text-sm font-medium">
-                Perusahaan
-              </label>
-              <select
-                id={`${id}-company`}
-                className={inputClass}
-                value={companyId}
-                aria-describedby={scopeType === 'COMPANY' ? described('scope_id') : undefined}
-                onChange={(e) => {
-                  setCompanyId(e.target.value)
-                  setSiteId('')
-                  setDeptId('')
-                }}
-              >
-                {org.companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              {scopeType === 'COMPANY' && fieldError('scope_id')}
-            </div>
-          )}
-          {scopeType === 'SITE' && (
-            <div className="space-y-1">
-              <label htmlFor={`${id}-site`} className="text-sm font-medium">
-                Site
-              </label>
-              <select
-                id={`${id}-site`}
-                className={inputClass}
-                value={siteId}
-                aria-describedby={described('scope_id')}
-                onChange={(e) => setSiteId(e.target.value)}
-              >
-                <option value="">Pilih site…</option>
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              {fieldError('scope_id')}
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={withDescendants}
-                  onChange={(e) => setWithDescendants(e.target.checked)}
-                />
-                Beserta semua site bawahannya
-              </label>
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <label htmlFor={`${id}-dept-mode`} className="text-sm font-medium">
-              Departemen
+        )}
+        {scopeType === 'SITE' && (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-site`} className="block text-[13px] font-semibold text-ink">
+              Site
             </label>
             <select
-              id={`${id}-dept-mode`}
+              id={`${id}-site`}
               className={inputClass}
-              value={deptMode}
-              aria-describedby={described('department_mode')}
-              onChange={(e) => setDeptMode(e.target.value as DepartmentMode)}
+              value={siteId}
+              aria-invalid={fields.scope_id ? true : undefined}
+              aria-describedby={described('scope_id')}
+              onChange={(e) => setSiteId(e.target.value)}
             >
-              {(Object.keys(deptModeLabel) as DepartmentMode[])
-                .filter((m) => m !== 'FIXED' || scopeType !== 'TENANT')
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {deptModeLabel[m]}
-                  </option>
-                ))}
+              <option value="">Pilih site…</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
             </select>
-            {fieldError('department_mode')}
+            {fieldError('scope_id')}
+            <label className="mt-1 flex items-center gap-2 text-[13px] font-medium text-ink">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                checked={withDescendants}
+                onChange={(e) => setWithDescendants(e.target.checked)}
+              />
+              Beserta semua site bawahannya
+            </label>
           </div>
-          {deptMode === 'FIXED' && (
-            <div className="space-y-1">
-              <label htmlFor={`${id}-dept`} className="text-sm font-medium">
-                Pilih departemen
-              </label>
-              <select
-                id={`${id}-dept`}
-                className={inputClass}
-                value={deptId}
-                aria-describedby={described('department_id')}
-                onChange={(e) => setDeptId(e.target.value)}
-              >
-                <option value="">Pilih departemen…</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              {fieldError('department_id')}
-            </div>
-          )}
+        )}
 
-          <div className="space-y-2 md:col-span-3">
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <Button type="submit" disabled={busy}>
-              <Plus aria-hidden /> Tambah penugasan
-            </Button>
+        <div className="space-y-1.5">
+          <label htmlFor={`${id}-dept-mode`} className="block text-[13px] font-semibold text-ink">
+            Departemen
+          </label>
+          <select
+            id={`${id}-dept-mode`}
+            className={inputClass}
+            value={deptMode}
+            aria-invalid={fields.department_mode ? true : undefined}
+            aria-describedby={described('department_mode')}
+            onChange={(e) => setDeptMode(e.target.value as DepartmentMode)}
+          >
+            {(Object.keys(deptModeLabel) as DepartmentMode[])
+              .filter((m) => m !== 'FIXED' || scopeType !== 'TENANT')
+              .map((m) => (
+                <option key={m} value={m}>
+                  {deptModeLabel[m]}
+                </option>
+              ))}
+          </select>
+          {fieldError('department_mode')}
+        </div>
+        {deptMode === 'FIXED' && (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-dept`} className="block text-[13px] font-semibold text-ink">
+              Pilih departemen
+            </label>
+            <select
+              id={`${id}-dept`}
+              className={inputClass}
+              value={deptId}
+              aria-invalid={fields.department_id ? true : undefined}
+              aria-describedby={described('department_id')}
+              onChange={(e) => setDeptId(e.target.value)}
+            >
+              <option value="">Pilih departemen…</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            {fieldError('department_id')}
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        )}
+
+        <div className="space-y-2 md:col-span-3">
+          {error && (
+            <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={busy}>
+            <Plus aria-hidden="true" /> Tambah penugasan
+          </Button>
+        </div>
+      </form>
+    </section>
   )
 }

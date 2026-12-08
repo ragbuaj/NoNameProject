@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -129,6 +129,9 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
       { id: nextId.current++, def: { key: '', label: '', type: 'text', required: false }, options: '', saved: false, keyTouched: false },
     ])
 
+  const activePreviewDefs = useMemo(() => previewDefs(rows), [rows])
+  const hasActivePreview = activePreviewDefs.some((d) => !d.archived)
+
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setAlert(null)
@@ -155,158 +158,173 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
 
   return (
     <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 ref={headingRef} id={headingId} tabIndex={-1} className="font-medium">
+      <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-[15px] font-bold text-ink outline-none">
         {initial ? 'Ubah kategori' : 'Kategori baru'}
       </h2>
       {/* Nothing typed during a save would be kept, so inputs are locked. */}
       <fieldset disabled={busy} className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-[12rem_1fr]">
-        <Field label="Kode" error={errors.code} errorText={fieldMessage(errors.code)} hint="Contoh: KDR">
-          {(p) => <input {...p} className={inputClass} value={code} maxLength={50} autoComplete="off" onChange={(e) => setCode(e.target.value)} />}
-        </Field>
-        <Field label="Nama" error={errors.name}>
-          {(p) => <input {...p} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-        </Field>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4" checked={active} onChange={(e) => setActive(e.target.checked)} />
-        Aktif
-      </label>
+        <div className="grid gap-3.5 md:grid-cols-[12rem_1fr]">
+          <Field label="Kode" error={errors.code} errorText={fieldMessage(errors.code)} hint="Contoh: KDR">
+            {(p) => (
+              <input
+                {...p}
+                className={`${inputClass} font-mono`}
+                value={code}
+                maxLength={50}
+                autoComplete="off"
+                onChange={(e) => setCode(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Nama" error={errors.name}>
+            {(p) => <input {...p} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+          </Field>
+        </div>
+        <label className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+          <input
+            type="checkbox"
+            className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+          />
+          Aktif
+        </label>
 
-      <section aria-label="Field tambahan" className="space-y-3">
-        <h3 className="font-medium">Field tambahan</h3>
-        {errors.fields && <p className="text-sm text-destructive">{message(errors.fields)}</p>}
-        {rows.length === 0 && <p className="text-sm text-muted-foreground">Belum ada. Contoh: No. Rangka, MAC Address.</p>}
-        {rows.map((row, i) => {
-          const err = (property: string) => errors[`fields.${i}.${property}`]
-          const title = row.def.label || `Field ${i + 1}`
-          return (
-            <fieldset key={row.id} className="space-y-3 rounded-md border p-3">
-              <legend className="px-1 text-sm font-medium">
-                {title}
-                {row.def.archived && ' (diarsipkan)'}
-              </legend>
-              <div className="grid gap-3 md:grid-cols-3">
-                <Field label="Label" error={err('label')} errorText={message(err('label'))}>
-                  {(p) => (
-                    <input
-                      {...p}
-                      className={inputClass}
-                      value={row.def.label}
-                      maxLength={100}
-                      autoComplete="off"
-                      onChange={(e) =>
-                        patch(row.id, (r) => ({
-                          ...r,
-                          def: { ...r.def, label: e.target.value, key: r.keyTouched ? r.def.key : slug(e.target.value) },
-                        }))
-                      }
-                    />
-                  )}
-                </Field>
-                <Field label="Kunci" error={err('key')} errorText={message(err('key'))} hint={row.saved ? 'Tidak bisa diganti.' : undefined}>
-                  {(p) => (
-                    <input
-                      {...p}
-                      className={inputClass}
-                      value={row.def.key}
-                      maxLength={40}
-                      autoComplete="off"
-                      readOnly={row.saved}
-                      onChange={(e) => patch(row.id, (r) => ({ ...r, keyTouched: true, def: { ...r.def, key: e.target.value } }))}
-                    />
-                  )}
-                </Field>
-                <Field label="Tipe" error={err('type')} errorText={message(err('type'))}>
-                  {(p) => (
-                    <select
-                      {...p}
-                      className={inputClass}
-                      value={row.def.type}
-                      disabled={row.saved}
-                      onChange={(e) => {
-                        patchDef(row.id, { type: e.target.value as FieldType })
-                        // A value typed for the old type means nothing now.
-                        setPreview((v) => ({ ...v, [row.def.key]: undefined }))
-                      }}
-                    >
-                      {Object.entries(typeLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              </div>
-              {row.def.type === 'choice' && (
-                <Field label="Pilihan" error={err('options')} errorText={optionTexts[err('options') ?? '']} hint="Satu pilihan per baris.">
-                  {(p) => (
-                    <textarea
-                      {...p}
-                      className={`${inputClass} h-24 py-2`}
-                      value={row.options}
-                      onChange={(e) => patch(row.id, (r) => ({ ...r, options: e.target.value }))}
-                    />
-                  )}
-                </Field>
-              )}
-              <div className="flex flex-wrap items-center gap-4 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="size-4"
-                    checked={row.def.required}
-                    onChange={(e) => patchDef(row.id, { required: e.target.checked })}
-                  />
-                  Wajib
-                </label>
-                {row.saved ? (
+        <section aria-label="Field tambahan" className="space-y-3 border-t border-border pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[14px] font-bold text-ink">Field tambahan</h3>
+            <Button ref={addRef} type="button" size="sm" variant="outline" onClick={addRow} disabled={rows.length >= 50}>
+              <Plus aria-hidden="true" /> Tambah field
+            </Button>
+          </div>
+          {errors.fields && <p className="text-xs font-medium text-destructive">{message(errors.fields)}</p>}
+          {rows.length === 0 && <p className="text-[13px] text-ink-secondary">Belum ada. Contoh: No. Rangka, MAC Address.</p>}
+          {rows.map((row, i) => {
+            const err = (property: string) => errors[`fields.${i}.${property}`]
+            const title = row.def.label || `Field ${i + 1}`
+            return (
+              <fieldset key={row.id} className="space-y-3 rounded-[14px] border border-border bg-canvas/50 p-4">
+                <legend className="px-1 text-[13px] font-bold text-ink">
+                  {title}
+                  {row.def.archived && ' (diarsipkan)'}
+                </legend>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <Field label="Label" error={err('label')} errorText={message(err('label'))}>
+                    {(p) => (
+                      <input
+                        {...p}
+                        className={inputClass}
+                        value={row.def.label}
+                        maxLength={100}
+                        autoComplete="off"
+                        onChange={(e) =>
+                          patch(row.id, (r) => ({
+                            ...r,
+                            def: { ...r.def, label: e.target.value, key: r.keyTouched ? r.def.key : slug(e.target.value) },
+                          }))
+                        }
+                      />
+                    )}
+                  </Field>
+                  <Field label="Kunci" error={err('key')} errorText={message(err('key'))} hint={row.saved ? 'Tidak bisa diganti.' : undefined}>
+                    {(p) => (
+                      <input
+                        {...p}
+                        className={`${inputClass} font-mono`}
+                        value={row.def.key}
+                        maxLength={40}
+                        autoComplete="off"
+                        readOnly={row.saved}
+                        onChange={(e) => patch(row.id, (r) => ({ ...r, keyTouched: true, def: { ...r.def, key: e.target.value } }))}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Tipe" error={err('type')} errorText={message(err('type'))}>
+                    {(p) => (
+                      <select
+                        {...p}
+                        className={inputClass}
+                        value={row.def.type}
+                        disabled={row.saved}
+                        onChange={(e) => {
+                          patchDef(row.id, { type: e.target.value as FieldType })
+                          // A value typed for the old type means nothing now.
+                          setPreview((v) => ({ ...v, [row.def.key]: undefined }))
+                        }}
+                      >
+                        {Object.entries(typeLabels).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                </div>
+                {row.def.type === 'choice' && (
+                  <Field label="Pilihan" error={err('options')} errorText={optionTexts[err('options') ?? '']} hint="Satu pilihan per baris.">
+                    {(p) => (
+                      <textarea
+                        {...p}
+                        className={`${inputClass} h-24 py-2`}
+                        value={row.options}
+                        onChange={(e) => patch(row.id, (r) => ({ ...r, options: e.target.value }))}
+                      />
+                    )}
+                  </Field>
+                )}
+                <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium text-ink">
                   <label className="flex items-center gap-2">
                     <input
                       type="checkbox"
-                      className="size-4"
-                      checked={row.def.archived ?? false}
-                      onChange={(e) => patchDef(row.id, { archived: e.target.checked })}
+                      className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      checked={row.def.required}
+                      onChange={(e) => patchDef(row.id, { required: e.target.checked })}
                     />
-                    Arsipkan
+                    Wajib
                   </label>
-                ) : (
-                  <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => removeRow(row.id)}>
-                    Buang field
-                  </Button>
-                )}
-              </div>
-            </fieldset>
-          )
-        })}
-        <Button ref={addRef} type="button" size="sm" variant="outline" onClick={addRow} disabled={rows.length >= 50}>
-          <Plus /> Tambah field
-        </Button>
-      </section>
-
-      {previewDefs(rows).some((d) => !d.archived) && (
-        <section
-          aria-label="Pratinjau isian"
-          className="space-y-2 rounded-md bg-muted/60 p-3"
-          // Enter while trying the preview must not save the category.
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.preventDefault()
-          }}
-        >
-          <h3 className="text-sm font-medium">Pratinjau isian di form aset</h3>
-          <DynamicFields defs={previewDefs(rows)} values={preview} onChange={setPreview} />
+                  {row.saved ? (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 rounded border-border accent-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        checked={row.def.archived ?? false}
+                        onChange={(e) => patchDef(row.id, { archived: e.target.checked })}
+                      />
+                      Arsipkan
+                    </label>
+                  ) : (
+                    <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => removeRow(row.id)}>
+                      Buang field
+                    </Button>
+                  )}
+                </div>
+              </fieldset>
+            )
+          })}
         </section>
-      )}
 
+        {hasActivePreview && (
+          <section
+            aria-label="Pratinjau isian"
+            className="space-y-3 rounded-[14px] border border-border bg-canvas p-4"
+            // Enter while trying the preview must not save the category.
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault()
+            }}
+          >
+            <h3 className="text-[13px] font-bold text-ink">Pratinjau isian di form aset</h3>
+            <DynamicFields defs={activePreviewDefs} values={preview} onChange={setPreview} />
+          </section>
+        )}
       </fieldset>
 
       {alert && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
           {alert}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         <Button type="submit" disabled={busy}>
           {busy ? 'Menyimpan…' : 'Simpan'}
         </Button>
@@ -314,7 +332,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
           Batal
         </Button>
         {onDelete && (
-          <Button type="button" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          <Button type="button" variant="dangerOutline" className="ml-auto" disabled={busy} onClick={remove}>
             Hapus
           </Button>
         )}
