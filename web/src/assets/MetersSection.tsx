@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Gauge, History, Plus, RotateCcw } from 'lucide-react'
 
+import { FormModal } from '@/components/FormModal'
 import { StatusPill } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/org/api'
@@ -152,7 +153,7 @@ function Readings({ token, assetId, meter }: { token: string; assetId: string; m
   )
 }
 
-type Mode = 'idle' | 'record' | 'reset' | 'history'
+type ModalMode = 'record' | 'reset' | null
 
 function MeterCard({
   token,
@@ -167,16 +168,18 @@ function MeterCard({
   canManage: boolean
   onChanged: () => void
 }) {
-  const [mode, setMode] = useState<Mode>('idle')
+  const [modalMode, setModalMode] = useState<ModalMode>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [value, setValue] = useState('')
   const [reason, setReason] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const formId = useId()
 
-  const open = (m: Mode) => {
-    setMode(mode === m ? 'idle' : m)
+  const openModal = (m: 'record' | 'reset') => {
+    setModalMode(m)
     setValue('')
     setReason('')
     setFields({})
@@ -184,21 +187,33 @@ function MeterCard({
     setNotice('')
   }
 
+  const closeModal = () => {
+    if (busy) return
+    setModalMode(null)
+    setValue('')
+    setReason('')
+    setFields({})
+    setError(null)
+  }
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!modalMode) return
     const v = value.trim()
     const problems: Record<string, string> = {}
     if (!meterValuePattern.test(v)) problems.value = meterFieldMessage('value', 'invalid') ?? ''
-    if (mode === 'reset' && reason.trim().length < 3) problems.reason = meterFieldMessage('reason', reason.trim() ? 'too_short' : 'required') ?? ''
+    if (modalMode === 'reset' && reason.trim().length < 3) {
+      problems.reason = meterFieldMessage('reason', reason.trim() ? 'too_short' : 'required') ?? ''
+    }
     setFields(problems)
     setError(null)
     if (Object.keys(problems).length > 0) return
     setBusy(true)
     try {
-      if (mode === 'reset') await meterApi.reset(token, assetId, meter.id, v, reason.trim())
+      if (modalMode === 'reset') await meterApi.reset(token, assetId, meter.id, v, reason.trim())
       else await meterApi.record(token, assetId, meter.id, v)
-      const wasReset = mode === 'reset'
-      setMode('idle')
+      const wasReset = modalMode === 'reset'
+      setModalMode(null)
       setValue('')
       setReason('')
       setNotice(wasReset ? 'Meter direset.' : 'Pembacaan dicatat.')
@@ -213,6 +228,7 @@ function MeterCard({
   }
 
   const latest = meter.latest
+  const isReset = modalMode === 'reset'
   return (
     <li className="space-y-3 rounded-[14px] border border-border bg-canvas/40 p-4 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -235,17 +251,38 @@ function MeterCard({
         </div>
         <div className="flex shrink-0 flex-wrap gap-1.5">
           {canManage && (
-            <Button type="button" variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-expanded={mode === 'record'} onClick={() => open('record')}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 md:min-h-9"
+              aria-haspopup="dialog"
+              onClick={() => openModal('record')}
+            >
               <Plus aria-hidden="true" /> Catat
             </Button>
           )}
           {canManage && latest && (
-            <Button type="button" variant="ghost" size="sm" className="min-h-11 md:min-h-9" aria-expanded={mode === 'reset'} onClick={() => open('reset')}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 md:min-h-9"
+              aria-haspopup="dialog"
+              onClick={() => openModal('reset')}
+            >
               <RotateCcw aria-hidden="true" /> Reset
             </Button>
           )}
           {latest && (
-            <Button type="button" variant="ghost" size="sm" className="min-h-11 md:min-h-9" aria-expanded={mode === 'history'} onClick={() => open('history')}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 md:min-h-9"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen((v) => !v)}
+            >
               <History aria-hidden="true" /> Riwayat
             </Button>
           )}
@@ -257,50 +294,83 @@ function MeterCard({
           {notice}
         </p>
       )}
-      {error && (
-        <p role="alert" className="rounded-[10px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-xs font-medium text-destructive">
-          {error}
-        </p>
-      )}
 
-      {(mode === 'record' || mode === 'reset') && (
-        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3 rounded-[12px] border border-border bg-surface p-3.5">
-          {mode === 'reset' && (
-            <p className="text-xs font-medium text-ink-secondary">
-              Reset dipakai kalau meternya diganti atau kembali ke nol. Pembacaan lama tetap tersimpan, dan pemakaian dihitung lagi dari nilai baru.
+      <FormModal
+        open={modalMode !== null}
+        title={isReset ? `Reset meter · ${meter.name}` : `Catat pembacaan · ${meter.name}`}
+        description={
+          isReset
+            ? 'Reset dipakai kalau meternya diganti atau kembali ke nol. Pembacaan lama tetap tersimpan, dan pemakaian dihitung lagi dari nilai baru.'
+            : `Masukkan angka pembacaan terbaru dalam satuan ${meter.unit}.`
+        }
+        onClose={closeModal}
+        footer={
+          <>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={closeModal}>
+              Batal
+            </Button>
+            <Button type="submit" form={formId} size="sm" disabled={busy}>
+              {busy ? 'Menyimpan…' : isReset ? 'Reset meter' : 'Simpan pembacaan'}
+            </Button>
+          </>
+        }
+      >
+        <form id={formId} onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
+          {error && (
+            <p role="alert" className="rounded-[10px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-xs font-medium text-destructive">
+              {error}
             </p>
           )}
-          <Field label={mode === 'reset' ? `Nilai baru (${meter.unit})` : `Pembacaan (${meter.unit})`} error={fields.value ?? fields.read_at}>
+          <Field label={isReset ? `Nilai baru (${meter.unit})` : `Pembacaan (${meter.unit})`} error={fields.value ?? fields.read_at}>
             {(p) => <input {...p} inputMode="decimal" autoComplete="off" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} />}
           </Field>
-          {mode === 'reset' && (
+          {isReset && (
             <Field label="Alasan reset" error={fields.reason}>
               {(p) => <input {...p} autoComplete="off" maxLength={200} className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} />}
             </Field>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? 'Menyimpan…' : mode === 'reset' ? 'Reset meter' : 'Simpan pembacaan'}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => open(mode)}>
-              Batal
-            </Button>
-          </div>
         </form>
-      )}
+      </FormModal>
 
-      {mode === 'history' && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
+      {historyOpen && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
     </li>
   )
 }
 
-function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; onDone: () => void }) {
+function AddMeterModal({
+  open,
+  token,
+  assetId,
+  onClose,
+  onDone,
+}: {
+  open: boolean
+  token: string
+  assetId: string
+  onClose: () => void
+  onDone: () => void
+}) {
   const [name, setName] = useState('')
   const [unit, setUnit] = useState('')
   const [initial, setInitial] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const formId = useId()
+
+  const reset = () => {
+    setName('')
+    setUnit('')
+    setInitial('')
+    setFields({})
+    setError(null)
+  }
+
+  const handleClose = () => {
+    if (busy) return
+    reset()
+    onClose()
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -314,6 +384,7 @@ function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; 
     setBusy(true)
     try {
       await meterApi.create(token, assetId, { name: name.trim(), unit: unit.trim(), ...(initial.trim() ? { initial_value: initial.trim() } : {}) })
+      reset()
       onDone()
     } catch (err) {
       const f = fieldProblems(err)
@@ -325,8 +396,28 @@ function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; 
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3 rounded-[14px] border border-border bg-canvas/50 p-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+    <FormModal
+      open={open}
+      title="Tambah meter"
+      description="Tambahkan meter kumulatif seperti jam operasi atau odometer untuk aset ini."
+      onClose={handleClose}
+      footer={
+        <>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleClose}>
+            Batal
+          </Button>
+          <Button type="submit" form={formId} size="sm" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Simpan meter'}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
+        {error && (
+          <p role="alert" className="rounded-[10px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-xs font-medium text-destructive">
+            {error}
+          </p>
+        )}
         <Field label="Nama meter (mis. Jam operasi, Odometer)" error={fields.name}>
           {(p) => <input {...p} autoComplete="off" maxLength={60} className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
@@ -336,18 +427,8 @@ function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; 
         <Field label="Nilai awal (boleh kosong)" error={fields.initial_value}>
           {(p) => <input {...p} inputMode="decimal" autoComplete="off" className={inputClass} value={initial} onChange={(e) => setInitial(e.target.value)} />}
         </Field>
-      </div>
-      {error && (
-        <p role="alert" className="rounded-[10px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-xs font-medium text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy ? 'Menyimpan…' : 'Simpan meter'}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </FormModal>
   )
 }
 
@@ -392,22 +473,22 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           <p className="text-xs font-medium text-ink-muted">Pembacaan kumulatif &amp; riwayat reset meter</p>
         </div>
         {canManage && (
-          <Button type="button" variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
-            <Plus aria-hidden="true" /> {adding ? 'Tutup' : 'Tambah meter'}
+          <Button type="button" variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+            <Plus aria-hidden="true" /> Tambah meter
           </Button>
         )}
       </div>
 
-      {adding && (
-        <AddMeter
-          token={token}
-          assetId={assetId}
-          onDone={() => {
-            setAdding(false)
-            refresh()
-          }}
-        />
-      )}
+      <AddMeterModal
+        open={adding}
+        token={token}
+        assetId={assetId}
+        onClose={() => setAdding(false)}
+        onDone={() => {
+          setAdding(false)
+          refresh()
+        }}
+      />
 
       {error && (
         <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-sm font-medium text-destructive">

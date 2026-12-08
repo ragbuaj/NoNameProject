@@ -23,6 +23,8 @@ interface Props {
   initial: Asset | null
   onSubmit: (input: AssetInput) => Promise<void>
   onCancel: () => void
+  /** Hide the internal h2 header when rendered inside a full-page screen with PageHeader. */
+  hideHeader?: boolean
 }
 
 interface Option {
@@ -78,7 +80,7 @@ function FormGroup({ title, children }: { title: string; children: ReactNode }) 
   )
 }
 
-export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
+export function AssetForm({ token, initial, onSubmit, onCancel, hideHeader = false }: Props) {
   const editing = initial !== null
   const [name, setName] = useState(initial?.name ?? '')
   const [categoryId, setCategoryId] = useState(initial?.category.id ?? '')
@@ -215,17 +217,26 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
     l.kind === 'ok' && l.data ? l.data.map((t) => ({ id: t.id, label: label(t) })) : []
 
   return (
-    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-5" noValidate>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div>
-          <h2 id={headingId} className="text-lg font-bold text-ink">
-            {editing ? `Ubah aset ${initial.asset_code}` : 'Aset baru'}
-          </h2>
-          <p className="text-xs font-medium text-ink-muted">
-            {editing ? 'Perbarui data aset. Perubahan dicatat di linimasa riwayat.' : 'Isi identitas, lokasi, dan detail perolehan aset.'}
-          </p>
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      aria-labelledby={hideHeader ? undefined : headingId}
+      aria-label={hideHeader ? (editing ? `Ubah aset ${initial.asset_code}` : 'Tambah aset') : undefined}
+      className="space-y-5"
+      noValidate
+    >
+      {!hideHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div>
+            <h2 id={headingId} className="text-lg font-bold text-ink">
+              {editing ? `Ubah aset ${initial.asset_code}` : 'Aset baru'}
+            </h2>
+            <p className="text-xs font-medium text-ink-muted">
+              {editing ? 'Perbarui data aset. Perubahan dicatat di linimasa riwayat.' : 'Isi identitas, lokasi, dan detail perolehan aset.'}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {loadError && <LoadStatus state={loadError} onRetry={() => (categories.kind === 'error' ? reloadCategories() : reloadCompanies())} />}
 

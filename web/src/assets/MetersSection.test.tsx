@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -79,15 +79,17 @@ describe('MetersSection', () => {
     expect(screen.getByText(/^1\.200 jam/)).toBeInTheDocument()
   })
 
-  it('sends the typed value as a string, not a number', async () => {
+  it('sends the typed value as a string inside FormModal, not a number', async () => {
     render(<MetersSection token="t" assetId="ast-1" canManage />)
     await screen.findByText('Jam operasi')
     await userEvent.click(screen.getAllByRole('button', { name: /Catat/ })[0])
-    await userEvent.type(screen.getByLabelText('Pembacaan (jam)'), '1300.25')
-    await userEvent.click(screen.getByRole('button', { name: 'Simpan pembacaan' }))
+    const dialog = screen.getByRole('dialog', { name: /Catat pembacaan/ })
+    await userEvent.type(within(dialog).getByLabelText('Pembacaan (jam)'), '1300.25')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan pembacaan' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0]).toEqual({ method: 'POST', url: '/api/v1/assets/ast-1/meters/m-1/readings', body: { value: '1300.25' } })
     expect(await screen.findByText('Pembacaan dicatat.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     // The list is read again after a write.
     expect(calls.filter((c) => c.method === 'GET' && c.url.endsWith('/meters'))).toHaveLength(2)
   })
@@ -117,17 +119,18 @@ describe('MetersSection', () => {
     expect(screen.getByLabelText('Pembacaan (jam)')).toHaveValue('10')
   })
 
-  it('needs a reason to reset, and sends it with the new value', async () => {
+  it('needs a reason to reset inside FormModal, and sends it with the new value', async () => {
     render(<MetersSection token="t" assetId="ast-1" canManage />)
     await screen.findByText('Jam operasi')
     await userEvent.click(screen.getByRole('button', { name: /Reset/ }))
-    await userEvent.type(screen.getByLabelText('Nilai baru (jam)'), '0')
-    await userEvent.click(screen.getByRole('button', { name: 'Reset meter' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wajib diisi.')
+    const dialog = screen.getByRole('dialog', { name: /Reset meter/ })
+    await userEvent.type(within(dialog).getByLabelText('Nilai baru (jam)'), '0')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reset meter' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Wajib diisi.')
     expect(writes()).toHaveLength(0)
 
-    await userEvent.type(screen.getByLabelText('Alasan reset'), 'Hour meter diganti')
-    await userEvent.click(screen.getByRole('button', { name: 'Reset meter' }))
+    await userEvent.type(within(dialog).getByLabelText('Alasan reset'), 'Hour meter diganti')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reset meter' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0]).toEqual({
       method: 'POST',
@@ -143,16 +146,17 @@ describe('MetersSection', () => {
     expect(screen.getAllByRole('button', { name: /Reset/ })).toHaveLength(1)
   })
 
-  it('adds a meter with its unit and an optional first value', async () => {
+  it('adds a meter inside FormModal with its unit and an optional first value', async () => {
     render(<MetersSection token="t" assetId="ast-1" canManage />)
     await screen.findByText('Jam operasi')
     await userEvent.click(screen.getByRole('button', { name: /Tambah meter/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Simpan meter' }))
-    expect((await screen.findAllByRole('alert')).length).toBe(2)
-    await userEvent.type(screen.getByLabelText(/Nama meter/), 'Siklus')
-    await userEvent.type(screen.getByLabelText(/Satuan/), 'kali')
-    await userEvent.type(screen.getByLabelText(/Nilai awal/), '0')
-    await userEvent.click(screen.getByRole('button', { name: 'Simpan meter' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah meter' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan meter' }))
+    expect((await within(dialog).findAllByRole('alert')).length).toBe(2)
+    await userEvent.type(within(dialog).getByLabelText(/Nama meter/), 'Siklus')
+    await userEvent.type(within(dialog).getByLabelText(/Satuan/), 'kali')
+    await userEvent.type(within(dialog).getByLabelText(/Nilai awal/), '0')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan meter' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0]).toEqual({
       method: 'POST',

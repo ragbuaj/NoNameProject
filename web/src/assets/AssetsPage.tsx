@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  Download,
-  Eye,
-  MapPin,
-  Plus,
-  QrCode,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  Wrench,
-} from 'lucide-react'
+import { Download, Eye, MapPin, Plus, QrCode, Wrench } from 'lucide-react'
 
 import { categoryApi } from '@/categories/api'
 import { DataTable, Pager, type Column } from '@/components/DataTable'
+import { FilterBar, type FilterChip } from '@/components/FilterBar'
+import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
 import { Toast } from '@/components/Toast'
 import { TreeSelect } from '@/components/tree/TreeSelect'
@@ -22,12 +14,6 @@ import { cn } from '@/lib/utils'
 import { locationApi, parentOfLocation, type Location } from '@/locations/api'
 import { orgApi } from '@/org/api'
 import { inputClass } from '@/org/form'
-import {
-  MobileFilterSheet,
-  type MobileFilterGroup,
-  type MobileFilterToggle,
-  type MobileFilterValue,
-} from '@/shell/MobileFilterSheet'
 import { configApi } from '@/tenantconfig/api'
 
 import {
@@ -44,15 +30,17 @@ import {
   statusLabels,
   type Asset,
   type AssetFilter,
-  type AssetInput,
 } from './api'
 import { AssetDetail } from './AssetDetail'
-import { AssetForm } from './AssetForm'
+import { AssetFormPage } from './AssetFormPage'
 import { CategoryIcon } from './helpers'
 
 const SEARCH_DELAY_MS = 300
+const ASSETS_PATH = '/aset'
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
+
+export type AssetViewMode = 'list' | 'detail' | 'create' | 'edit'
 
 interface ListState {
   key: string
@@ -141,20 +129,31 @@ function assetColumns(onOpen: (id: string) => void): Column<Asset>[] {
 
 interface Props {
   token: string
-  /** The asset open in the detail view, from the address. */
-  assetId: string | null
+  /** Current view mode from router; defaults to 'detail' if assetId is set, else 'list'. */
+  mode?: AssetViewMode
+  /** The asset open in detail or edit view, from the address. */
+  assetId?: string | null
   /** Optional initial search query from URL (?q=...). */
   initialQuery?: string
-  onOpen: (id: string | null) => void
+  /** Legacy callback for opening an asset detail or returning to list. */
+  onOpen?: (id: string | null) => void
+  /** Full path navigation callback (e.g. '/aset', '/aset/baru', '/aset/:id', '/aset/:id/ubah'). */
+  onNavigate?: (to: string) => void
 }
 
-/** Assets → daftar: filter, sort and paging happen on the server. */
-export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props) {
+/** Assets → daftar, detail, tambah & ubah: filter, sort and paging happen on the server. */
+export function AssetsPage({ token, mode, assetId = null, initialQuery = '', onOpen, onNavigate }: Props) {
   const tokenRef = useRef(token)
   useEffect(() => {
     tokenRef.current = token
   }, [token])
   const getToken = useCallback(() => tokenRef.current, [])
+
+  // Local fallback navigation state when rendered directly without a router (e.g. unit tests).
+  const [localView, setLocalView] = useState<{ mode: AssetViewMode; assetId: string | null } | null>(null)
+  const propMode: AssetViewMode = mode ?? (assetId ? 'detail' : 'list')
+  const effectiveMode: AssetViewMode = onNavigate ? propMode : (localView?.mode ?? propMode)
+  const effectiveAssetId: string | null = onNavigate ? assetId : (localView ? localView.assetId : assetId)
 
   const [canManage, setCanManage] = useState(false)
   const [permError, setPermError] = useState<string | null>(null)
@@ -172,38 +171,79 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
 
   const [reload, setReload] = useState(0)
   const [list, setList] = useState<ListState | null>(null)
-  const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState<{ variant: 'success' | 'error'; text: string } | null>(null)
   const [exporting, setExporting] = useState(false)
   const [printing, setPrinting] = useState(false)
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
-  const [draftLocationId, setDraftLocationId] = useState<string | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
 
   const ids = {
-    q: useId(),
-    qMobile: useId(),
     location: useId(),
-    locationMobile: useId(),
     status: useId(),
     category: useId(),
     condition: useId(),
-    sortMobile: useId(),
+    sort: useId(),
   }
+
+  const goToList = useCallback(() => {
+    setReload((n) => n + 1)
+    if (onNavigate) {
+      onNavigate(ASSETS_PATH)
+    } else if (onOpen) {
+      setLocalView(null)
+      onOpen(null)
+    } else {
+      setLocalView({ mode: 'list', assetId: null })
+    }
+  }, [onNavigate, onOpen])
+
+  const goToDetail = useCallback(
+    (id: string) => {
+      if (onNavigate) {
+        onNavigate(`${ASSETS_PATH}/${encodeURIComponent(id)}`)
+      } else if (onOpen) {
+        setLocalView(null)
+        onOpen(id)
+      } else {
+        setLocalView({ mode: 'detail', assetId: id })
+      }
+    },
+    [onNavigate, onOpen],
+  )
+
+  const goToCreate = useCallback(() => {
+    if (onNavigate) {
+      onNavigate(`${ASSETS_PATH}/baru`)
+    } else {
+      setLocalView({ mode: 'create', assetId: null })
+    }
+  }, [onNavigate])
+
+  const goToEdit = useCallback(
+    (id: string) => {
+      if (onNavigate) {
+        onNavigate(`${ASSETS_PATH}/${encodeURIComponent(id)}/ubah`)
+      } else {
+        setLocalView({ mode: 'edit', assetId: id })
+      }
+    },
+    [onNavigate],
+  )
+
+  const isListView = effectiveMode === 'list'
   const key = JSON.stringify([filter, offset, reload])
-  const columns = useMemo(() => assetColumns((id) => onOpen(id)), [onOpen])
+  const columns = useMemo(() => assetColumns((id) => goToDetail(id)), [goToDetail])
   const sortable = useMemo(() => columns.filter((c) => c.sortKey), [columns])
 
   const [categories] = useLoad(
-    useCallback((s: AbortSignal) => (assetId ? Promise.resolve([]) : categoryApi.list(token, s)), [token, assetId]),
+    useCallback((s: AbortSignal) => (isListView ? categoryApi.list(token, s) : Promise.resolve([])), [token, isListView]),
   )
   const [conditions] = useLoad(
-    useCallback((s: AbortSignal) => (assetId ? Promise.resolve([]) : configApi.listConditions(token, s)), [token, assetId]),
+    useCallback((s: AbortSignal) => (isListView ? configApi.listConditions(token, s) : Promise.resolve([])), [token, isListView]),
   )
 
   // Best-effort load of accessible locations across companies/sites for the Location TreeSelect filter.
   useEffect(() => {
-    if (assetId) return
+    if (!isListView) return
     const ctrl = new AbortController()
     ;(async () => {
       try {
@@ -218,7 +258,7 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
       }
     })()
     return () => ctrl.abort()
-  }, [getToken, assetId])
+  }, [getToken, isListView])
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -244,7 +284,7 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
   }, [search, filter.q])
 
   useEffect(() => {
-    if (assetId) return
+    if (!isListView) return
     const ctrl = new AbortController()
     assetApi
       .list(getToken(), filter, offset, ctrl.signal)
@@ -254,7 +294,7 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
       })
     return () => ctrl.abort()
     // key already holds filter, offset and reload.
-  }, [getToken, filter, offset, key, assetId])
+  }, [getToken, filter, offset, key, isListView])
 
   const change = useCallback((patch: Partial<AssetFilter>) => {
     setFilter((f) => ({ ...f, ...patch }))
@@ -305,95 +345,78 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
     }
   }
 
-  const create = async (input: AssetInput) => {
-    const saved = await assetApi.create(getToken(), input)
-    setCreating(false)
-    setReload((n) => n + 1)
-    onOpen(saved.id)
-  }
-
   const categoryList = useMemo(() => (categories.kind === 'ok' ? categories.data : []), [categories])
   const conditionList = useMemo(() => (conditions.kind === 'ok' ? conditions.data : []), [conditions])
 
-  const mobileFilterGroups = useMemo<MobileFilterGroup[]>(() => {
-    const groups: MobileFilterGroup[] = [
-      {
-        id: 'status',
-        label: 'Status',
-        multiple: false,
-        options: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
-      },
-    ]
-    if (categoryList.length > 0) {
-      groups.push({
-        id: 'category',
-        label: 'Kategori',
-        multiple: false,
-        options: categoryList.map((c) => ({ value: c.id, label: c.name })),
+  const activeChips = useMemo<FilterChip[]>(() => {
+    const chips: FilterChip[] = []
+    if (filter.categoryId) {
+      const name = categoryList.find((c) => c.id === filter.categoryId)?.name ?? filter.categoryId
+      chips.push({ key: 'category', label: `Kategori: ${name}`, onRemove: () => change({ categoryId: '' }) })
+    }
+    if (filter.locationId) {
+      const name = locations.find((l) => l.id === filter.locationId)?.name ?? filter.locationId
+      chips.push({ key: 'location', label: `Lokasi: ${name}`, onRemove: () => change({ locationId: '' }) })
+    }
+    if (filter.conditionId) {
+      const name = conditionList.find((c) => c.id === filter.conditionId)?.name ?? filter.conditionId
+      chips.push({ key: 'condition', label: `Kondisi: ${name}`, onRemove: () => change({ conditionId: '' }) })
+    }
+    if (filter.status) {
+      chips.push({
+        key: 'status',
+        label: `Status: ${statusLabels[filter.status] ?? filter.status}`,
+        onRemove: () => change({ status: '' }),
       })
     }
-    if (conditionList.length > 0) {
-      groups.push({
-        id: 'condition',
-        label: 'Kondisi',
-        multiple: false,
-        options: conditionList.map((c) => ({ value: c.id, label: c.name })),
-      })
+    if (filter.isTool === 'true') {
+      chips.push({ key: 'isTool', label: 'Alat kerja', onRemove: () => change({ isTool: '' }) })
     }
-    return groups
-  }, [categoryList, conditionList])
+    if (filter.roots === 'true') {
+      chips.push({ key: 'roots', label: 'Hanya aset induk', onRemove: () => change({ roots: '' }) })
+    }
+    return chips
+  }, [filter.categoryId, filter.locationId, filter.conditionId, filter.status, filter.isTool, filter.roots, categoryList, locations, conditionList, change])
 
-  const mobileFilterToggles = useMemo<MobileFilterToggle[]>(
-    () => [
-      { id: 'isTool', label: 'Alat kerja (Tools)', description: 'Hanya tampilkan aset yang ditandai sebagai alat kerja' },
-      { id: 'roots', label: 'Hanya aset induk', description: 'Sembunyikan komponen yang terpasang di aset lain' },
-    ],
-    [],
-  )
-
-  const mobileFilterValue = useMemo<MobileFilterValue>(
-    () => ({
-      chips: {
-        status: filter.status ? [filter.status] : [],
-        category: filter.categoryId ? [filter.categoryId] : [],
-        condition: filter.conditionId ? [filter.conditionId] : [],
-      },
-      toggles: {
-        isTool: filter.isTool === 'true',
-        roots: filter.roots === 'true',
-      },
-    }),
-    [filter.status, filter.categoryId, filter.conditionId, filter.isTool, filter.roots],
-  )
-
-  const openMobileFilters = () => {
-    setDraftLocationId(filter.locationId || null)
-    setFilterSheetOpen(true)
+  if (effectiveMode === 'create') {
+    return (
+      <AssetFormPage
+        token={token}
+        assetId={null}
+        onSaved={(saved) => {
+          setReload((n) => n + 1)
+          goToDetail(saved.id)
+        }}
+        onCancel={goToList}
+      />
+    )
   }
 
-  const applyMobileFilters = (next: MobileFilterValue) => {
-    change({
-      status: next.chips.status?.[0] ?? '',
-      categoryId: next.chips.category?.[0] ?? '',
-      conditionId: next.chips.condition?.[0] ?? '',
-      locationId: draftLocationId ?? '',
-      isTool: next.toggles.isTool ? 'true' : '',
-      roots: next.toggles.roots ? 'true' : '',
-    })
+  if (effectiveMode === 'edit' && effectiveAssetId) {
+    return (
+      <AssetFormPage
+        key={effectiveAssetId}
+        token={token}
+        assetId={effectiveAssetId}
+        onSaved={(saved) => {
+          setReload((n) => n + 1)
+          goToDetail(saved.id)
+        }}
+        onCancel={() => goToDetail(effectiveAssetId)}
+      />
+    )
   }
 
-  if (assetId) {
+  if (effectiveMode === 'detail' && effectiveAssetId) {
     return (
       <AssetDetail
-        key={assetId}
+        key={effectiveAssetId}
         token={token}
-        id={assetId}
+        id={effectiveAssetId}
         canManage={canManage}
-        onBack={() => {
-          setReload((n) => n + 1)
-          onOpen(null)
-        }}
-        onOpen={onOpen}
+        onBack={goToList}
+        onOpen={goToDetail}
+        onEdit={() => goToEdit(effectiveAssetId)}
       />
     )
   }
@@ -402,42 +425,24 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
   const total = list?.total ?? 0
   const from = total === 0 ? 0 : offset + 1
   const to = Math.min(offset + PAGE_SIZE, total)
-  const hasActiveFilter = Boolean(
-    filter.q || filter.status || filter.categoryId || filter.conditionId || filter.locationId || filter.isTool || filter.roots,
-  )
-  const activeFilterCount = [
-    filter.status,
-    filter.categoryId,
-    filter.conditionId,
-    filter.locationId,
-    filter.isTool,
-    filter.roots,
-  ].filter(Boolean).length
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[24px] font-bold leading-tight tracking-tight text-ink md:text-[28px]">Aset</h1>
-          <p className="mt-0.5 text-[13px] font-medium text-ink-secondary">
-            {loading ? 'Memuat daftar aset…' : `${total.toLocaleString('id-ID')} aset terdaftar`}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-4" disabled={exporting} onClick={() => void exportCsv()}>
-            <Download aria-hidden="true" /> {exporting ? 'Mengunduh…' : 'Export CSV'}
-          </Button>
-          <Button variant="outline" size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-4" disabled={!list?.items.length || printing} onClick={() => void printLabels()}>
-            <QrCode aria-hidden="true" /> {printing ? 'Menyiapkan…' : 'Cetak label'}
-          </Button>
-          {canManage && (
-            <Button size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-[18px]" onClick={() => setCreating(true)}>
-              <Plus aria-hidden="true" /> Tambah aset
+      <PageHeader
+        kicker="Aset"
+        title="Daftar aset"
+        subtitle={loading ? 'Memuat daftar aset…' : `${total.toLocaleString('id-ID')} aset terdaftar`}
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-4" disabled={exporting} onClick={() => void exportCsv()}>
+              <Download aria-hidden="true" /> {exporting ? 'Mengunduh…' : 'Export CSV'}
             </Button>
-          )}
-        </div>
-      </div>
+            <Button variant="outline" size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-4" disabled={!list?.items.length || printing} onClick={() => void printLabels()}>
+              <QrCode aria-hidden="true" /> {printing ? 'Menyiapkan…' : 'Cetak label'}
+            </Button>
+          </>
+        }
+      />
 
       {notice && <Toast variant={notice.variant} title={notice.text} onDismiss={() => setNotice(null)} />}
 
@@ -445,12 +450,6 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
         <p role="alert" className="rounded-[12px] border border-danger-outline bg-tone-danger-bg px-3.5 py-2.5 text-sm font-medium text-destructive">
           Gagal memeriksa izin. {permError}
         </p>
-      )}
-
-      {creating && (
-        <div className="rounded-[18px] border border-border bg-surface p-5">
-          <AssetForm token={token} initial={null} onSubmit={create} onCancel={() => setCreating(false)} />
-        </div>
       )}
 
       {list?.error && (
@@ -464,233 +463,167 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
         </div>
       )}
 
-      {/* Mobile Search + Filter Button + Quick Filter Chips */}
-      <div className="space-y-3 md:hidden">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-            <input
-              id={ids.qMobile}
-              type="search"
-              aria-label="Cari aset atau kode"
-              placeholder="Cari aset atau kode…"
-              value={search}
-              maxLength={100}
-              autoComplete="off"
-              onChange={(e) => setSearch(e.target.value)}
-              className="min-h-12 w-full rounded-[14px] border border-border bg-surface pl-11 pr-3.5 text-base font-medium text-ink outline-none transition-colors placeholder:text-ink-muted focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            />
-          </div>
-          <button
-            type="button"
-            aria-label={activeFilterCount > 0 ? `Filter aset (${activeFilterCount} aktif)` : 'Filter aset'}
-            onClick={openMobileFilters}
-            className={cn(
-              'relative flex size-12 shrink-0 items-center justify-center rounded-[14px] border outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              activeFilterCount > 0
-                ? 'border-primary bg-cobalt-tint text-primary'
-                : 'border-border bg-surface text-ink hover:bg-canvas',
-            )}
-          >
-            <SlidersHorizontal className="size-5" aria-hidden="true" />
-            {activeFilterCount > 0 && (
-              <span aria-hidden="true" className="absolute right-2 top-2 size-2 rounded-full bg-primary" />
-            )}
-          </button>
-        </div>
-
-        <div className="flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label="Filter cepat aset">
-          <button
-            type="button"
-            aria-pressed={!hasActiveFilter}
-            onClick={resetFilters}
-            className={cn(
-              'inline-flex min-h-11 shrink-0 items-center rounded-full border px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              !hasActiveFilter
-                ? 'border-primary bg-cobalt-tint text-primary'
-                : 'border-border bg-surface text-ink-secondary hover:bg-canvas',
-            )}
-          >
-            Semua
-          </button>
-          {categoryList.slice(0, 4).map((c) => {
-            const active = filter.categoryId === c.id
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => change({ categoryId: active ? '' : c.id })}
-                className={cn(
-                  'inline-flex min-h-11 shrink-0 items-center rounded-full border px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  active
-                    ? 'border-primary bg-cobalt-tint text-primary'
-                    : 'border-border bg-surface text-ink-secondary hover:bg-canvas',
-                )}
-              >
-                {c.name}
-              </button>
-            )
-          })}
-          <button
-            type="button"
-            aria-pressed={filter.isTool === 'true'}
-            onClick={() => change({ isTool: filter.isTool === 'true' ? '' : 'true' })}
-            className={cn(
-              'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              filter.isTool === 'true'
-                ? 'border-primary bg-cobalt-tint text-primary'
-                : 'border-border bg-surface text-ink-secondary hover:bg-canvas',
-            )}
-          >
-            <Wrench className="size-3.5" aria-hidden="true" />
-            Alat/Tools
-          </button>
-        </div>
-      </div>
-
       {/* Main Content Surface (Desktop Card wrapper; transparent on mobile so cards float on canvas) */}
       <div className="space-y-4 md:rounded-[18px] md:border md:border-border md:bg-surface md:p-4">
-        {/* Desktop Filter Bar */}
-        <div className="hidden flex-wrap items-end gap-2.5 md:flex">
-          <div className="min-w-[220px] flex-[1.4] space-y-1">
-            <label htmlFor={ids.q} className="text-xs font-semibold text-ink-secondary">
-              Cari kode atau nama
-            </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-              <input
-                id={ids.q}
-                type="search"
-                placeholder="Cari kode, nama, nomor seri…"
-                className={cn(inputClass, 'pl-9')}
-                value={search}
-                maxLength={100}
-                autoComplete="off"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {locations.length > 0 && (
-            <div className="min-w-[170px] flex-1 space-y-1">
-              <label htmlFor={ids.location} className="text-xs font-semibold text-ink-secondary">
-                Lokasi
-              </label>
-              <div className={cn('rounded-[11px]', filter.locationId && '[&>select]:border-primary [&>select]:bg-cobalt-tint/60 [&>select]:text-primary')}>
-                <TreeSelect
-                  id={ids.location}
-                  items={locations}
-                  parentOf={parentOfLocation}
-                  value={filter.locationId || null}
-                  emptyLabel="Semua lokasi"
-                  onChange={(id) => change({ locationId: id ?? '' })}
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="min-w-[140px] flex-1 space-y-1">
-            <label htmlFor={ids.category} className="text-xs font-semibold text-ink-secondary">
-              Kategori
-            </label>
-            <select
-              id={ids.category}
-              className={cn(inputClass, filter.categoryId && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
-              value={filter.categoryId}
-              onChange={(e) => change({ categoryId: e.target.value })}
-            >
-              <option value="">Semua kategori</option>
-              {categoryList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-[135px] flex-1 space-y-1">
-            <label htmlFor={ids.status} className="text-xs font-semibold text-ink-secondary">
-              Status
-            </label>
-            <select
-              id={ids.status}
-              className={cn(inputClass, filter.status && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
-              value={filter.status}
-              onChange={(e) => change({ status: e.target.value })}
-            >
-              <option value="">Semua status</option>
-              {Object.entries(statusLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {conditionList.length > 0 && (
-            <div className="min-w-[135px] flex-1 space-y-1">
-              <label htmlFor={ids.condition} className="text-xs font-semibold text-ink-secondary">
-                Kondisi
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari kode, nama, nomor seri…"
+          searchAriaLabel="Cari aset atau kode"
+          filterLabel="Filter"
+          drawerTitle="Filter Aset"
+          chips={activeChips}
+          onReset={resetFilters}
+          extra={
+            canManage ? (
+              <Button size="sm" className="min-h-11 md:h-[42px] md:min-h-0 md:px-[18px]" onClick={goToCreate}>
+                <Plus aria-hidden="true" /> Tambah aset
+              </Button>
+            ) : undefined
+          }
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor={ids.category} className="text-xs font-semibold text-ink-secondary">
+                Kategori
               </label>
               <select
-                id={ids.condition}
-                className={cn(inputClass, filter.conditionId && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
-                value={filter.conditionId}
-                onChange={(e) => change({ conditionId: e.target.value })}
+                id={ids.category}
+                className={cn(inputClass, filter.categoryId && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
+                value={filter.categoryId}
+                onChange={(e) => change({ categoryId: e.target.value })}
               >
-                <option value="">Semua kondisi</option>
-                {conditionList.map((c) => (
+                <option value="">Semua kategori</option>
+                {categoryList.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
                 ))}
               </select>
             </div>
-          )}
 
-          <div className="flex h-[42px] items-center gap-0.5 rounded-[11px] bg-soft-surface p-[3px]" role="group" aria-label="Filter alat kerja">
-            <button
-              type="button"
-              aria-pressed={filter.isTool === ''}
-              onClick={() => change({ isTool: '' })}
-              className={cn(
-                'flex h-full items-center rounded-[8px] px-2.5 text-xs font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                filter.isTool === '' ? 'bg-surface font-bold text-ink shadow-xs' : 'text-ink-secondary hover:text-ink',
-              )}
-            >
-              Semua
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter.isTool === 'true'}
-              onClick={() => change({ isTool: filter.isTool === 'true' ? '' : 'true' })}
-              className={cn(
-                'flex h-full items-center gap-1 rounded-[8px] px-2.5 text-xs font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                filter.isTool === 'true' ? 'bg-surface font-bold text-primary shadow-xs' : 'text-ink-secondary hover:text-ink',
-              )}
-            >
-              <Wrench className="size-3.5" aria-hidden="true" />
-              Alat/Tools
-            </button>
+            {locations.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor={ids.location} className="text-xs font-semibold text-ink-secondary">
+                  Lokasi
+                </label>
+                <div className={cn('rounded-[11px]', filter.locationId && '[&>select]:border-primary [&>select]:bg-cobalt-tint/60 [&>select]:text-primary')}>
+                  <TreeSelect
+                    id={ids.location}
+                    items={locations}
+                    parentOf={parentOfLocation}
+                    value={filter.locationId || null}
+                    emptyLabel="Semua lokasi"
+                    onChange={(id) => change({ locationId: id ?? '' })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {conditionList.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor={ids.condition} className="text-xs font-semibold text-ink-secondary">
+                  Kondisi
+                </label>
+                <select
+                  id={ids.condition}
+                  className={cn(inputClass, filter.conditionId && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
+                  value={filter.conditionId}
+                  onChange={(e) => change({ conditionId: e.target.value })}
+                >
+                  <option value="">Semua kondisi</option>
+                  {conditionList.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor={ids.status} className="text-xs font-semibold text-ink-secondary">
+                Status
+              </label>
+              <select
+                id={ids.status}
+                className={cn(inputClass, filter.status && 'border-primary bg-cobalt-tint/60 font-semibold text-primary')}
+                value={filter.status}
+                onChange={(e) => change({ status: e.target.value })}
+              >
+                <option value="">Semua status</option>
+                {Object.entries(statusLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={ids.sort} className="text-xs font-semibold text-ink-secondary">
+                Urutkan
+              </label>
+              <select
+                id={ids.sort}
+                className={inputClass}
+                value={`${filter.sort}:${filter.order}`}
+                onChange={(e) => {
+                  const [sort, order] = e.target.value.split(':')
+                  change({ sort, order: order === 'desc' ? 'desc' : 'asc' })
+                }}
+              >
+                {sortable.flatMap((c) => [
+                  <option key={`${c.sortKey}:asc`} value={`${c.sortKey}:asc`}>
+                    {c.header} (A–Z)
+                  </option>,
+                  <option key={`${c.sortKey}:desc`} value={`${c.sortKey}:desc`}>
+                    {c.header} (Z–A)
+                  </option>,
+                ])}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-ink-secondary">Alat kerja</span>
+              <div className="flex h-[42px] items-center gap-0.5 rounded-[11px] bg-soft-surface p-[3px]" role="group" aria-label="Filter alat kerja">
+                <button
+                  type="button"
+                  aria-pressed={filter.isTool === ''}
+                  onClick={() => change({ isTool: '' })}
+                  className={cn(
+                    'flex h-full flex-1 items-center justify-center rounded-[8px] px-2.5 text-xs font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    filter.isTool === '' ? 'bg-surface font-bold text-ink shadow-xs' : 'text-ink-secondary hover:text-ink',
+                  )}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filter.isTool === 'true'}
+                  onClick={() => change({ isTool: filter.isTool === 'true' ? '' : 'true' })}
+                  className={cn(
+                    'flex h-full flex-1 items-center justify-center gap-1 rounded-[8px] px-2.5 text-xs font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    filter.isTool === 'true' ? 'bg-surface font-bold text-primary shadow-xs' : 'text-ink-secondary hover:text-ink',
+                  )}
+                >
+                  <Wrench className="size-3.5" aria-hidden="true" />
+                  Alat/Tools
+                </button>
+              </div>
+            </div>
+
+            <label className="flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-[11px] border border-border bg-surface px-3 text-xs font-semibold text-ink-secondary">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={filter.roots === 'true'}
+                onChange={(e) => change({ roots: e.target.checked ? 'true' : '' })}
+              />
+              Hanya aset induk
+            </label>
           </div>
-
-          <label className="flex h-[42px] cursor-pointer items-center gap-2 rounded-[11px] border border-border bg-surface px-3 text-xs font-semibold text-ink-secondary">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={filter.roots === 'true'}
-              onChange={(e) => change({ roots: e.target.checked ? 'true' : '' })}
-            />
-            Hanya aset induk
-          </label>
-
-          {hasActiveFilter && (
-            <Button type="button" variant="outline" onClick={resetFilters}>
-              <RotateCcw aria-hidden="true" /> Reset
-            </Button>
-          )}
-        </div>
+        </FilterBar>
 
         <DataTable
           caption="Daftar aset"
@@ -741,7 +674,7 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
                   variant="outline"
                   className="min-h-11 flex-1 rounded-[11px] text-sm font-bold"
                   aria-label={`Detail ${a.name}`}
-                  onClick={() => onOpen(a.id)}
+                  onClick={() => goToDetail(a.id)}
                 >
                   <Eye className="size-4" aria-hidden="true" />
                   Detail
@@ -749,31 +682,6 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
               </div>
             </article>
           )}
-          cardsHeader={
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor={ids.sortMobile} className="text-xs font-semibold text-ink-secondary">
-                Urutkan
-              </label>
-              <select
-                id={ids.sortMobile}
-                className={cn(inputClass, 'max-w-[220px]')}
-                value={`${filter.sort}:${filter.order}`}
-                onChange={(e) => {
-                  const [sort, order] = e.target.value.split(':')
-                  change({ sort, order: order === 'desc' ? 'desc' : 'asc' })
-                }}
-              >
-                {sortable.flatMap((c) => [
-                  <option key={`${c.sortKey}:asc`} value={`${c.sortKey}:asc`}>
-                    {c.header} (A–Z)
-                  </option>,
-                  <option key={`${c.sortKey}:desc`} value={`${c.sortKey}:desc`}>
-                    {c.header} (Z–A)
-                  </option>,
-                ])}
-              </select>
-            </div>
-          }
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -783,36 +691,6 @@ export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props)
           {!loading && <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onChange={setOffset} />}
         </div>
       </div>
-
-      <MobileFilterSheet
-        open={filterSheetOpen}
-        title="Filter Aset"
-        onClose={() => setFilterSheetOpen(false)}
-        groups={mobileFilterGroups}
-        toggles={mobileFilterToggles}
-        value={mobileFilterValue}
-        onApply={applyMobileFilters}
-        onReset={() => setDraftLocationId(null)}
-        extra={
-          locations.length > 0 ? (
-            <div className="space-y-1.5">
-              <label htmlFor={ids.locationMobile} className="text-[13px] font-semibold text-ink-secondary">
-                Lokasi
-              </label>
-              <div className={cn('rounded-[11px]', draftLocationId && '[&>select]:border-primary [&>select]:bg-cobalt-tint/60 [&>select]:text-primary')}>
-                <TreeSelect
-                  id={ids.locationMobile}
-                  items={locations}
-                  parentOf={parentOfLocation}
-                  value={draftLocationId}
-                  emptyLabel="Semua lokasi"
-                  onChange={setDraftLocationId}
-                />
-              </div>
-            </div>
-          ) : undefined
-        }
-      />
     </div>
   )
 }

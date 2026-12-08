@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
 
 import { AccessPage } from '@/access/AccessPage'
-import { AssetsPage } from '@/assets/AssetsPage'
+import { AssetsPage, type AssetViewMode } from '@/assets/AssetsPage'
 import { AccountPanel } from '@/auth/AccountPanel'
 import { CategoriesPage } from '@/categories/CategoriesPage'
 import { Card, CardContent } from '@/components/ui/card'
@@ -65,16 +65,29 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
     case 'account':
       return <AccountScreen />
     case 'assets': {
-      const assetId = path.startsWith(ASSETS + '/') ? safeDecode(path.slice(ASSETS.length + 1)) : null
+      const sub = path.startsWith(ASSETS + '/') ? path.slice(ASSETS.length + 1) : ''
+      const parts = sub ? sub.split('/').filter(Boolean) : []
+      let mode: AssetViewMode = 'list'
+      let assetId: string | null = null
+      if (parts.length === 1 && parts[0] === 'baru') {
+        mode = 'create'
+      } else if (parts.length === 2 && parts[1] === 'ubah') {
+        assetId = safeDecode(parts[0])
+        mode = assetId ? 'edit' : 'list'
+      } else if (parts.length >= 1) {
+        assetId = safeDecode(parts[0])
+        mode = assetId ? 'detail' : 'list'
+      }
       const initialQuery = new URLSearchParams(search).get('q') ?? ''
       return (
         <AuthedPage signedOut="Masuk dulu untuk melihat aset.">
           {(token) => (
             <AssetsPage
               token={token}
+              mode={mode}
               assetId={assetId}
               initialQuery={initialQuery}
-              onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)}
+              onNavigate={go}
             />
           )}
         </AuthedPage>

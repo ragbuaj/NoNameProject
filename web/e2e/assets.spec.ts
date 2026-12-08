@@ -78,6 +78,10 @@ test('asset detail renders identity grid, cost with lock, and 5 WAI-ARIA tabs', 
 
   await tablist.getByRole('tab', { name: 'Meter' }).click()
   await expect(page.getByText('4.812,5')).toBeVisible()
+  await page.getByRole('button', { name: /Tambah meter/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Tambah meter' })).toBeVisible()
+  await page.getByRole('dialog', { name: 'Tambah meter' }).getByRole('button', { name: 'Batal' }).click()
+  await expect(page.getByRole('dialog', { name: 'Tambah meter' })).toBeHidden()
 
   await tablist.getByRole('tab', { name: 'Lampiran' }).click()
   await expect(page.getByText('manual-pompa.pdf')).toBeVisible()
@@ -85,21 +89,42 @@ test('asset detail renders identity grid, cost with lock, and 5 WAI-ARIA tabs', 
   await tablist.getByRole('tab', { name: 'Riwayat' }).click()
   await expect(page.getByText('Kode AST-0001')).toBeVisible()
 
+  await page.getByRole('button', { name: 'Ubah' }).first().click()
+  await expect(page).toHaveURL(/\/aset\/a1\/ubah$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Ubah aset AST-0001' })).toBeVisible()
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('desktop assets list uses FilterBar drawer and navigates to /aset/baru', async ({ page }) => {
+  await mockLogin(page)
+  await mockApi(page, { permissions: ['asset.read', 'asset.manage', 'asset.cost.read'] })
+
+  await signIn(page, '/aset')
+
+  await page.getByRole('button', { name: /^Filter/ }).click()
+  const drawer = page.getByRole('dialog', { name: 'Filter Aset' })
+  await expect(drawer).toBeVisible()
+  await drawer.getByRole('button', { name: 'Terapkan' }).click()
+  await expect(drawer).toBeHidden()
+
+  await page.getByRole('button', { name: /Tambah aset/ }).click()
+  await expect(page).toHaveURL(/\/aset\/baru$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Tambah aset' })).toBeVisible()
 })
 
 test.describe('mobile assets (390x844)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
-  test('opens MobileFilterSheet, shows cards with 44px Detail CTA, and navigates to detail without horizontal overflow', async ({ page }) => {
+  test('opens FilterBar sheet, shows cards with 44px Detail CTA, and navigates to detail without horizontal overflow', async ({ page }) => {
     await mockLogin(page)
     await mockApi(page, { permissions: ['asset.read', 'asset.manage', 'asset.cost.read'] })
     await mockAssetDetailRoutes(page)
 
     await signIn(page, '/aset')
 
-    const filterBtn = page.getByRole('button', { name: /Filter aset/ })
+    const filterBtn = page.getByRole('button', { name: /^Filter/ })
     await expect(filterBtn).toBeVisible()
     await filterBtn.click()
     const sheet = page.getByRole('dialog', { name: 'Filter Aset' })

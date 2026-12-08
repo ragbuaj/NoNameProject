@@ -39,9 +39,7 @@ import {
   statusLabels,
   type Asset,
   type AssetEvent,
-  type AssetInput,
 } from './api'
-import { AssetForm } from './AssetForm'
 import { AttachmentsSection } from './AttachmentsSection'
 import { CategoryIcon } from './helpers'
 import { MetersSection } from './MetersSection'
@@ -52,6 +50,7 @@ interface Props {
   canManage: boolean
   onBack: () => void
   onOpen: (id: string) => void
+  onEdit: () => void
 }
 
 type TabKey = 'summary' | 'components' | 'meters' | 'attachments' | 'history'
@@ -378,10 +377,10 @@ function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; o
 }
 
 /** One asset: its data, components, meters, attachments, history, and management actions. */
-export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
+export function AssetDetail({ token, id, canManage, onBack, onOpen, onEdit }: Props) {
   const [state, reload] = useLoad(useCallback((s: AbortSignal) => assetApi.get(token, id, s), [token, id]))
   const [asset, setAsset] = useState<Asset | null>(null)
-  const [mode, setMode] = useState<'view' | 'edit' | 'install'>('view')
+  const [installing, setInstalling] = useState(false)
   const [activeTab, setActiveTab] = useState<TabKey>('summary')
   const [notice, setNotice] = useState<{ variant: 'success' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -407,13 +406,6 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
   const writable = canManage && a.status !== 'DIHAPUSKAN'
   const serial = serialOf(a)
   const customEntries = Object.entries(a.custom_fields)
-
-  const save = async (input: AssetInput) => {
-    const saved = await assetApi.update(token, a, input)
-    setAsset(saved)
-    setMode('view')
-    setNotice({ variant: 'success', text: 'Perubahan disimpan.' })
-  }
 
   const detach = async () => {
     setBusy(true)
@@ -468,14 +460,8 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
 
       {notice && <Toast variant={notice.variant} title={notice.text} onDismiss={() => setNotice(null)} />}
 
-      {mode === 'edit' ? (
-        <div className="rounded-[18px] border border-border bg-surface p-5">
-          <AssetForm token={token} initial={a} onSubmit={save} onCancel={() => setMode('view')} />
-        </div>
-      ) : (
-        <>
-          {/* Asset Header Card */}
-          <div className="space-y-5 rounded-[18px] border border-border bg-surface p-5 md:p-6">
+      {/* Asset Header Card */}
+      <div className="space-y-5 rounded-[18px] border border-border bg-surface p-5 md:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex min-w-0 items-start gap-4">
                 <div className="flex size-14 shrink-0 items-center justify-center rounded-[16px] bg-cobalt-tint text-primary">
@@ -517,13 +503,13 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                         variant="outline"
                         size="sm"
                         className="min-h-11 md:min-h-9"
-                        aria-expanded={mode === 'install'}
-                        onClick={() => setMode(mode === 'install' ? 'view' : 'install')}
+                        aria-expanded={installing}
+                        onClick={() => setInstalling((v) => !v)}
                       >
                         <Link2 aria-hidden="true" /> Pasang sebagai komponen
                       </Button>
                     )}
-                    <Button size="sm" className="hidden md:inline-flex" onClick={() => setMode('edit')}>
+                    <Button size="sm" className="hidden md:inline-flex" onClick={onEdit}>
                       <Pencil aria-hidden="true" /> Ubah
                     </Button>
                   </>
@@ -531,13 +517,13 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               </div>
             </div>
 
-            {mode === 'install' && writable && (
+            {installing && writable && (
               <InstallPanel
                 token={token}
                 asset={a}
                 onDone={(saved) => {
                   setAsset(saved)
-                  setMode('view')
+                  setInstalling(false)
                   setNotice({ variant: 'success', text: 'Aset dipasang sebagai komponen.' })
                 }}
               />
@@ -642,7 +628,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                       {writable && (
                         <button
                           type="button"
-                          onClick={() => setMode('edit')}
+                          onClick={onEdit}
                           className="inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold text-primary outline-none hover:bg-cobalt-tint focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
                         >
                           <Pencil className="size-3.5" aria-hidden="true" /> Ubah
@@ -699,14 +685,12 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               <Button
                 type="button"
                 className="min-h-12 flex-[1.4] rounded-[12px] text-sm font-bold"
-                onClick={() => setMode('edit')}
+                onClick={onEdit}
               >
                 <Pencil aria-hidden="true" /> Ubah Aset
               </Button>
             )}
           </div>
-        </>
-      )}
     </div>
   )
 }

@@ -81,7 +81,7 @@ describe('AssetsPage list', () => {
     expect(screen.queryByRole('button', { name: /Tambah aset/ })).not.toBeInTheDocument()
   })
 
-  it('asks the server to sort and filter', async () => {
+  it('asks the server to sort and filter via FilterBar drawer and chips', async () => {
     routes['GET /api/v1/assets?status=IDLE&sort=code&limit=25'] = page([])
     routes['GET /api/v1/assets?sort=code&limit=25'] = page([printer])
     const user = userEvent.setup()
@@ -91,9 +91,17 @@ describe('AssetsPage list', () => {
     await user.click(screen.getByRole('button', { name: 'Kode' }))
     await waitFor(() => expect(calls).toContain('GET /api/v1/assets?sort=code&limit=25'))
 
-    await user.selectOptions(screen.getByLabelText('Status'), 'IDLE')
+    await user.click(screen.getByRole('button', { name: /^Filter/ }))
+    const drawer = screen.getByRole('dialog', { name: 'Filter Aset' })
+    await user.selectOptions(within(drawer).getByLabelText('Status'), 'IDLE')
+    await user.click(within(drawer).getByRole('button', { name: 'Terapkan' }))
     await waitFor(() => expect(calls.some((c) => c.includes('status=IDLE'))).toBe(true))
     expect(await screen.findByText('Tidak ada aset yang cocok.')).toBeInTheDocument()
+
+    // Active chip appears with remove button and Reset semua.
+    expect(screen.getByText('Status: Idle')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Hapus filter Status: Idle' }))
+    await waitFor(() => expect(screen.queryByText('Status: Idle')).not.toBeInTheDocument())
   })
 
   it('opens an asset from the table', async () => {
@@ -115,7 +123,7 @@ describe('AssetsPage list', () => {
     expect(await screen.findByText(/Export dipotong/)).toBeInTheDocument()
   })
 
-  it('filters by location TreeSelect and tool toggle', async () => {
+  it('filters by location TreeSelect and tool toggle inside FilterBar drawer', async () => {
     routes['GET /api/v1/companies'] = () => ({ status: 200, body: { items: [{ id: 'co-1', code: 'PT', name: 'PT Maju' }] } })
     routes['GET /api/v1/sites?company_id=co-1'] = () => ({ status: 200, body: { items: [{ id: 'site-1', code: 'JKT', name: 'Jakarta' }] } })
     routes['GET /api/v1/locations?site_id=site-1'] = () => ({
@@ -127,13 +135,44 @@ describe('AssetsPage list', () => {
 
     const user = userEvent.setup()
     render(<AssetsPage token="t" assetId={null} onOpen={() => {}} />)
-    const locSelect = await screen.findByLabelText('Lokasi')
+    await screen.findByText('1–1 dari 1 aset')
+
+    await user.click(screen.getByRole('button', { name: /^Filter/ }))
+    const drawer = screen.getByRole('dialog', { name: 'Filter Aset' })
+    const locSelect = await within(drawer).findByLabelText('Lokasi')
     await user.selectOptions(locSelect, 'loc-1')
     await waitFor(() => expect(calls).toContain('GET /api/v1/assets?location_id=loc-1&sort=name&limit=25'))
 
-    const toolGroup = screen.getByRole('group', { name: 'Filter alat kerja' })
+    const toolGroup = within(drawer).getByRole('group', { name: 'Filter alat kerja' })
     await user.click(within(toolGroup).getByRole('button', { name: /Alat\/Tools/ }))
     await waitFor(() => expect(calls).toContain('GET /api/v1/assets?location_id=loc-1&is_tool=true&sort=name&limit=25'))
+  })
+
+  it('navigates to /aset/baru when clicking Tambah aset with onNavigate', async () => {
+    const onNavigate = vi.fn()
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" mode="list" onNavigate={onNavigate} />)
+    await screen.findByText('1–1 dari 1 aset')
+    await user.click(screen.getByRole('button', { name: /Tambah aset/ }))
+    expect(onNavigate).toHaveBeenCalledWith('/aset/baru')
+  })
+
+  it('works standalone without router props and opens full-page create form', async () => {
+    routes['GET /api/v1/companies'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/asset-conditions'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/vendors?role=SUPPLIER&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    routes['GET /api/v1/vendors?role=SERVICE&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" />)
+    await screen.findByText('1–1 dari 1 aset')
+
+    await user.click(screen.getByRole('button', { name: /Tambah aset/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tambah aset' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Kembali ke daftar/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Batal' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Daftar aset' })).toBeInTheDocument()
   })
 })
 
@@ -219,5 +258,31 @@ describe('AssetsPage detail', () => {
     await user.click(await screen.findByRole('button', { name: 'Lepas dari induk' }))
     expect(await screen.findByText('Komponen dilepas dari induknya.')).toBeInTheDocument()
     expect(sent).toEqual({ status: '', version: 3 })
+  })
+
+  it('navigates to /aset/:id/ubah when clicking Ubah', async () => {
+    const onNavigate = vi.fn()
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" mode="detail" assetId="ast-1" onNavigate={onNavigate} />)
+    await screen.findByRole('heading', { level: 1, name: 'Printer Lantai 2' })
+    const ubahButtons = screen.getAllByRole('button', { name: /Ubah/ })
+    await user.click(ubahButtons[0])
+    expect(onNavigate).toHaveBeenCalledWith('/aset/ast-1/ubah')
+  })
+
+  it('renders full-page edit form on mode="edit"', async () => {
+    routes['GET /api/v1/companies'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/asset-conditions'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/vendors?role=SUPPLIER&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    routes['GET /api/v1/vendors?role=SERVICE&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    routes['GET /api/v1/sites?company_id=co-1'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/departments?company_id=co-1'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/employees?company_id=co-1&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    routes['GET /api/v1/locations?site_id=site-1'] = () => ({ status: 200, body: { items: [] } })
+
+    render(<AssetsPage token="t" mode="edit" assetId="ast-1" onNavigate={() => {}} />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ubah aset JKT-ELK-00001' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Nama')).toHaveValue('Printer Lantai 2')
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })
 })
