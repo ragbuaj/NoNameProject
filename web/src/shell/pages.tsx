@@ -14,33 +14,15 @@ import { TenantConfigPage } from '@/tenantconfig/TenantConfigPage'
 import { VendorsPage } from '@/vendors/VendorsPage'
 
 import { DashboardPage } from './DashboardPage'
-import { useIsMobile } from './hooks'
 import { MenuList } from './Nav'
 import { Placeholder } from './Placeholder'
 import { useRouter } from './routerContext'
 import { routeById } from './routes'
 
-/**
- * Heading of a screen plus the sign-in gate that every data page had on its
- * own. On phones the top app bar is the heading, so only a screen-reader
- * heading is left here.
- */
-function AuthedPage({ kicker, heading, signedOut, children }: { kicker: string; heading: string; signedOut: string; children: (token: string) => ReactNode }) {
+/** Sign-in gate shared by data screens; each page renders its own PageHeader. */
+function AuthedPage({ signedOut, children }: { signedOut: string; children: (token: string) => ReactNode }) {
   const token = useAuth().user?.access_token
-  const mobile = useIsMobile()
-  return (
-    <div className="space-y-4">
-      {mobile ? (
-        <h1 className="sr-only">{heading}</h1>
-      ) : (
-        <div>
-          <p className="text-sm text-muted-foreground">{kicker}</p>
-          <h1 className="text-2xl font-semibold">{heading}</h1>
-        </div>
-      )}
-      {token ? children(token) : <p className="text-sm text-muted-foreground">{signedOut}</p>}
-    </div>
-  )
+  return token ? <>{children(token)}</> : <p className="text-sm text-ink-secondary">{signedOut}</p>
 }
 
 const ASSETS = '/aset'
@@ -86,7 +68,7 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
       const assetId = path.startsWith(ASSETS + '/') ? safeDecode(path.slice(ASSETS.length + 1)) : null
       const initialQuery = new URLSearchParams(search).get('q') ?? ''
       return (
-        <AuthedPage kicker="Aset" heading="Daftar aset" signedOut="Masuk dulu untuk melihat aset.">
+        <AuthedPage signedOut="Masuk dulu untuk melihat aset.">
           {(token) => (
             <AssetsPage
               token={token}
@@ -100,49 +82,49 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
     }
     case 'org':
       return (
-        <AuthedPage kicker="Master data" heading="Organisasi" signedOut="Masuk dulu untuk mengelola perusahaan, site, dan departemen.">
+        <AuthedPage signedOut="Masuk dulu untuk mengelola perusahaan, site, dan departemen.">
           {(token) => <OrganizationPage token={token} />}
         </AuthedPage>
       )
     case 'locations':
       return (
-        <AuthedPage kicker="Master data" heading="Lokasi" signedOut="Masuk dulu untuk mengelola lokasi.">
+        <AuthedPage signedOut="Masuk dulu untuk mengelola lokasi.">
           {(token) => <LocationsPage token={token} />}
         </AuthedPage>
       )
     case 'employees':
       return (
-        <AuthedPage kicker="Master data" heading="Pegawai" signedOut="Masuk dulu untuk mengelola pegawai.">
+        <AuthedPage signedOut="Masuk dulu untuk mengelola pegawai.">
           {(token) => <EmployeesPage token={token} />}
         </AuthedPage>
       )
     case 'categories':
       return (
-        <AuthedPage kicker="Master data" heading="Kategori aset" signedOut="Masuk dulu untuk mengelola kategori aset.">
+        <AuthedPage signedOut="Masuk dulu untuk mengelola kategori aset.">
           {(token) => <CategoriesPage token={token} />}
         </AuthedPage>
       )
     case 'vendors':
       return (
-        <AuthedPage kicker="Master data" heading="Vendor" signedOut="Masuk dulu untuk melihat vendor.">
+        <AuthedPage signedOut="Masuk dulu untuk melihat vendor.">
           {(token) => <VendorsPage token={token} />}
         </AuthedPage>
       )
     case 'imports':
       return (
-        <AuthedPage kicker="Data" heading="Impor Excel / CSV" signedOut="Masuk dulu untuk mengimpor data.">
+        <AuthedPage signedOut="Masuk dulu untuk mengimpor data.">
           {(token) => <ImportsPage token={token} />}
         </AuthedPage>
       )
     case 'config':
       return (
-        <AuthedPage kicker="Pengaturan" heading="Konfigurasi tenant" signedOut="Masuk dulu untuk melihat konfigurasi tenant.">
+        <AuthedPage signedOut="Masuk dulu untuk melihat konfigurasi tenant.">
           {(token) => <TenantConfigPage token={token} />}
         </AuthedPage>
       )
     case 'roles':
       return (
-        <AuthedPage kicker="Pengaturan" heading="Role & hak akses" signedOut="Masuk dulu untuk mengelola role dan penugasan.">
+        <AuthedPage signedOut="Masuk dulu untuk mengelola role dan penugasan.">
           {(token) => <AccessPage token={token} />}
         </AuthedPage>
       )
