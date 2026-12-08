@@ -114,6 +114,27 @@ describe('AssetsPage list', () => {
     await user.click(screen.getByRole('button', { name: /Export CSV/ }))
     expect(await screen.findByText(/Export dipotong/)).toBeInTheDocument()
   })
+
+  it('filters by location TreeSelect and tool toggle', async () => {
+    routes['GET /api/v1/companies'] = () => ({ status: 200, body: { items: [{ id: 'co-1', code: 'PT', name: 'PT Maju' }] } })
+    routes['GET /api/v1/sites?company_id=co-1'] = () => ({ status: 200, body: { items: [{ id: 'site-1', code: 'JKT', name: 'Jakarta' }] } })
+    routes['GET /api/v1/locations?site_id=site-1'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'loc-1', site_id: 'site-1', parent_location_id: null, type: 'RUANGAN', warehouse_location_id: null, code: 'IT', name: 'Ruang IT', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/assets?location_id=loc-1&sort=name&limit=25'] = page([printer])
+    routes['GET /api/v1/assets?location_id=loc-1&is_tool=true&sort=name&limit=25'] = page([])
+
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" assetId={null} onOpen={() => {}} />)
+    const locSelect = await screen.findByLabelText('Lokasi')
+    await user.selectOptions(locSelect, 'loc-1')
+    await waitFor(() => expect(calls).toContain('GET /api/v1/assets?location_id=loc-1&sort=name&limit=25'))
+
+    const toolGroup = screen.getByRole('group', { name: 'Filter alat kerja' })
+    await user.click(within(toolGroup).getByRole('button', { name: /Alat\/Tools/ }))
+    await waitFor(() => expect(calls).toContain('GET /api/v1/assets?location_id=loc-1&is_tool=true&sort=name&limit=25'))
+  })
 })
 
 describe('AssetsPage detail', () => {
@@ -150,8 +171,37 @@ describe('AssetsPage detail', () => {
     delete hidden.acquisition_cost
     routes['GET /api/v1/assets/ast-1'] = () => ({ status: 200, body: hidden })
     render(<AssetsPage token="t" assetId="ast-1" onOpen={() => {}} />)
-    await screen.findByText('JKT-ELK-00001')
+    expect((await screen.findAllByText('JKT-ELK-00001')).length).toBeGreaterThan(0)
     expect(screen.queryByText('Nilai perolehan')).not.toBeInTheDocument()
+  })
+
+  it('switches across the 5 WAI-ARIA tabs with click and keyboard', async () => {
+    routes['GET /api/v1/assets/ast-1/meters'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/assets/ast-1/attachments'] = () => ({ status: 200, body: { items: [] } })
+    const user = userEvent.setup()
+    render(<AssetsPage token="t" assetId="ast-1" onOpen={() => {}} />)
+
+    const tablist = await screen.findByRole('tablist', { name: 'Bagian detail aset' })
+    const tabs = within(tablist).getAllByRole('tab')
+    expect(tabs).toHaveLength(5)
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
+
+    tabs[0].focus()
+    await user.keyboard('{ArrowRight}')
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('parent_asset_id')).toBeInTheDocument()
+
+    await user.click(tabs[2])
+    expect(tabs[2]).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Meter Operasi')).toBeInTheDocument()
+
+    await user.click(tabs[3])
+    expect(tabs[3]).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Lampiran Foto & Dokumen')).toBeInTheDocument()
+
+    await user.click(tabs[4])
+    expect(tabs[4]).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText(/Append-only/)).toBeInTheDocument()
   })
 
   it('detaches a component with the version it was read at', async () => {

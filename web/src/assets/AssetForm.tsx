@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
 import { LoadStatus } from '@/components/load'
 import { TreeSelect } from '@/components/tree/TreeSelect'
+import { Button } from '@/components/ui/button'
 import { useLoad } from '@/components/useLoad'
 import { categoryApi } from '@/categories/api'
 import { employeeApi } from '@/employees/api'
@@ -69,8 +69,13 @@ function Pick({
   )
 }
 
-function Section({ children }: { children: ReactNode }) {
-  return <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+function FormGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-3 rounded-[14px] border border-border bg-canvas/40 p-4">
+      <h3 className="text-xs font-bold uppercase tracking-[0.04em] text-ink-secondary">{title}</h3>
+      <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+    </div>
+  )
 }
 
 export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
@@ -133,6 +138,11 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
   const category = categories.kind === 'ok' ? categories.data.find((c) => c.id === categoryId) : undefined
   const defs = useMemo(() => category?.fields ?? [], [category])
   const custom = customEdits ?? toFormValues(defs, initial?.custom_fields)
+  const initialLocationId = initial?.location.id
+  const selectableLocations = useMemo(
+    () => (locations.kind === 'ok' ? locations.data.filter((l) => l.is_active || l.id === initialLocationId) : []),
+    [locations, initialLocationId],
+  )
 
   useEffect(() => {
     if (Object.keys(errors).length === 0) return
@@ -205,20 +215,33 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
     l.kind === 'ok' && l.data ? l.data.map((t) => ({ id: t.id, label: label(t) })) : []
 
   return (
-    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 id={headingId} className="text-lg font-medium">
-        {editing ? `Ubah aset ${initial.asset_code}` : 'Aset baru'}
-      </h2>
+    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-5" noValidate>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div>
+          <h2 id={headingId} className="text-lg font-bold text-ink">
+            {editing ? `Ubah aset ${initial.asset_code}` : 'Aset baru'}
+          </h2>
+          <p className="text-xs font-medium text-ink-muted">
+            {editing ? 'Perbarui data aset. Perubahan dicatat di linimasa riwayat.' : 'Isi identitas, lokasi, dan detail perolehan aset.'}
+          </p>
+        </div>
+      </div>
+
       {loadError && <LoadStatus state={loadError} onRetry={() => (categories.kind === 'error' ? reloadCategories() : reloadCompanies())} />}
+
       <fieldset disabled={busy} className="space-y-4">
-        <Field label="Nama" error={errors.name} errorText={assetFieldMessage('name', errors.name)}>
-          {(p) => <input {...p} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <Section>
+        <FormGroup title="Identitas & Status">
+          <div className="sm:col-span-2">
+            <Field label="Nama" error={errors.name} errorText={assetFieldMessage('name', errors.name)}>
+              {(p) => <input {...p} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+            </Field>
+          </div>
           {editing ? (
             <div className="space-y-1">
-              <p className="text-sm font-medium">Kategori</p>
-              <p className="text-sm">{initial.category.name}</p>
+              <p className="text-sm font-medium text-ink">Kategori</p>
+              <p className="flex min-h-[42px] items-center rounded-[11px] border border-border bg-soft-surface px-3 text-[13px] font-semibold text-ink-secondary">
+                {initial.category.name}
+              </p>
             </div>
           ) : (
             <Pick
@@ -239,8 +262,24 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
             options={statusOptions.map((s) => ({ id: s, label: statusLabels[s] ?? s }))}
             onChange={setStatus}
           />
-        </Section>
-        <Section>
+          <Pick
+            field="condition_id"
+            label="Kondisi"
+            value={conditionId}
+            empty="Belum dinilai"
+            error={errors.condition_id}
+            options={opts(conditions, (c) => c.name)}
+            onChange={setConditionId}
+          />
+          <div className="flex items-end">
+            <label className="flex min-h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-[11px] border border-border bg-surface px-3 text-sm font-medium text-ink">
+              <input type="checkbox" className="size-4 accent-primary" checked={isTool} onChange={(e) => setIsTool(e.target.checked)} />
+              Alat kerja (bisa dipinjam)
+            </label>
+          </div>
+        </FormGroup>
+
+        <FormGroup title="Lokasi & Organisasi">
           <Pick
             field="company_id"
             label="Perusahaan"
@@ -262,7 +301,7 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
             {(p) => (
               <TreeSelect
                 {...p}
-                items={locations.kind === 'ok' ? locations.data.filter((l) => l.is_active || l.id === initial?.location.id) : []}
+                items={selectableLocations}
                 parentOf={parentOfLocation}
                 value={locationId || null}
                 emptyLabel={siteId ? 'Pilih lokasi…' : 'Pilih site dulu'}
@@ -279,8 +318,9 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
             options={opts(departments, (d) => `${d.name} (${d.code})`)}
             onChange={setDepartmentId}
           />
-        </Section>
-        <Section>
+        </FormGroup>
+
+        <FormGroup title="Penanggung Jawab & Vendor">
           <Pick
             field="custodian_employee_id"
             label="Custodian"
@@ -289,15 +329,6 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
             error={errors.custodian_employee_id}
             options={opts(employees, (e) => `${e.name} (${e.employee_no})`)}
             onChange={setCustodianId}
-          />
-          <Pick
-            field="condition_id"
-            label="Kondisi"
-            value={conditionId}
-            empty="Belum dinilai"
-            error={errors.condition_id}
-            options={opts(conditions, (c) => c.name)}
-            onChange={setConditionId}
           />
           <Pick
             field="supplier_vendor_id"
@@ -317,8 +348,9 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
             options={opts(services.kind === 'ok' ? { kind: 'ok', data: services.data.items } : services, (v) => v.name)}
             onChange={setServiceId}
           />
-        </Section>
-        <Section>
+        </FormGroup>
+
+        <FormGroup title="Perolehan">
           {costVisible && (
             <Field
               label="Nilai perolehan (Rp)"
@@ -334,24 +366,23 @@ export function AssetForm({ token, initial, onSubmit, onCancel }: Props) {
           <Field label="Tanggal perolehan" error={errors.acquired_at} errorText={assetFieldMessage('acquired_at', errors.acquired_at)}>
             {(p) => <input {...p} type="date" className={inputClass} value={acquiredAt} onChange={(e) => setAcquiredAt(e.target.value)} />}
           </Field>
-        </Section>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4" checked={isTool} onChange={(e) => setIsTool(e.target.checked)} />
-          Alat kerja (bisa dipinjam)
-        </label>
+        </FormGroup>
+
         {defs.some((d) => !d.archived) && (
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">Field kategori</h3>
+          <div className="space-y-3 rounded-[14px] border border-border bg-canvas/40 p-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.04em] text-ink-secondary">Field kategori</h3>
             <DynamicFields defs={defs} values={custom} onChange={setCustomEdits} errors={errors} />
           </div>
         )}
       </fieldset>
+
       {message && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[12px] border border-danger-outline bg-tone-danger-bg px-3.5 py-2.5 text-sm font-medium text-destructive">
           {message}
         </p>
       )}
-      <div className="flex gap-2">
+
+      <div className="flex flex-wrap items-center gap-2.5 border-t border-border pt-4">
         <Button type="submit" disabled={busy}>
           {busy ? 'Menyimpan…' : 'Simpan'}
         </Button>

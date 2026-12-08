@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Download, QrCode, Trash2, Upload } from 'lucide-react'
+import { Download, FileText, Image as ImageIcon, QrCode, Trash2, Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/org/api'
@@ -93,7 +93,11 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
   const open = (a: Attachment) =>
     void run(async () => {
       const url = await attachmentApi.downloadUrl(token, assetId, a.id)
-      window.open(url, '_blank', 'noopener')
+      const parsed = new URL(url, window.location.origin)
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('URL lampiran tidak valid.')
+      }
+      window.open(parsed.href, '_blank', 'noopener')
     }, assetErrorMessage)
 
   const remove = (a: Attachment) => {
@@ -108,13 +112,16 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
     void run(async () => openLabelSheet(await attachmentApi.labels(token, [assetId])), assetErrorMessage)
 
   return (
-    <section aria-labelledby={headingId} className="space-y-2">
+    <section aria-labelledby={headingId} className="space-y-4 rounded-[18px] border border-border bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="font-medium">
-          Foto dan dokumen
-        </h3>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={label}>
+        <div>
+          <h2 id={headingId} className="text-[15px] font-bold text-ink">
+            Lampiran Foto &amp; Dokumen
+          </h2>
+          <p className="text-xs font-medium text-ink-muted">JPG, PNG, WebP (maks 10 MB) · PDF, DOCX, XLSX (maks 25 MB)</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" className="min-h-11 md:min-h-9" disabled={busy} onClick={label}>
             <QrCode aria-hidden="true" /> Cetak label QR
           </Button>
           {canManage && (
@@ -127,40 +134,74 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
                 aria-label="Pilih file lampiran"
                 onChange={(e) => onPick(e.target.files?.[0])}
               />
-              <Button type="button" size="sm" disabled={busy} onClick={() => input.current?.click()}>
+              <Button type="button" size="sm" className="min-h-11 md:min-h-9" disabled={busy} onClick={() => input.current?.click()}>
                 <Upload aria-hidden="true" /> {busy ? 'Memproses…' : 'Unggah'}
               </Button>
             </>
           )}
         </div>
       </div>
+
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-sm font-medium text-destructive">
           {error}
         </p>
       )}
+
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Belum ada lampiran.</p>
+        <div className="rounded-[14px] border border-dashed border-border bg-canvas/50 px-4 py-6 text-center">
+          <p className="text-sm font-medium text-ink-muted">Belum ada lampiran.</p>
+        </div>
       ) : (
-        <ul className="divide-y rounded-md border bg-background">
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((a) => (
-            <li key={a.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span className="min-w-0">
-                <span className="block truncate">{a.file_name}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {a.kind === 'PHOTO' ? 'Foto' : 'Dokumen'} · {sizeText(a.size)}
-                </span>
-              </span>
-              <span className="flex shrink-0 gap-1">
-                <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Unduh ${a.file_name}`} onClick={() => open(a)}>
-                  <Download aria-hidden="true" />
+            <li
+              key={a.id}
+              className="flex flex-col justify-between gap-3 rounded-[14px] border border-border bg-canvas/50 p-3 transition-colors hover:bg-canvas"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex size-12 shrink-0 items-center justify-center rounded-[10px] border border-border bg-surface text-primary">
+                  {a.kind === 'PHOTO' ? (
+                    <ImageIcon className="size-5" aria-hidden="true" />
+                  ) : (
+                    <FileText className="size-5" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="truncate font-mono text-xs font-semibold text-ink" title={a.file_name}>
+                    {a.file_name}
+                  </p>
+                  <p className="text-xs font-medium text-ink-muted">
+                    {a.kind === 'PHOTO' ? 'Foto' : 'Dokumen'} · {sizeText(a.size)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 border-t border-border/70 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 md:min-h-9"
+                  disabled={busy}
+                  aria-label={`Unduh ${a.file_name}`}
+                  onClick={() => open(a)}
+                >
+                  <Download aria-hidden="true" /> Unduh
                 </Button>
                 {canManage && (
-                  <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Hapus ${a.file_name}`} onClick={() => remove(a)}>
+                  <Button
+                    type="button"
+                    variant="dangerOutline"
+                    size="icon-sm"
+                    className="size-11 md:size-8"
+                    disabled={busy}
+                    aria-label={`Hapus ${a.file_name}`}
+                    onClick={() => remove(a)}
+                  >
                     <Trash2 aria-hidden="true" />
                   </Button>
                 )}
-              </span>
+              </div>
             </li>
           ))}
         </ul>

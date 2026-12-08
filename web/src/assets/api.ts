@@ -1,6 +1,7 @@
 // Client for /api/v1/assets. Acquisition cost is sensitive: it is absent from
 // the answer when the caller may not see it, so keep it in memory only.
 
+import type { StatusTone } from '@/components/StatusPill'
 import type { StoredValues } from '@/fields/values'
 import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
 
@@ -12,6 +13,55 @@ export const statusLabels: Record<string, string> = {
   DIPINJAM: 'Dipinjam',
   HILANG: 'Hilang',
   DIHAPUSKAN: 'Dihapuskan',
+}
+
+export function assetStatusTone(status: string): StatusTone {
+  switch (status) {
+    case 'AKTIF':
+      return 'success'
+    case 'DALAM_PERBAIKAN':
+      return 'warning'
+    case 'DIPINJAM':
+    case 'DIPESAN':
+      return 'info'
+    case 'HILANG':
+    case 'DIHAPUSKAN':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
+
+export function assetConditionTone(name: string | undefined): StatusTone {
+  if (!name) return 'neutral'
+  const lower = name.toLowerCase()
+  if (lower.includes('berat') || lower.includes('buruk') || lower.includes('kritis')) return 'danger'
+  if (lower.includes('ringan') || lower.includes('rusak') || lower.includes('sedang') || lower.includes('perlu')) return 'warning'
+  if (lower.includes('baik') || lower.includes('normal') || lower.includes('prima')) return 'success'
+  return 'neutral'
+}
+
+export function eventTone(type: string): StatusTone {
+  switch (type) {
+    case 'CREATED':
+    case 'INSTALLED':
+    case 'ATTACHMENT_ADDED':
+    case 'METER_ADDED':
+      return 'success'
+    case 'STATUS_CHANGED':
+    case 'CONDITION_CHANGED':
+    case 'METER_RESET':
+      return 'warning'
+    case 'REMOVED':
+    case 'ATTACHMENT_REMOVED':
+      return 'danger'
+    case 'MOVED':
+    case 'CUSTODIAN_CHANGED':
+    case 'UPDATED':
+      return 'info'
+    default:
+      return 'neutral'
+  }
 }
 
 /** The statuses a person sets by hand; the others belong to their own flows. */
@@ -70,7 +120,9 @@ export interface AssetFilter {
   q: string
   status: string
   categoryId: string
+  conditionId: string
   siteId: string
+  locationId: string
   isTool: '' | 'true' | 'false'
   /** '' : every asset; 'true' : top-level only. */
   roots: '' | 'true'
@@ -83,7 +135,9 @@ export const emptyFilter: AssetFilter = {
   q: '',
   status: '',
   categoryId: '',
+  conditionId: '',
   siteId: '',
+  locationId: '',
   isTool: '',
   roots: '',
   parentId: '',
@@ -116,7 +170,9 @@ function queryOf(f: AssetFilter): URLSearchParams {
   if (f.q.trim()) p.set('q', f.q.trim())
   if (f.status) p.set('status', f.status)
   if (f.categoryId) p.set('category_id', f.categoryId)
+  if (f.conditionId) p.set('condition_id', f.conditionId)
   if (f.siteId) p.set('site_id', f.siteId)
+  if (f.locationId) p.set('location_id', f.locationId)
   if (f.isTool) p.set('is_tool', f.isTool)
   if (f.roots) p.set('roots', f.roots)
   if (f.parentId) p.set('parent_id', f.parentId)
@@ -294,6 +350,18 @@ export function formatCost(cost: string): string {
   const [whole, fraction] = cost.split('.')
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
   return `Rp ${grouped}${fraction && fraction !== '00' ? `,${fraction}` : ''}`
+}
+
+/** Pulls an optional serial number from custom_fields without inventing data. */
+export function serialOf(asset: Asset): string | null {
+  for (const [key, val] of Object.entries(asset.custom_fields)) {
+    const k = key.toLowerCase()
+    if ((k === 'serial_number' || k === 'nomor_seri' || k === 'no_seri' || k === 'sn') && val !== null && val !== undefined) {
+      const text = String(val).trim()
+      if (text) return text
+    }
+  }
+  return null
 }
 
 /** A saved CSV: the browser needs an anchor to start the download. */
