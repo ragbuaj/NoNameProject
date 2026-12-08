@@ -34,6 +34,7 @@ export function EmployeeForm({
   onSaved,
   onStale,
   onCancel,
+  hideTitle = false,
 }: {
   getToken: () => string
   reference: Reference
@@ -42,6 +43,7 @@ export function EmployeeForm({
   onSaved: (e: Employee) => void
   onStale: (id: string) => void
   onCancel: () => void
+  hideTitle?: boolean
 }) {
   const [companyId, setCompanyId] = useState(employee?.company_id ?? defaultCompanyId)
   const [value, setValue] = useState<EmployeeInput>({
@@ -140,11 +142,22 @@ export function EmployeeForm({
     </Field>
   )
 
+  const title = employee ? 'Ubah pegawai' : 'Tambah pegawai'
+
   return (
-    <form ref={formRef} onSubmit={(e) => void submit(e)} aria-labelledby={headingId} className="space-y-3.5" noValidate>
-      <h2 id={headingId} className="text-[15px] font-bold text-ink">
-        {employee ? 'Ubah pegawai' : 'Tambah pegawai'}
-      </h2>
+    <form
+      ref={formRef}
+      onSubmit={(e) => void submit(e)}
+      aria-label={hideTitle ? title : undefined}
+      aria-labelledby={hideTitle ? undefined : headingId}
+      className="space-y-3.5"
+      noValidate
+    >
+      {!hideTitle && (
+        <h2 id={headingId} className="text-[15px] font-bold text-ink">
+          {title}
+        </h2>
+      )}
       <Field label="Perusahaan" error={errors.company_id} hint={employee ? 'Tidak bisa diganti.' : undefined}>
         {(p) => (
           <select

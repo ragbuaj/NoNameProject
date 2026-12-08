@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Copy, Lock, Plus, Shield, Trash2, UserCheck } from 'lucide-react'
+import { ArrowLeft, Copy, Lock, Plus, Shield, Trash2 } from 'lucide-react'
 
 import { DataTable, type Column } from '@/components/DataTable'
+import { FilterBar, type FilterChip } from '@/components/FilterBar'
+import { FormModal } from '@/components/FormModal'
+import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
 import { ApiError, orgApi, type Company, type Department, type Site } from '@/org/api'
@@ -66,8 +69,19 @@ function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void 
 
 type Tab = 'roles' | 'assignments'
 
+export interface AccessPageProps {
+  token: string
+  /**
+   * Sub-route target from the shell router: `'new'` for `/pengaturan/role/baru`,
+   * a role id for `/pengaturan/role/:id`, or `null`/undefined for the index.
+   * When `onNavigate` is omitted, the page manages this state internally.
+   */
+  roleTarget?: string | null
+  onNavigate?: (target: string | null) => void
+}
+
 /** Role & hak akses: roles with their permission matrix, and who holds which role where. */
-export function AccessPage({ token }: { token: string }) {
+export function AccessPage({ token, roleTarget, onNavigate }: AccessPageProps) {
   // The access token is renewed every few minutes. Calls read the latest
   // one through getToken, which never changes identity, so a renewal does
   // not refetch everything or reset open forms.
@@ -77,7 +91,20 @@ export function AccessPage({ token }: { token: string }) {
   }, [token])
   const getToken = useCallback(() => tokenRef.current, [])
   const [tab, setTab] = useState<Tab>('roles')
+  const [internalTarget, setInternalTarget] = useState<string | null>(null)
+  const [justSaved, setJustSaved] = useState<Role | null>(null)
+  const [assignmentModalOpen, setAssignmentModalOpen] = useState(false)
   const baseId = useId()
+
+  const activeTarget = onNavigate ? (roleTarget ?? null) : internalTarget
+  const navigate = useCallback(
+    (next: string | null) => {
+      if (onNavigate) onNavigate(next)
+      else setInternalTarget(next)
+    },
+    [onNavigate],
+  )
+
   const fetchBasics = useCallback(
     (signal: AbortSignal) =>
       Promise.all([accessApi.listPermissions(getToken(), signal), accessApi.listRoles(getToken(), signal)]).then(
@@ -87,8 +114,69 @@ export function AccessPage({ token }: { token: string }) {
   )
   const [basics, reload] = useLoad(fetchBasics, accessErrorMessage)
 
-  if (basics.kind !== 'ok') return <Status state={basics} onRetry={reload} />
+  if (basics.kind !== 'ok') {
+    return (
+      <div className="space-y-4">
+        <PageHeader kicker="Pengaturan" title="Role & hak akses" />
+        <Status state={basics} onRetry={reload} />
+      </div>
+    )
+  }
+
   const { permissions, roles } = basics.data
+
+  // Full-page Role & Permission Matrix route (/pengaturan/role/baru or /pengaturan/role/:id)
+  if (activeTarget !== null) {
+    const isNew = activeTarget === 'new'
+    const selected = isNew
+      ? null
+      : (roles.find((r) => r.id === activeTarget) ?? (justSaved && justSaved.id === activeTarget ? justSaved : null))
+    const pageTitle = isNew ? 'Role baru' : selected ? selected.name : 'Detail role'
+
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          kicker="Pengaturan · Role & hak akses"
+          title={pageTitle}
+          actions={
+            <Button variant="outline" onClick={() => navigate(null)}>
+              <ArrowLeft aria-hidden="true" /> Kembali ke daftar
+            </Button>
+          }
+        />
+
+        {!isNew && !selected ? (
+          <section className="rounded-[18px] border border-border bg-surface p-6 space-y-3">
+            <p className="text-[14px] font-semibold text-ink">Role tidak ditemukan.</p>
+            <Button variant="outline" onClick={() => navigate(null)}>
+              <ArrowLeft aria-hidden="true" /> Kembali ke daftar
+            </Button>
+          </section>
+        ) : (
+          <RoleEditor
+            // Remount on another role or a newer version, so a draft is never
+            // sent with a version it was not based on (that would overwrite
+            // someone else's change instead of failing with version_conflict).
+            key={isNew ? 'new' : `${selected!.id}-${selected!.version}`}
+            getToken={getToken}
+            permissions={permissions}
+            role={selected}
+            onSaved={(saved) => {
+              setJustSaved(saved)
+              navigate(saved.id)
+              reload()
+            }}
+            onDeleted={() => {
+              setJustSaved(null)
+              navigate(null)
+              reload()
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
   const tabs: { id: Tab; label: string }[] = [
     { id: 'roles', label: 'Role' },
     { id: 'assignments', label: 'Penugasan' },
@@ -96,6 +184,22 @@ export function AccessPage({ token }: { token: string }) {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        kicker="Pengaturan"
+        title="Role & hak akses"
+        actions={
+          tab === 'roles' ? (
+            <Button onClick={() => navigate('new')}>
+              <Plus aria-hidden="true" /> Role baru
+            </Button>
+          ) : (
+            <Button onClick={() => setAssignmentModalOpen(true)}>
+              <Plus aria-hidden="true" /> Tambah penugasan
+            </Button>
+          )
+        }
+      />
+
       <div role="tablist" aria-label="Role & hak akses" className="flex gap-1 border-b border-border">
         {tabs.map((t) => (
           <button
@@ -129,14 +233,15 @@ export function AccessPage({ token }: { token: string }) {
           </button>
         ))}
       </div>
-      {/* Both panels stay mounted, so switching tabs keeps a half-edited role. */}
+
+      {/* Both panels stay mounted, so switching tabs keeps filters. */}
       <div
         role="tabpanel"
         id={`${baseId}-panel-roles`}
         aria-labelledby={`${baseId}-tab-roles`}
         hidden={tab !== 'roles'}
       >
-        <RolesPanel getToken={getToken} permissions={permissions} roles={roles} onChanged={reload} />
+        <RolesListPanel roles={roles} onOpenRole={(id) => navigate(id)} />
       </div>
       <div
         role="tabpanel"
@@ -144,7 +249,14 @@ export function AccessPage({ token }: { token: string }) {
         aria-labelledby={`${baseId}-tab-assignments`}
         hidden={tab !== 'assignments'}
       >
-        <AssignmentsPanel getToken={getToken} permissions={permissions} roles={roles} onChanged={reload} />
+        <AssignmentsPanel
+          getToken={getToken}
+          permissions={permissions}
+          roles={roles}
+          onChanged={reload}
+          modalOpen={assignmentModalOpen}
+          onCloseModal={() => setAssignmentModalOpen(false)}
+        />
       </div>
     </div>
   )
@@ -171,102 +283,157 @@ function draftOf(role: Role | null): Draft {
   }
 }
 
-function RolesPanel({
-  getToken,
-  permissions,
-  roles,
-  onChanged,
-}: {
-  getToken: () => string
-  permissions: Permission[]
-  roles: Role[]
-  onChanged: () => void
-}) {
-  const [selectedId, setSelectedId] = useState<string | null>(roles[0]?.id ?? null)
-  // The role a save just returned, shown until the reloaded list has it, so
-  // the editor does not flash an empty form in between.
-  const [justSaved, setJustSaved] = useState<Role | null>(null)
-  const selected =
-    roles.find((r) => r.id === selectedId) ?? (justSaved && justSaved.id === selectedId ? justSaved : null)
-  const [creating, setCreating] = useState(false)
+function RolesListPanel({ roles, onOpenRole }: { roles: Role[]; onOpenRole: (id: string) => void }) {
+  const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState<'all' | 'builtin' | 'custom'>('all')
+  const kindId = useId()
 
-  const builtinRoles = useMemo(() => roles.filter((r) => r.builtin_key != null), [roles])
-  const customRoles = useMemo(() => roles.filter((r) => r.builtin_key == null), [roles])
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return roles.filter((r) => {
+      if (kindFilter === 'builtin' && r.builtin_key == null) return false
+      if (kindFilter === 'custom' && r.builtin_key != null) return false
+      if (!q) return true
+      return r.name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
+    })
+  }, [roles, search, kindFilter])
 
-  const pick = (id: string) => {
-    setCreating(false)
-    setSelectedId(id)
-  }
+  const chips: FilterChip[] =
+    kindFilter === 'all'
+      ? []
+      : [
+          {
+            key: 'kind',
+            label: `Tipe: ${kindFilter === 'builtin' ? 'Bawaan' : 'Custom'}`,
+            onRemove: () => setKindFilter('all'),
+          },
+        ]
 
-  const renderRoleButton = (r: Role, isBuiltin: boolean) => (
-    <li key={r.id}>
-      <button
-        type="button"
-        onClick={() => pick(r.id)}
-        aria-current={!creating && r.id === selectedId ? 'true' : undefined}
-        className="flex h-11 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] font-semibold text-ink outline-none transition-colors hover:bg-canvas focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=true]:bg-cobalt-tint aria-[current=true]:font-bold aria-[current=true]:text-primary"
-      >
-        {isBuiltin ? (
-          <Lock className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-        ) : (
-          <Shield className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
-        )}
-        <span className="min-w-0 flex-1 truncate">{r.name}</span>
-        <span className="shrink-0 font-mono text-[11px] font-semibold opacity-75" title="Jumlah pengguna">
-          {r.assigned_users}
-        </span>
-      </button>
-    </li>
-  )
-
-  return (
-    <div className="grid gap-4 lg:grid-cols-[18.5rem_minmax(0,1fr)]">
-      <section className="self-start rounded-[18px] border border-border bg-surface p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-bold text-ink">Daftar Role</h2>
-          <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" /> Role baru
+  const columns: Column<Role>[] = [
+    {
+      id: 'name',
+      header: 'Nama Role',
+      cell: (r) => {
+        const isBuiltin = r.builtin_key != null
+        return (
+          <div className="flex items-center gap-2.5 min-w-0">
+            {isBuiltin ? (
+              <Lock className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+            ) : (
+              <Shield className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <button
+                type="button"
+                className="rounded-sm text-left font-semibold text-ink outline-none transition-colors hover:text-primary hover:underline underline-offset-2 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                onClick={() => onOpenRole(r.id)}
+              >
+                {r.name}
+              </button>
+              {r.description && <p className="truncate text-xs text-ink-muted">{r.description}</p>}
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      id: 'kind',
+      header: 'Tipe',
+      cell: (r) => (
+        <StatusPill tone={r.builtin_key != null ? 'neutral' : 'info'} dot={false}>
+          {r.builtin_key != null ? 'Bawaan' : 'Custom'}
+        </StatusPill>
+      ),
+    },
+    {
+      id: 'permissions',
+      header: 'Hak Akses',
+      cell: (r) => <span className="font-mono text-xs font-semibold text-ink-secondary">{r.permissions.length} izin</span>,
+    },
+    {
+      id: 'users',
+      header: 'Pengguna',
+      cell: (r) => <span className="font-mono text-xs font-semibold text-ink">{r.assigned_users}</span>,
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      cell: (r) => (
+        <div className="text-right">
+          <Button size="sm" variant="ghost" aria-label={`Buka role ${r.name}`} onClick={() => onOpenRole(r.id)}>
+            {r.builtin_key != null ? 'Lihat' : 'Ubah'}
           </Button>
         </div>
+      ),
+    },
+  ]
 
-        <div className="space-y-3">
-          {builtinRoles.length > 0 && (
-            <div className="space-y-1">
-              <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">Role Bawaan</p>
-              <ul className="space-y-0.5">{builtinRoles.map((r) => renderRoleButton(r, true))}</ul>
+  return (
+    <section className="space-y-4 rounded-[18px] border border-border bg-surface p-4 sm:p-5">
+      <FilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari nama atau keterangan role…"
+        searchAriaLabel="Cari role"
+        chips={chips}
+        onReset={() => setKindFilter('all')}
+        drawerTitle="Filter role"
+      >
+        <div className="space-y-1.5">
+          <label htmlFor={kindId} className="block text-[13px] font-semibold text-ink">
+            Tipe role
+          </label>
+          <select
+            id={kindId}
+            className={inputClass}
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value as 'all' | 'builtin' | 'custom')}
+          >
+            <option value="all">Semua</option>
+            <option value="builtin">Bawaan</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+      </FilterBar>
+
+      {filtered.length === 0 ? (
+        <p className="text-[13px] text-ink-secondary">Tidak ada role yang cocok.</p>
+      ) : (
+        <DataTable
+          caption="Daftar role"
+          columns={columns}
+          rows={filtered}
+          rowKey={(r) => r.id}
+          renderCard={(r) => (
+            <div className="rounded-[16px] border border-border bg-surface p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    className="text-left text-sm font-bold text-ink hover:text-primary"
+                    onClick={() => onOpenRole(r.id)}
+                  >
+                    {r.name}
+                  </button>
+                  {r.description && <p className="truncate text-xs text-ink-muted">{r.description}</p>}
+                </div>
+                <StatusPill tone={r.builtin_key != null ? 'neutral' : 'info'} dot={false}>
+                  {r.builtin_key != null ? 'Bawaan' : 'Custom'}
+                </StatusPill>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs text-ink-secondary">
+                <span className="font-mono">
+                  {r.permissions.length} izin · {r.assigned_users} pengguna
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => onOpenRole(r.id)}>
+                  {r.builtin_key != null ? 'Lihat' : 'Ubah'}
+                </Button>
+              </div>
             </div>
           )}
-          <div className="space-y-1">
-            <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">Role Custom</p>
-            {customRoles.length > 0 ? (
-              <ul className="space-y-0.5">{customRoles.map((r) => renderRoleButton(r, false))}</ul>
-            ) : (
-              <p className="px-2 py-1 text-xs text-ink-muted">Belum ada role custom.</p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <RoleEditor
-        // Remount on another role or a newer version, so a draft is never
-        // sent with a version it was not based on (that would overwrite
-        // someone else's change instead of failing with version_conflict).
-        key={creating ? 'new' : selected ? `${selected.id}-${selected.version}` : 'none'}
-        getToken={getToken}
-        permissions={permissions}
-        role={creating ? null : selected}
-        onSaved={(saved) => {
-          setCreating(false)
-          setJustSaved(saved)
-          setSelectedId(saved.id)
-          onChanged()
-        }}
-        onDeleted={(deletedId) => {
-          setSelectedId(roles.find((r) => r.id !== deletedId)?.id ?? null)
-          onChanged()
-        }}
-      />
-    </div>
+        />
+      )}
+    </section>
   )
 }
 
@@ -362,24 +529,19 @@ function RoleEditor({
     setDraft((d) => ({ ...d, perms: new Map(d.perms).set(code, scope) }))
 
   return (
-    <section className="rounded-[18px] border border-border bg-surface p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-ink">{role ? role.name : 'Role baru'}</h2>
-            {role && (
-              <StatusPill tone={readOnly ? 'neutral' : 'info'} dot={false}>
-                {readOnly ? 'Bawaan' : 'Custom'}
-              </StatusPill>
-            )}
-          </div>
-          {role && role.assigned_users > 0 && (
+    <section className="rounded-[18px] border border-border bg-surface p-5 sm:p-6">
+      {role && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <StatusPill tone={readOnly ? 'neutral' : 'info'} dot={false}>
+            {readOnly ? 'Bawaan' : 'Custom'}
+          </StatusPill>
+          {role.assigned_users > 0 && (
             <p className="text-xs font-medium text-ink-secondary">
               Dipakai {role.assigned_users} pengguna. Perubahan langsung berlaku untuk mereka (paling lambat ±1 menit).
             </p>
           )}
         </div>
-      </div>
+      )}
 
       <form onSubmit={save} className="space-y-4">
         {readOnly ? (
@@ -565,6 +727,12 @@ const deptModeLabel: Record<DepartmentMode, string> = {
   FOLLOW_EMPLOYEE: 'Ikuti departemen pegawai',
 }
 
+const scopeFilterLabel: Record<ScopeType, string> = {
+  TENANT: 'Seluruh tenant',
+  COMPANY: 'Perusahaan',
+  SITE: 'Site',
+}
+
 const deptSegments: { mode: DepartmentMode; short: string }[] = [
   { mode: 'ALL', short: 'Semua' },
   { mode: 'FIXED', short: 'Tertentu' },
@@ -583,11 +751,15 @@ function AssignmentsPanel({
   permissions,
   roles,
   onChanged,
+  modalOpen,
+  onCloseModal,
 }: {
   getToken: () => string
   onChanged: () => void
   permissions: Permission[]
   roles: Role[]
+  modalOpen: boolean
+  onCloseModal: () => void
 }) {
   const fetcher = useCallback(
     async (signal: AbortSignal): Promise<AssignmentData> => {
@@ -610,10 +782,49 @@ function AssignmentsPanel({
   const [state, reload] = useLoad(fetcher, accessErrorMessage)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [scopeFilter, setScopeFilter] = useState<'' | ScopeType>('')
+  const [deptFilter, setDeptFilter] = useState<'' | DepartmentMode>('')
+  const filterIds = { role: useId(), scope: useId(), dept: useId() }
   const label = useMemo(() => labeler(permissions), [permissions])
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const out: FilterChip[] = []
+    if (roleFilter) {
+      const rname = roles.find((r) => r.id === roleFilter)?.name ?? roleFilter
+      out.push({ key: 'role', label: `Role: ${rname}`, onRemove: () => setRoleFilter('') })
+    }
+    if (scopeFilter) {
+      out.push({ key: 'scope', label: `Cakupan: ${scopeFilterLabel[scopeFilter]}`, onRemove: () => setScopeFilter('') })
+    }
+    if (deptFilter) {
+      out.push({ key: 'dept', label: `Departemen: ${deptModeLabel[deptFilter]}`, onRemove: () => setDeptFilter('') })
+    }
+    return out
+  }, [roleFilter, scopeFilter, deptFilter, roles])
+
+  const resetFilters = () => {
+    setRoleFilter('')
+    setScopeFilter('')
+    setDeptFilter('')
+  }
 
   if (state.kind !== 'ok') return <Status state={state} onRetry={reload} />
   const { assignments, users, org } = state.data
+
+  const filtered = assignments.filter((a) => {
+    if (roleFilter && a.role_id !== roleFilter) return false
+    if (scopeFilter && a.scope_type !== scopeFilter) return false
+    if (deptFilter && a.department_mode !== deptFilter) return false
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return (
+      (a.user_name ?? '').toLowerCase().includes(q) ||
+      a.user_email.toLowerCase().includes(q) ||
+      a.role_name.toLowerCase().includes(q)
+    )
+  })
 
   const siteName = (companyId: string | null, siteId: string | null) =>
     org.sites.get(companyId ?? '')?.find((s) => s.id === siteId)?.name ?? 'site tidak dikenal'
@@ -766,27 +977,70 @@ function AssignmentsPanel({
 
   return (
     <div className="space-y-4">
-      <AssignmentForm
-        getToken={getToken}
-        permissions={permissions}
-        roles={roles}
-        users={users}
-        org={org}
-        onCreated={() => {
-          reload()
-          onChanged()
-        }}
-      />
-      <section className="rounded-[18px] border border-border bg-surface p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <UserCheck className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="text-[15px] font-bold text-ink">Penugasan Role</h2>
-            <span className="rounded-full bg-soft-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
-              {assignments.length}
-            </span>
+      <section className="rounded-[18px] border border-border bg-surface p-4 sm:p-5 space-y-4">
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari pengguna, email, atau role…"
+          searchAriaLabel="Cari penugasan"
+          chips={chips}
+          onReset={resetFilters}
+          drawerTitle="Filter penugasan"
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor={filterIds.role} className="block text-[13px] font-semibold text-ink">
+                Role
+              </label>
+              <select
+                id={filterIds.role}
+                className={inputClass}
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+              >
+                <option value="">Semua role</option>
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={filterIds.scope} className="block text-[13px] font-semibold text-ink">
+                Cakupan
+              </label>
+              <select
+                id={filterIds.scope}
+                className={inputClass}
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as '' | ScopeType)}
+              >
+                <option value="">Semua cakupan</option>
+                <option value="TENANT">Seluruh tenant</option>
+                <option value="COMPANY">Perusahaan</option>
+                <option value="SITE">Site</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={filterIds.dept} className="block text-[13px] font-semibold text-ink">
+                Departemen
+              </label>
+              <select
+                id={filterIds.dept}
+                className={inputClass}
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value as '' | DepartmentMode)}
+              >
+                <option value="">Semua</option>
+                <option value="ALL">Semua departemen</option>
+                <option value="FIXED">Departemen tertentu</option>
+                <option value="FOLLOW_EMPLOYEE">Ikuti departemen pegawai</option>
+              </select>
+            </div>
           </div>
-        </div>
+        </FilterBar>
+
         {error && (
           <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
             {error}
@@ -794,10 +1048,64 @@ function AssignmentsPanel({
         )}
         {assignments.length === 0 ? (
           <p className="text-[13px] text-ink-secondary">Belum ada penugasan.</p>
+        ) : filtered.length === 0 ? (
+          <p className="text-[13px] text-ink-secondary">Tidak ada penugasan yang cocok.</p>
         ) : (
-          <DataTable caption="Penugasan role" columns={columns} rows={assignments} rowKey={(a) => a.id} />
+          <DataTable
+            caption="Penugasan role"
+            columns={columns}
+            rows={filtered}
+            rowKey={(a) => a.id}
+            renderCard={(a) => {
+              const display = a.user_name || a.user_email
+              const scopeText =
+                a.scope_type === 'TENANT'
+                  ? 'Seluruh tenant'
+                  : a.scope_type === 'COMPANY'
+                    ? companyName(a.scope_id)
+                    : `${siteName(a.company_id, a.scope_id)}${a.include_descendants ? ' beserta bawahan' : ''}`
+              return (
+                <div className="rounded-[16px] border border-border bg-surface p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">{display}</p>
+                      <p className="text-xs font-semibold text-primary">{a.role_name}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Cabut ${a.role_name} dari ${display}`}
+                      disabled={removing !== null}
+                      onClick={() => void remove(a)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <p className="text-xs text-ink-secondary">
+                    {scopeText} · {deptLabel(a)}
+                  </p>
+                </div>
+              )
+            }}
+          />
         )}
       </section>
+
+      <FormModal open={modalOpen} title="Tambah penugasan" size="lg" onClose={onCloseModal}>
+        <AssignmentForm
+          getToken={getToken}
+          permissions={permissions}
+          roles={roles}
+          users={users}
+          org={org}
+          onCancel={onCloseModal}
+          onCreated={() => {
+            onCloseModal()
+            reload()
+            onChanged()
+          }}
+        />
+      </FormModal>
     </div>
   )
 }
@@ -809,6 +1117,7 @@ function AssignmentForm({
   users,
   org,
   onCreated,
+  onCancel,
 }: {
   getToken: () => string
   permissions: Permission[]
@@ -816,6 +1125,7 @@ function AssignmentForm({
   users: User[]
   org: OrgData
   onCreated: () => void
+  onCancel: () => void
 }) {
   const [userId, setUserId] = useState('')
   const [roleId, setRoleId] = useState('')
@@ -872,9 +1182,8 @@ function AssignmentForm({
   const described = (name: string) => (fields[name] ? `${id}-${name}-err` : undefined)
 
   return (
-    <section className="rounded-[18px] border border-border bg-surface p-5 space-y-4">
-      <h2 className="text-[15px] font-bold text-ink">Tambah penugasan</h2>
-      <form onSubmit={(e) => void submit(e)} className="grid gap-4 md:grid-cols-3">
+    <form aria-label="Tambah penugasan" onSubmit={(e) => void submit(e)} className="space-y-4">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         <div className="space-y-1.5">
           <label htmlFor={`${id}-user`} className="block text-[13px] font-semibold text-ink">
             Pengguna
@@ -973,7 +1282,7 @@ function AssignmentForm({
           </div>
         )}
         {scopeType === 'SITE' && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 sm:col-span-2">
             <label htmlFor={`${id}-site`} className="block text-[13px] font-semibold text-ink">
               Site
             </label>
@@ -1050,18 +1359,21 @@ function AssignmentForm({
             {fieldError('department_id')}
           </div>
         )}
+      </div>
 
-        <div className="space-y-2 md:col-span-3">
-          {error && (
-            <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
-              {error}
-            </p>
-          )}
-          <Button type="submit" disabled={busy}>
-            <Plus aria-hidden="true" /> Tambah penugasan
-          </Button>
-        </div>
-      </form>
-    </section>
+      {error && (
+        <p role="alert" className="rounded-[11px] border border-danger-outline bg-tone-danger-bg px-3 py-2 text-[13px] font-medium text-tone-danger-fg">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button type="submit" disabled={busy}>
+          <Plus aria-hidden="true" /> Simpan penugasan
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+          Batal
+        </Button>
+      </div>
+    </form>
   )
 }

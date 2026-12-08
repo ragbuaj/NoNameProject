@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Check, Download, FileSpreadsheet, FileUp, Search } from 'lucide-react'
 
+import { PageHeader } from '@/components/PageHeader'
 import { StatusPill, type StatusTone } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
 import { inputClass } from '@/org/form'
@@ -249,6 +250,11 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        kicker="Pengaturan"
+        title="Impor Excel / CSV"
+        subtitle="Unduh template, isi, lalu unggah. File diperiksa dulu; tidak ada data yang dibuat sebelum Anda menekan Terapkan. Maksimal 5 MB dan 2000 baris."
+      />
       <section aria-label="Tahapan impor" className="rounded-[18px] border border-border bg-surface px-5 py-4">
         <ol className="flex flex-wrap items-center gap-3">
           {steps.map((s, idx) => (
@@ -279,14 +285,6 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       </section>
 
       <section className="rounded-[18px] border border-border bg-surface p-5 space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-bold text-ink">Impor dari Excel / CSV</h2>
-          <p className="text-[13px] text-ink-secondary">
-            Unduh template, isi, lalu unggah. File diperiksa dulu; tidak ada data yang dibuat sebelum Anda menekan Terapkan. Maksimal 5 MB dan 2000
-            baris.
-          </p>
-        </div>
-
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[13rem] flex-1 space-y-1.5">

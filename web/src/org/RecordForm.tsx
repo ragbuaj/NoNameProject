@@ -35,6 +35,8 @@ export function Field({ label, error, errorText, hint, children }: FieldProps) {
 
 interface RecordFormProps<T extends CompanyInput> {
   title: string
+  /** Hide the inline heading when the surrounding modal already renders the title. */
+  hideTitle?: boolean
   initial: T
   submitLabel: string
   onSubmit: (input: T) => Promise<void>
@@ -48,6 +50,7 @@ interface RecordFormProps<T extends CompanyInput> {
 /** Code + name + active, with server field errors shown next to the field. */
 export function RecordForm<T extends CompanyInput>({
   title,
+  hideTitle = false,
   initial,
   submitLabel,
   onSubmit,
@@ -101,10 +104,19 @@ export function RecordForm<T extends CompanyInput>({
   }
 
   return (
-    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h3 id={headingId} className="text-[15px] font-bold text-ink">
-        {title}
-      </h3>
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      aria-label={hideTitle ? title : undefined}
+      aria-labelledby={hideTitle ? undefined : headingId}
+      className="space-y-4"
+      noValidate
+    >
+      {!hideTitle && (
+        <h3 id={headingId} className="text-[15px] font-bold text-ink">
+          {title}
+        </h3>
+      )}
       <div className="space-y-3.5">
         <Field label="Kode" error={errors.code} hint="Contoh: JKT-01">
           {(p) => (

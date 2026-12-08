@@ -62,8 +62,9 @@ async function openTree() {
 }
 
 describe('LocationsPage', () => {
-  it('shows the tree of the first site with types', async () => {
+  it('shows the page header and the tree of the first site with types', async () => {
     render(<LocationsPage token="t" />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Lokasi' })).toBeInTheDocument()
     const tree = await openTree()
     const items = within(tree).getAllByRole('treeitem')
     expect(items.map((i) => i.getAttribute('aria-level'))).toEqual(['1', '2', '3'])
@@ -75,11 +76,12 @@ describe('LocationsPage', () => {
     render(<LocationsPage token="t" />)
     await openTree()
     await user.click(screen.getByRole('button', { name: 'Tambah lokasi' }))
-    const options = within(screen.getByLabelText('Induk')).getAllByRole('option')
+    const dialog = screen.getByRole('dialog', { name: 'Lokasi baru' })
+    const options = within(within(dialog).getByLabelText('Induk')).getAllByRole('option')
     expect(options[2].textContent).toBe('  Gudang Teknik (GDG)')
   })
 
-  it('adds a child under the selected location', async () => {
+  it('adds a child under the selected location in FormModal', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/locations'] = () => ({ status: 201, body: location('r2', 'gdg', 'AREA', 'Rak T2', 'gdg') })
     render(<LocationsPage token="t" />)
@@ -88,7 +90,8 @@ describe('LocationsPage', () => {
     expect(screen.getByText(/bisa menyimpan stok ·|· bisa menyimpan stok/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Tambah lokasi' }))
 
-    const form = screen.getByRole('form', { name: 'Lokasi baru' })
+    const dialog = screen.getByRole('dialog', { name: 'Lokasi baru' })
+    const form = within(dialog).getByRole('form', { name: 'Lokasi baru' })
     await user.type(within(form).getByLabelText('Kode'), 'R2')
     await user.type(within(form).getByLabelText('Nama'), 'Rak T2')
     await user.selectOptions(within(form).getByLabelText('Tipe'), 'AREA')
@@ -113,8 +116,10 @@ describe('LocationsPage', () => {
     render(<LocationsPage token="t" />)
     await openTree()
     await user.click(screen.getByText('Gudang Teknik'))
+    await user.click(screen.getByRole('button', { name: 'Ubah lokasi' }))
 
-    const form = screen.getByRole('form', { name: 'Ubah lokasi' })
+    const dialog = screen.getByRole('dialog', { name: 'Ubah lokasi' })
+    const form = within(dialog).getByRole('form', { name: 'Ubah lokasi' })
     const parent = within(form).getByLabelText('Induk')
     // A site must be picked, so that select has no empty option.
     expect(within(screen.getByLabelText('Site')).getAllByRole('option')).toHaveLength(1)

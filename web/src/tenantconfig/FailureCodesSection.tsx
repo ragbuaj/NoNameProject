@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
+import { FormModal } from '@/components/FormModal'
 import { LoadStatus } from '@/components/load'
 import { StatusPill, type StatusTone } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
@@ -40,20 +41,11 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
     reload()
   }
 
-  // The form opens right under the code it belongs to.
-  const formFor = (o: Open, at: FailureCode | null) => {
-    const anchor = o.mode === 'edit' ? o.code.id : (o.parent?.id ?? null)
-    if ((at?.id ?? null) !== anchor) return null
-    return (
-      <FailureCodeForm
-        key={o.mode === 'edit' ? o.code.id : `${o.kind}-${o.parent?.id ?? 'root'}`}
-        getToken={getToken}
-        open={o}
-        onDone={done}
-        onCancel={() => setOpen(null)}
-      />
-    )
-  }
+  const modalTitle = open
+    ? open.mode === 'edit'
+      ? `Ubah ${open.code.name}`
+      : `${kindLabels[open.kind]} baru`
+    : ''
 
   const node = (c: FailureCode) => (
     <li key={c.id} className="space-y-1.5">
@@ -85,7 +77,6 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
           </span>
         )}
       </div>
-      {open && formFor(open, c)}
       {(children.get(c.id)?.length ?? 0) > 0 && (
         <ul className="ml-5 space-y-1 border-l border-border pl-3.5">{children.get(c.id)!.map(node)}</ul>
       )}
@@ -124,7 +115,6 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
         )}
       </div>
       <LoadStatus state={state} onRetry={reload} />
-      {open && formFor(open, null)}
       {state.kind === 'ok' && roots.length === 0 && (
         <p className="text-[13px] text-ink-secondary">Belum ada kode kerusakan.</p>
       )}
@@ -138,6 +128,17 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
           <ul className="space-y-1 p-2">{roots.map(node)}</ul>
         </div>
       )}
+      <FormModal open={open !== null} title={modalTitle} onClose={() => setOpen(null)}>
+        {open && (
+          <FailureCodeForm
+            key={open.mode === 'edit' ? open.code.id : `${open.kind}-${open.parent?.id ?? 'root'}`}
+            getToken={getToken}
+            open={open}
+            onDone={done}
+            onCancel={() => setOpen(null)}
+          />
+        )}
+      </FormModal>
     </section>
   )
 }
@@ -196,7 +197,7 @@ function FailureCodeForm({
   const label = initial ? `Ubah ${initial.name}` : `${kindLabels[kind]} baru`
 
   return (
-    <form aria-label={label} onSubmit={submit} className="my-2 space-y-3.5 rounded-[14px] border border-border bg-canvas p-4">
+    <form aria-label={label} onSubmit={submit} className="space-y-3.5">
       <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
         <div className="space-y-1.5">
           <label htmlFor={ids.code} className="block text-[13px] font-semibold text-ink">

@@ -47,9 +47,10 @@ afterEach(() => {
 })
 
 describe('OrganizationPage', () => {
-  it('shows the site tree of the first company with the token attached', async () => {
+  it('shows the page header and the site tree of the first company with the token attached', async () => {
     render(<OrganizationPage token="tok-1" />)
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Organisasi' })).toBeInTheDocument()
     const tree = await screen.findByRole('tree', { name: 'Site PT Maju Jaya' })
     // The tree renders empty first, then the sites arrive.
     const items = await within(tree).findAllByRole('treeitem')
@@ -58,7 +59,7 @@ describe('OrganizationPage', () => {
     expect(calls.every((c) => c.auth === 'Bearer tok-1')).toBe(true)
   })
 
-  it('moves through the tree with the keyboard and selects with Enter', async () => {
+  it('moves through the tree with the keyboard, selects with Enter, and opens edit modal', async () => {
     const user = userEvent.setup()
     render(<OrganizationPage token="t" />)
     const tree = await screen.findByRole('tree')
@@ -74,15 +75,22 @@ describe('OrganizationPage', () => {
     expect(within(tree).queryByText('Cabang Surabaya')).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
 
-    const form = screen.getByRole('form', { name: 'Ubah site' })
+    // Detail panel shows direct child sites in a DataTable
+    const subTable = screen.getByRole('table', { name: 'Subsite di bawah Kanwil Jatim' })
+    expect(within(subTable).getByText('Cabang Surabaya')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
+    const dialog = screen.getByRole('dialog', { name: 'Ubah site' })
+    const form = within(dialog).getByRole('form', { name: 'Ubah site' })
     expect(within(form).getByLabelText('Nama')).toHaveValue('Kanwil Jatim')
   })
 
-  it('keeps an open form when the access token is renewed, and uses the new token', async () => {
+  it('keeps an open modal form when the access token is renewed, and uses the new token', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/sites/kp'] = () => ({ status: 200, body: { ...sites[0], version: 2 } })
     const { rerender } = render(<OrganizationPage token="old" />)
     await user.click(await screen.findByText('Kantor Pusat'))
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
     const name = within(screen.getByRole('form', { name: 'Ubah site' })).getByLabelText('Nama')
     await user.clear(name)
     await user.type(name, 'KP Baru')
@@ -100,6 +108,7 @@ describe('OrganizationPage', () => {
     const user = userEvent.setup()
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kanwil Jatim'))
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
 
     const parent = within(screen.getByRole('form', { name: 'Ubah site' })).getByLabelText('Induk')
     const options = within(parent).getAllByRole('option').map((o) => o.textContent?.trim())
@@ -114,6 +123,7 @@ describe('OrganizationPage', () => {
     routes['PUT /api/v1/sites/sby'] = () => ({ status: 200, body: { ...sites[2], parent_site_id: 'jabar', version: 2 } })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Cabang Surabaya'))
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
 
     const form = screen.getByRole('form', { name: 'Ubah site' })
     await user.selectOptions(within(form).getByLabelText('Induk'), 'jabar')
@@ -131,6 +141,7 @@ describe('OrganizationPage', () => {
     })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kanwil Jatim'))
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
     const form = screen.getByRole('form', { name: 'Ubah site' })
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
@@ -138,14 +149,15 @@ describe('OrganizationPage', () => {
     expect(within(form).getByLabelText('Induk')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('creates a site under the selected one', async () => {
+  it('creates a site under the selected one in a FormModal', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/sites'] = () => ({ status: 201, body: site('sda', 'sby', 'Capem Sidoarjo') })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Cabang Surabaya'))
     await user.click(screen.getByRole('button', { name: 'Tambah site' }))
 
-    const form = screen.getByRole('form', { name: 'Site baru di bawah Cabang Surabaya' })
+    const dialog = screen.getByRole('dialog', { name: 'Site baru di bawah Cabang Surabaya' })
+    const form = within(dialog).getByRole('form', { name: 'Site baru di bawah Cabang Surabaya' })
     await user.type(within(form).getByLabelText('Kode'), 'CP-SDA')
     await user.type(within(form).getByLabelText('Nama'), 'Capem Sidoarjo')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
@@ -160,12 +172,13 @@ describe('OrganizationPage', () => {
     })
   })
 
-  it('checks fields before calling the API', async () => {
+  it('checks company fields in FormModal before calling the API', async () => {
     const user = userEvent.setup()
     render(<OrganizationPage token="t" />)
     await screen.findByText('Kantor Pusat')
-    await user.click(screen.getByRole('button', { name: 'Tambah' }))
-    const form = screen.getByRole('form', { name: 'Perusahaan baru' })
+    await user.click(screen.getByRole('button', { name: 'Tambah perusahaan' }))
+    const dialog = screen.getByRole('dialog', { name: 'Perusahaan baru' })
+    const form = within(dialog).getByRole('form', { name: 'Perusahaan baru' })
     await user.type(within(form).getByLabelText('Kode'), 'bad code')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
@@ -179,6 +192,7 @@ describe('OrganizationPage', () => {
     routes['PUT /api/v1/sites/kp'] = () => ({ status: 409, body: { error: 'version_conflict' } })
     render(<OrganizationPage token="t" />)
     await user.click(await screen.findByText('Kantor Pusat'))
+    await user.click(screen.getByRole('button', { name: 'Ubah site' }))
     await user.click(within(screen.getByRole('form', { name: 'Ubah site' })).getByRole('button', { name: 'Simpan' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
@@ -195,7 +209,7 @@ describe('OrganizationPage', () => {
     expect(await screen.findByRole('tree')).toBeInTheDocument()
   })
 
-  it('lists departments on their tab', async () => {
+  it('lists departments in a DataTable and opens department modal', async () => {
     const user = userEvent.setup()
     routes['GET /api/v1/departments?company_id=co-1'] = () => ({
       status: 200,
@@ -205,6 +219,10 @@ describe('OrganizationPage', () => {
     await screen.findByText('Kantor Pusat')
     await user.click(screen.getByRole('tab', { name: 'Departemen' }))
 
-    expect(await screen.findByRole('cell', { name: 'Teknologi Informasi' })).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Departemen PT Maju Jaya' })
+    expect(within(table).getByRole('cell', { name: 'Teknologi Informasi' })).toBeInTheDocument()
+
+    await user.click(within(table).getByRole('button', { name: 'Ubah Teknologi Informasi' }))
+    expect(screen.getByRole('dialog', { name: 'Ubah departemen' })).toBeInTheDocument()
   })
 })

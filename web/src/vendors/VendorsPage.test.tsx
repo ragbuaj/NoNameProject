@@ -47,14 +47,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+async function findRowButton(name: string) {
+  const table = await screen.findByRole('table', { name: 'Daftar vendor' })
+  return within(table).findByRole('button', { name })
+}
+
 describe('VendorsPage', () => {
-  it('asks for a role, then creates a vendor', async () => {
+  it('asks for a role, then creates a vendor in FormModal', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/vendors'] = (body) => ({ status: 201, body: { ...(body as object), id: 'ven-2', version: 1 } })
     render(<VendorsPage token="t" />)
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Vendor' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Tambah vendor' }))
-    const form = screen.getByRole('form', { name: 'Vendor baru' })
+    const dialog = screen.getByRole('dialog', { name: 'Vendor baru' })
+    const form = within(dialog).getByRole('form', { name: 'Vendor baru' })
     await user.type(within(form).getByLabelText('Nama'), 'CV Sumber')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
     expect(within(form).getByText('Pilih minimal satu peran.')).toBeInTheDocument()
@@ -79,11 +86,12 @@ describe('VendorsPage', () => {
     routes['PUT /api/v1/vendors/ven-1'] = () => ({ status: 409, body: { error: 'name_taken', fields: { name: 'taken' } } })
     render(<VendorsPage token="t" />)
 
-    await user.click(await screen.findByRole('button', { name: 'PT Lift Jaya' }))
-    await user.click(screen.getByLabelText('Aktif'))
-    await user.click(screen.getByRole('button', { name: 'Simpan' }))
+    await user.click(await findRowButton('PT Lift Jaya'))
+    const dialog = screen.getByRole('dialog', { name: 'Ubah vendor' })
+    await user.click(within(dialog).getByLabelText('Aktif'))
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
 
-    expect(await screen.findByText('Nama ini sudah dipakai vendor lain.')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Nama ini sudah dipakai vendor lain.')).toBeInTheDocument()
     expect(calls.find((c) => c.key.startsWith('PUT'))?.body).toMatchObject({
       version: 4,
       is_active: false,
@@ -98,7 +106,7 @@ describe('VendorsPage', () => {
     routes['DELETE /api/v1/vendors/ven-1'] = () => ({ status: 409, body: { error: 'in_use' } })
     render(<VendorsPage token="t" />)
 
-    await user.click(await screen.findByRole('button', { name: 'PT Lift Jaya' }))
+    await user.click(await findRowButton('PT Lift Jaya'))
     await user.click(screen.getByRole('button', { name: 'Hapus' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Nonaktifkan saja.')
@@ -109,7 +117,8 @@ describe('VendorsPage', () => {
     routes[listKey] = page([{ id: lift.id, name: lift.name, roles: lift.roles, is_active: true, version: 4 }])
     render(<VendorsPage token="t" />)
 
-    expect(await screen.findByRole('cell', { name: 'PT Lift Jaya' })).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Daftar vendor' })
+    expect(await within(table).findByRole('cell', { name: 'PT Lift Jaya' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'PT Lift Jaya' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tambah vendor' })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Kontak' })).not.toBeInTheDocument()
@@ -127,7 +136,7 @@ describe('VendorsPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('loads the next page, filters by role, and searches', async () => {
+  it('loads the next page, filters by role via FilterBar, and searches', async () => {
     const user = userEvent.setup()
     routes[listKey] = page([lift], 'ven-1')
     routes[`${listKey}&cursor=ven-1`] = page([{ ...lift, id: 'ven-9', name: 'Zeta' }])
@@ -136,11 +145,16 @@ describe('VendorsPage', () => {
     render(<VendorsPage token="t" />)
 
     await user.click(await screen.findByRole('button', { name: 'Muat lagi' }))
-    expect(await screen.findByRole('button', { name: 'Zeta' })).toBeInTheDocument()
+    expect(await findRowButton('Zeta')).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Peran'), 'SUPPLIER')
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    const drawer = screen.getByRole('dialog', { name: 'Filter vendor' })
+    await user.selectOptions(within(drawer).getByLabelText('Peran'), 'SUPPLIER')
+    await user.click(within(drawer).getByRole('button', { name: 'Terapkan' }))
+    expect(screen.getByText('Peran: Supplier')).toBeInTheDocument()
     expect(await screen.findByText('Tidak ada vendor yang cocok.')).toBeInTheDocument()
+
     await user.type(screen.getByLabelText('Cari nama'), 'abc')
-    expect(await screen.findByRole('button', { name: 'ABC' })).toBeInTheDocument()
+    expect(await findRowButton('ABC')).toBeInTheDocument()
   })
 })

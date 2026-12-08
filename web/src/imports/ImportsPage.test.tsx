@@ -77,6 +77,7 @@ describe('ImportsPage', () => {
   it('offers only the kinds the user may import, and stock as not available', async () => {
     routes['GET /api/v1/me/permissions'] = permissions(['location.manage'], [])
     render(<ImportsPage token="t" pollMs={5} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Impor Excel / CSV' })).toBeInTheDocument()
     const select = await screen.findByLabelText('Jenis data')
     await waitFor(() => expect(within(select).getByRole('option', { name: 'Lokasi' })).toBeEnabled())
     expect(within(select).getByRole('option', { name: 'Aset (tanpa izin)' })).toBeDisabled()
@@ -88,6 +89,7 @@ describe('ImportsPage', () => {
     const user = userEvent.setup()
     routes['GET /api/v1/import-templates/VENDOR'] = () => ({ status: 200, text: 'name,roles\r\n' })
     render(<ImportsPage token="t" pollMs={5} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Impor Excel / CSV' })).toBeInTheDocument()
     const select = await screen.findByLabelText('Jenis data')
     expect(screen.getByRole('button', { name: /Unduh template/ })).toBeDisabled()
     await waitFor(() => expect(within(select).getByRole('option', { name: 'Vendor' })).toBeEnabled())

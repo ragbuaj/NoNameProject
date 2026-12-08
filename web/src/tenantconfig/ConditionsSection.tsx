@@ -1,6 +1,7 @@
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 
+import { FormModal } from '@/components/FormModal'
 import { LoadStatus } from '@/components/load'
 import { StatusPill, type StatusTone } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
@@ -72,15 +73,21 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
           ))}
         </ul>
       )}
-      {open && (
-        <ConditionForm
-          key={open === 'new' ? 'new' : open.id}
-          getToken={getToken}
-          target={open}
-          onDone={done}
-          onCancel={() => setOpen(null)}
-        />
-      )}
+      <FormModal
+        open={open !== null}
+        title={open === 'new' ? 'Kondisi baru' : open ? `Ubah ${open.name}` : ''}
+        onClose={() => setOpen(null)}
+      >
+        {open && (
+          <ConditionForm
+            key={open === 'new' ? 'new' : open.id}
+            getToken={getToken}
+            target={open}
+            onDone={done}
+            onCancel={() => setOpen(null)}
+          />
+        )}
+      </FormModal>
     </section>
   )
 }
@@ -138,7 +145,7 @@ function ConditionForm({
     <form
       aria-label={initial ? `Ubah ${initial.name}` : 'Kondisi baru'}
       onSubmit={submit}
-      className="space-y-3.5 rounded-[14px] border border-border bg-canvas p-4"
+      className="space-y-3.5"
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">

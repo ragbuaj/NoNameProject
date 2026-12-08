@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { PageHeader } from '@/components/PageHeader'
 import { employeeApi } from '@/employees/api'
 
 import { ConditionsSection } from './ConditionsSection'
@@ -37,6 +38,7 @@ export function TenantConfigPage({ token }: { token: string }) {
 
   return (
     <div className="space-y-4">
+      <PageHeader kicker="Pengaturan" title="Konfigurasi tenant" />
       {permError && (
         <p role="alert" className="rounded-[12px] border border-danger-outline bg-tone-danger-bg px-4 py-3 text-[13px] font-medium text-tone-danger-fg">
           {permError}

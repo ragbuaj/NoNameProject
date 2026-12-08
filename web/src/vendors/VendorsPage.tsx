@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Plus, Search } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 
 import { DataTable, type Column } from '@/components/DataTable'
+import { FilterBar, type FilterChip } from '@/components/FilterBar'
+import { FormModal } from '@/components/FormModal'
+import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
 import { Button } from '@/components/ui/button'
 import { employeeApi } from '@/employees/api'
@@ -46,9 +49,7 @@ export function VendorsPage({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const seqRef = useRef(0)
   const addRef = useRef<HTMLButtonElement>(null)
-  const openerRef = useRef<HTMLElement | null>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const ids = { role: useId(), active: useId(), search: useId() }
+  const ids = { role: useId(), active: useId() }
   const key = JSON.stringify([filter, reload])
 
   // Only decides what to show; the server checks every write.
@@ -104,29 +105,13 @@ export function VendorsPage({ token }: { token: string }) {
     setOpen(target === null ? null : { seq: seqRef.current, target })
   }
 
-  /** Opens a form from a click, remembering where to put the focus back. */
-  const openForm = (target: Vendor | 'new') => {
-    openerRef.current = document.activeElement as HTMLElement | null
-    show(target)
-  }
-
-  const close = () => {
-    show(null)
-    // The row may be gone after a reload.
-    const opener = openerRef.current
-    const target = opener?.isConnected ? opener : addRef.current
-    target?.focus()
-  }
-
-  useEffect(() => {
-    if (open?.seq) panelRef.current?.focus()
-  }, [open?.seq])
+  const openForm = (target: Vendor | 'new') => show(target)
+  const close = () => show(null)
 
   /** After a write: update the form that asked for it, and reload the list. */
   const finish = (seq: number, saved: Vendor | null, text: string) => {
     if (seqRef.current === seq) {
       show(saved)
-      if (!saved) addRef.current?.focus()
     }
     setNotice(text)
     setReload((n) => n + 1)
@@ -165,6 +150,27 @@ export function VendorsPage({ token }: { token: string }) {
       await vendorApi.delete(getToken(), target)
       finish(seq, null, `Vendor "${target.name}" dihapus.`)
     })
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const out: FilterChip[] = []
+    if (filter.role) {
+      out.push({
+        key: 'role',
+        label: `Peran: ${roleLabels[filter.role]}`,
+        onRemove: () => setFilter((f) => ({ ...f, role: '' })),
+      })
+    }
+    if (filter.active !== 'true') {
+      out.push({
+        key: 'active',
+        label: `Status: ${filter.active === 'false' ? 'Nonaktif' : 'Semua'}`,
+        onRemove: () => setFilter((f) => ({ ...f, active: 'true' })),
+      })
+    }
+    return out
+  }, [filter.role, filter.active])
+
+  const resetFilters = () => setFilter((f) => ({ ...f, role: '', active: 'true' }))
 
   const loading = !list || list.key !== key
   const showTaxId = list?.items.some((v) => v.tax_id) ?? false
@@ -235,67 +241,68 @@ export function VendorsPage({ token }: { token: string }) {
     },
   ]
 
+  const modalTitle = open ? (open.target === 'new' ? 'Vendor baru' : 'Ubah vendor') : ''
+
   return (
-    <div className={open ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]' : 'space-y-4'}>
-      <div className="space-y-4 rounded-[18px] border border-border bg-surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[14rem] flex-1 space-y-1.5">
-            <label htmlFor={ids.search} className="block text-[13px] font-semibold text-ink">
-              Cari nama
-            </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-              <input
-                id={ids.search}
-                type="search"
-                placeholder="Cari nama vendor, NPWP…"
-                className={`${inputClass} pl-9`}
-                value={search}
-                maxLength={100}
-                autoComplete="off"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="min-w-[11rem] space-y-1.5">
-            <label htmlFor={ids.role} className="block text-[13px] font-semibold text-ink">
-              Peran
-            </label>
-            <select
-              id={ids.role}
-              className={inputClass}
-              value={filter.role}
-              onChange={(e) => setFilter({ ...filter, role: e.target.value as VendorFilter['role'] })}
-            >
-              <option value="">Semua</option>
-              {Object.entries(roleLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="min-w-[9rem] space-y-1.5">
-            <label htmlFor={ids.active} className="block text-[13px] font-semibold text-ink">
-              Status
-            </label>
-            <select
-              id={ids.active}
-              className={inputClass}
-              value={filter.active}
-              onChange={(e) => setFilter({ ...filter, active: e.target.value as VendorFilter['active'] })}
-            >
-              <option value="true">Aktif</option>
-              <option value="false">Nonaktif</option>
-              <option value="">Semua</option>
-            </select>
-          </div>
-          {canManage && (
-            <Button ref={addRef} className="ml-auto" onClick={() => openForm('new')}>
+    <div className="space-y-4">
+      <PageHeader
+        kicker="Master data"
+        title="Vendor"
+        actions={
+          canManage ? (
+            <Button ref={addRef} onClick={() => openForm('new')}>
               <Plus aria-hidden="true" /> Tambah vendor
             </Button>
-          )}
-        </div>
+          ) : undefined
+        }
+      />
+
+      <div className="space-y-4 rounded-[18px] border border-border bg-surface p-4 sm:p-5">
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari nama vendor, NPWP…"
+          searchAriaLabel="Cari nama"
+          chips={chips}
+          onReset={resetFilters}
+          drawerTitle="Filter vendor"
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor={ids.role} className="block text-[13px] font-semibold text-ink">
+                Peran
+              </label>
+              <select
+                id={ids.role}
+                className={inputClass}
+                value={filter.role}
+                onChange={(e) => setFilter({ ...filter, role: e.target.value as VendorFilter['role'] })}
+              >
+                <option value="">Semua</option>
+                {Object.entries(roleLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={ids.active} className="block text-[13px] font-semibold text-ink">
+                Status
+              </label>
+              <select
+                id={ids.active}
+                className={inputClass}
+                value={filter.active}
+                onChange={(e) => setFilter({ ...filter, active: e.target.value as VendorFilter['active'] })}
+              >
+                <option value="true">Aktif</option>
+                <option value="false">Nonaktif</option>
+                <option value="">Semua</option>
+              </select>
+            </div>
+          </div>
+        </FilterBar>
 
         <p
           role="status"
@@ -333,6 +340,39 @@ export function VendorsPage({ token }: { token: string }) {
           rows={list?.items}
           rowKey={(v) => v.id}
           loading={loading}
+          renderCard={(v) => (
+            <div className="rounded-[16px] border border-border bg-surface p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className="text-left text-sm font-bold text-ink hover:text-primary"
+                      onClick={() => openForm(v)}
+                    >
+                      {v.name}
+                    </button>
+                  ) : (
+                    <p className="text-sm font-bold text-ink">{v.name}</p>
+                  )}
+                  {v.tax_id && <p className="font-mono text-xs text-primary">{v.tax_id}</p>}
+                </div>
+                <StatusPill tone={v.is_active ? 'success' : 'neutral'}>{v.is_active ? 'Aktif' : 'Nonaktif'}</StatusPill>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {v.roles.map((r) => (
+                  <StatusPill key={r} tone={r === 'SUPPLIER' ? 'info' : 'neutral'}>
+                    {r === 'SUPPLIER' ? 'SUPPLIER' : 'JASA'}
+                  </StatusPill>
+                ))}
+              </div>
+              {v.contact && (
+                <p className="text-xs text-ink-secondary">
+                  {[v.contact.name, v.contact.phone, v.contact.email].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
         />
         <p role="status" className="text-[13px] text-ink-secondary">
           {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada vendor yang cocok.' : ''}
@@ -344,19 +384,18 @@ export function VendorsPage({ token }: { token: string }) {
         )}
       </div>
 
-      {open && (
-        <section className="self-start rounded-[18px] border border-border bg-surface p-5">
-          <div ref={panelRef} tabIndex={-1} className="outline-none">
-            <VendorForm
-              key={open.seq}
-              initial={open.target === 'new' ? null : open.target}
-              onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
-              onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
-              onCancel={close}
-            />
-          </div>
-        </section>
-      )}
+      <FormModal open={open !== null} title={modalTitle} size="lg" onClose={close}>
+        {open && (
+          <VendorForm
+            key={open.seq}
+            initial={open.target === 'new' ? null : open.target}
+            onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
+            onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
+            onCancel={close}
+            hideTitle
+          />
+        )}
+      </FormModal>
     </div>
   )
 }

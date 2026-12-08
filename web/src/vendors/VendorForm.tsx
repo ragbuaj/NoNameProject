@@ -14,9 +14,10 @@ interface VendorFormProps {
   onSubmit: (input: VendorInput) => Promise<void>
   onDelete?: () => Promise<void>
   onCancel: () => void
+  hideTitle?: boolean
 }
 
-export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorFormProps) {
+export function VendorForm({ initial, onSubmit, onDelete, onCancel, hideTitle = false }: VendorFormProps) {
   const [value, setValue] = useState<VendorInput>({
     name: initial?.name ?? '',
     roles: initial?.roles ?? [],
@@ -87,11 +88,22 @@ export function VendorForm({ initial, onSubmit, onDelete, onCancel }: VendorForm
     </Field>
   )
 
+  const title = initial ? 'Ubah vendor' : 'Vendor baru'
+
   return (
-    <form ref={formRef} onSubmit={submit} aria-labelledby={headingId} className="space-y-4" noValidate>
-      <h2 id={headingId} className="text-[15px] font-bold text-ink">
-        {initial ? 'Ubah vendor' : 'Vendor baru'}
-      </h2>
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      aria-label={hideTitle ? title : undefined}
+      aria-labelledby={hideTitle ? undefined : headingId}
+      className="space-y-4"
+      noValidate
+    >
+      {!hideTitle && (
+        <h2 id={headingId} className="text-[15px] font-bold text-ink">
+          {title}
+        </h2>
+      )}
       {/* Nothing typed during a save would be kept, so inputs are locked. */}
       <fieldset disabled={busy} className="space-y-4">
         <Field label="Nama" error={errors.name} errorText={vendorFieldMessage('name', errors.name)}>

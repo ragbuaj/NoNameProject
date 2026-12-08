@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { MapPin, Plus, Search, Warehouse } from 'lucide-react'
+import { MapPin, Pencil, Plus, Search, Warehouse } from 'lucide-react'
 
+import { FormModal } from '@/components/FormModal'
 import { LoadStatus } from '@/components/load'
+import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
 import { buildTree, pathLabel, subtreeIds, type TreeNode } from '@/components/tree/tree'
 import { TreeSelect } from '@/components/tree/TreeSelect'
@@ -47,6 +49,7 @@ export function LocationsPage({ token }: { token: string }) {
 
   return (
     <div className="space-y-4">
+      <PageHeader kicker="Master data" title="Lokasi" />
       <LoadStatus state={companies} onRetry={reloadCompanies} />
       {companies.kind === 'ok' && !company && (
         <p className="text-[13px] text-ink-secondary">Belum ada perusahaan yang bisa Anda lihat.</p>
@@ -132,7 +135,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
   const fetchLocations = useCallback((signal: AbortSignal) => locationApi.list(getToken(), site.id, signal), [getToken, site.id])
   const [locations, reload] = useLoad(fetchLocations)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [modal, setModal] = useState<'new' | 'edit' | null>(null)
   const [search, setSearch] = useState('')
   const searchId = useId()
 
@@ -159,7 +162,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
               </span>
             )}
           </div>
-          <Button size="sm" disabled={locations.kind !== 'ok'} onClick={() => setCreating(true)}>
+          <Button size="sm" disabled={locations.kind !== 'ok'} onClick={() => setModal('new')}>
             <Plus aria-hidden="true" /> Tambah lokasi
           </Button>
         </div>
@@ -204,65 +207,47 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 </span>
               )
             }}
-            onSelect={(id) => {
-              setSelectedId(id)
-              setCreating(false)
-            }}
+            onSelect={(id) => setSelectedId(id)}
           />
         )}
       </section>
 
       <section aria-label="Detail lokasi" className="self-start rounded-[18px] border border-border bg-surface p-5">
-        {creating ? (
-          <LocationForm
-            key={`new-${selectedId ?? ''}`}
-            title="Lokasi baru"
-            locations={list}
-            initial={{
-              code: '',
-              name: '',
-              is_active: true,
-              type: selected ? 'RUANGAN' : 'GEDUNG',
-              parent_location_id: selected?.id ?? null,
-            }}
-            onCancel={() => setCreating(false)}
-            onSubmit={async (input) => {
-              const created = await locationApi.create(getToken(), site.id, input)
-              setCreating(false)
-              setSelectedId(created.id)
-              reload()
-            }}
-          />
-        ) : selected ? (
+        {selected ? (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-start gap-3.5">
-              <div
-                aria-hidden="true"
-                className={
-                  selected.type === 'GUDANG' || selected.warehouse_location_id
-                    ? 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-cobalt-tint text-primary'
-                    : 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-soft-surface text-ink-secondary'
-                }
-              >
-                {selected.type === 'GUDANG' || selected.warehouse_location_id ? (
-                  <Warehouse className="size-6" />
-                ) : (
-                  <MapPin className="size-6" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-xl font-bold text-ink">{selected.name}</h3>
-                  <StatusPill tone={selected.type === 'GUDANG' ? 'info' : 'neutral'} dot={false}>
-                    {typeLabel(selected.type)}
-                  </StatusPill>
-                  {!selected.is_active && <StatusPill tone="neutral">Nonaktif</StatusPill>}
+            <div className="flex flex-wrap items-start justify-between gap-3.5">
+              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                <div
+                  aria-hidden="true"
+                  className={
+                    selected.type === 'GUDANG' || selected.warehouse_location_id
+                      ? 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-cobalt-tint text-primary'
+                      : 'flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-soft-surface text-ink-secondary'
+                  }
+                >
+                  {selected.type === 'GUDANG' || selected.warehouse_location_id ? (
+                    <Warehouse className="size-6" />
+                  ) : (
+                    <MapPin className="size-6" />
+                  )}
                 </div>
-                <p className="text-xs font-medium text-ink-secondary">
-                  {pathLabel(list, parentOfLocation, selected.id)} ·{' '}
-                  {selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}
-                </p>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xl font-bold text-ink">{selected.name}</h3>
+                    <StatusPill tone={selected.type === 'GUDANG' ? 'info' : 'neutral'} dot={false}>
+                      {typeLabel(selected.type)}
+                    </StatusPill>
+                    {!selected.is_active && <StatusPill tone="neutral">Nonaktif</StatusPill>}
+                  </div>
+                  <p className="text-xs font-medium text-ink-secondary">
+                    {pathLabel(list, parentOfLocation, selected.id)} ·{' '}
+                    {selected.warehouse_location_id ? 'Bisa menyimpan stok' : 'Tidak menyimpan stok'}
+                  </p>
+                </div>
               </div>
+              <Button size="sm" variant="outline" onClick={() => setModal('edit')}>
+                <Pencil aria-hidden="true" /> Ubah lokasi
+              </Button>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -283,31 +268,6 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 <p className="mt-0.5 text-[15px] font-bold text-ink">{selected.warehouse_location_id ? 'Ya' : 'Tidak'}</p>
               </div>
             </div>
-
-            <div className="border-t border-border pt-5">
-              <LocationForm
-                key={`${selected.id}-${selected.version}`}
-                title="Ubah lokasi"
-                locations={list}
-                editing={selected}
-                initial={{
-                  code: selected.code,
-                  name: selected.name,
-                  is_active: selected.is_active,
-                  type: selected.type,
-                  parent_location_id: selected.parent_location_id,
-                }}
-                onSubmit={async (input) => {
-                  await locationApi.update(getToken(), selected, input)
-                  reload()
-                }}
-                onDelete={async () => {
-                  await locationApi.remove(getToken(), selected)
-                  setSelectedId(null)
-                  reload()
-                }}
-              />
-            </div>
           </div>
         ) : (
           <div className="flex flex-col items-start gap-2 py-6">
@@ -318,12 +278,67 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
           </div>
         )}
       </section>
+
+      <FormModal open={modal === 'new'} title="Lokasi baru" onClose={() => setModal(null)}>
+        <LocationForm
+          key={`new-${selectedId ?? ''}`}
+          title="Lokasi baru"
+          hideTitle
+          locations={list}
+          initial={{
+            code: '',
+            name: '',
+            is_active: true,
+            type: selected ? 'RUANGAN' : 'GEDUNG',
+            parent_location_id: selected?.id ?? null,
+          }}
+          onCancel={() => setModal(null)}
+          onSubmit={async (input) => {
+            const created = await locationApi.create(getToken(), site.id, input)
+            setModal(null)
+            setSelectedId(created.id)
+            reload()
+          }}
+        />
+      </FormModal>
+
+      <FormModal open={modal === 'edit' && selected !== null} title="Ubah lokasi" onClose={() => setModal(null)}>
+        {selected && (
+          <LocationForm
+            key={`${selected.id}-${selected.version}`}
+            title="Ubah lokasi"
+            hideTitle
+            locations={list}
+            editing={selected}
+            initial={{
+              code: selected.code,
+              name: selected.name,
+              is_active: selected.is_active,
+              type: selected.type,
+              parent_location_id: selected.parent_location_id,
+            }}
+            onCancel={() => setModal(null)}
+            onSubmit={async (input) => {
+              await locationApi.update(getToken(), selected, input)
+              setModal(null)
+              reload()
+            }}
+            onDelete={async () => {
+              await locationApi.remove(getToken(), selected)
+              setModal(null)
+              setSelectedId(null)
+              reload()
+            }}
+          />
+        )}
+      </FormModal>
     </div>
   )
 }
 
 function LocationForm({
   title,
+  hideTitle = false,
   locations,
   editing,
   initial,
@@ -332,6 +347,7 @@ function LocationForm({
   onDelete,
 }: {
   title: string
+  hideTitle?: boolean
   locations: Location[]
   editing?: Location
   initial: LocationInput
@@ -349,6 +365,7 @@ function LocationForm({
   return (
     <RecordForm<LocationInput>
       title={title}
+      hideTitle={hideTitle}
       initial={initial}
       submitLabel="Simpan"
       onSubmit={onSubmit}

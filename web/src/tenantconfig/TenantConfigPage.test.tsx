@@ -53,6 +53,7 @@ describe('TenantConfigPage', () => {
     routes['GET /api/v1/me/permissions'] = permissions([])
     render(<TenantConfigPage token="t" />)
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Konfigurasi tenant' })).toBeInTheDocument()
     expect(await screen.findByText('HQ-IT-0001')).toBeInTheDocument()
     expect(await screen.findByText('Rusak ringan')).toBeInTheDocument()
     expect(await screen.findByText('Kabel putus')).toBeInTheDocument()

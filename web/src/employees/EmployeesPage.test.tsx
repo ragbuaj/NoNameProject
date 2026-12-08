@@ -59,14 +59,35 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+async function findRowButton(name: string) {
+  const table = await screen.findByRole('table', { name: 'Daftar pegawai' })
+  return within(table).findByRole('button', { name })
+}
+
 describe('EmployeesPage', () => {
   it('lists active employees with their site and department', async () => {
     render(<EmployeesPage token="t" />)
 
-    const row = (await screen.findByRole('button', { name: 'Budi Contoh' })).closest('tr')!
+    const row = (await findRowButton('Budi Contoh')).closest('tr')!
+    expect(screen.getByRole('heading', { level: 1, name: 'Pegawai' })).toBeInTheDocument()
     expect(within(row).getByText('2020/001')).toBeInTheDocument()
     expect(within(row).getByText('Jakarta')).toBeInTheDocument()
     expect(within(row).getByText('TI')).toBeInTheDocument()
+  })
+
+  it('filters via FilterBar drawer with badge and chip', async () => {
+    const user = userEvent.setup()
+    routes['GET /api/v1/employees?company_id=co-1&active=true'] = () => ({ status: 200, body: { items: [budi], next_cursor: null } })
+    render(<EmployeesPage token="t" />)
+
+    await findRowButton('Budi Contoh')
+    await user.click(screen.getByRole('button', { name: /Filter/ }))
+    const drawer = screen.getByRole('dialog', { name: 'Filter pegawai' })
+    await user.selectOptions(within(drawer).getByLabelText('Perusahaan'), 'co-1')
+    await user.click(within(drawer).getByRole('button', { name: 'Terapkan' }))
+
+    expect(screen.getByText('Perusahaan: PT Maju Jaya')).toBeInTheDocument()
+    expect(calls.some((c) => c.key === 'GET /api/v1/employees?company_id=co-1&active=true')).toBe(true)
   })
 
   it('does not ask for employee data without the permission', async () => {
@@ -77,7 +98,7 @@ describe('EmployeesPage', () => {
     expect(calls.map((c) => c.key)).toEqual(['GET /api/v1/me/permissions'])
   })
 
-  it('creates an employee and shows a taken number next to the field', async () => {
+  it('creates an employee in FormModal and shows a taken number next to the field', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/employees'] = () => ({
       status: 409,
@@ -85,7 +106,8 @@ describe('EmployeesPage', () => {
     })
     render(<EmployeesPage token="t" />)
     await user.click(await screen.findByRole('button', { name: 'Tambah pegawai' }))
-    const form = screen.getByRole('form', { name: 'Tambah pegawai' })
+    const dialog = screen.getByRole('dialog', { name: 'Tambah pegawai' })
+    const form = within(dialog).getByRole('form', { name: 'Tambah pegawai' })
     await user.selectOptions(within(form).getByLabelText('Perusahaan'), 'co-1')
     await user.selectOptions(within(form).getByLabelText('Site'), 's-1')
     await user.selectOptions(within(form).getByLabelText('Departemen'), 'd-1')
@@ -110,7 +132,7 @@ describe('EmployeesPage', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     routes['PUT /api/v1/employees/e-1'] = () => ({ status: 200, body: { ...budi, is_active: false, version: 4 } })
     render(<EmployeesPage token="t" />)
-    await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
+    await user.click(await findRowButton('Budi Contoh'))
     const form = screen.getByRole('form', { name: 'Ubah pegawai' })
     await user.click(within(form).getByLabelText('Aktif'))
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
@@ -122,21 +144,22 @@ describe('EmployeesPage', () => {
     expect(await screen.findByText('Pegawai nonaktif tidak bisa ditautkan.')).toBeInTheDocument()
   })
 
-  it('links and unlinks an account', async () => {
+  it('links and unlinks an account inside FormModal', async () => {
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const linked = { ...budi, user: { id: 'u-1', email: 'budi@example.test', display_name: 'Budi' } }
     routes['PUT /api/v1/employees/e-1/user'] = () => ({ status: 200, body: linked })
     routes['DELETE /api/v1/employees/e-1/user'] = () => ({ status: 204 })
     render(<EmployeesPage token="t" />)
-    await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
+    await user.click(await findRowButton('Budi Contoh'))
 
-    await screen.findByRole('option', { name: 'Budi · budi@example.test' })
-    await user.selectOptions(screen.getByLabelText('Akun yang belum tertaut'), 'u-1')
-    await user.click(screen.getByRole('button', { name: 'Tautkan' }))
-    await user.click(await screen.findByRole('button', { name: 'Lepas tautan' }))
+    const dialog = screen.getByRole('dialog', { name: 'Ubah pegawai' })
+    await within(dialog).findByRole('option', { name: 'Budi · budi@example.test' })
+    await user.selectOptions(within(dialog).getByLabelText('Akun yang belum tertaut'), 'u-1')
+    await user.click(within(dialog).getByRole('button', { name: 'Tautkan' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Lepas tautan' }))
 
-    expect(await screen.findByLabelText('Akun yang belum tertaut')).toBeInTheDocument()
+    expect(await within(dialog).findByLabelText('Akun yang belum tertaut')).toBeInTheDocument()
     expect(calls.find((c) => c.key === 'PUT /api/v1/employees/e-1/user')?.body).toEqual({ user_id: 'u-1' })
     expect(calls.some((c) => c.key === 'DELETE /api/v1/employees/e-1/user')).toBe(true)
   })
@@ -145,7 +168,7 @@ describe('EmployeesPage', () => {
     const user = userEvent.setup()
     routes['GET /api/v1/me/permissions'] = permissions('masterdata.manage')
     render(<EmployeesPage token="t" />)
-    await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
+    await user.click(await findRowButton('Budi Contoh'))
 
     expect(screen.getByRole('form', { name: 'Ubah pegawai' })).toBeInTheDocument()
     expect(screen.queryByText('Akun pengguna')).not.toBeInTheDocument()
@@ -158,9 +181,10 @@ describe('EmployeesPage', () => {
     let reply: (r: Reply) => void = () => {}
     routes['PUT /api/v1/employees/e-1'] = () => new Promise<Reply>((resolve) => (reply = resolve))
     render(<EmployeesPage token="t" />)
-    await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
+    await user.click(await findRowButton('Budi Contoh'))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
-    await user.click(screen.getByRole('button', { name: 'Sari Contoh' }))
+    await user.keyboard('{Escape}')
+    await user.click(await findRowButton('Sari Contoh'))
     reply({ status: 200, body: { ...budi, version: 4 } })
 
     await vi.waitFor(() => expect(calls.filter((c) => c.key.startsWith('GET /api/v1/employees?'))).toHaveLength(2))
@@ -172,7 +196,7 @@ describe('EmployeesPage', () => {
     routes['PUT /api/v1/employees/e-1'] = () => ({ status: 409, body: { error: 'version_conflict' } })
     routes['GET /api/v1/employees/e-1'] = () => ({ status: 200, body: { ...budi, name: 'Budi Baru', version: 4 } })
     render(<EmployeesPage token="t" />)
-    await user.click(await screen.findByRole('button', { name: 'Budi Contoh' }))
+    await user.click(await findRowButton('Budi Contoh'))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
 
     expect(await screen.findByText(/isian dimuat ulang/)).toBeInTheDocument()

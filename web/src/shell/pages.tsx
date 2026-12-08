@@ -26,6 +26,8 @@ function AuthedPage({ signedOut, children }: { signedOut: string; children: (tok
 }
 
 const ASSETS = '/aset'
+const CATEGORIES = '/master/kategori'
+const ROLES = '/pengaturan/role'
 
 function AccountScreen() {
   return (
@@ -111,12 +113,23 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
           {(token) => <EmployeesPage token={token} />}
         </AuthedPage>
       )
-    case 'categories':
+    case 'categories': {
+      const segment = path.startsWith(CATEGORIES + '/') ? safeDecode(path.slice(CATEGORIES.length + 1)) : null
+      const formTarget = segment === 'baru' ? 'new' : segment
       return (
         <AuthedPage signedOut="Masuk dulu untuk mengelola kategori aset.">
-          {(token) => <CategoriesPage token={token} />}
+          {(token) => (
+            <CategoriesPage
+              token={token}
+              formTarget={formTarget}
+              onNavigate={(next) =>
+                go(next === 'new' ? `${CATEGORIES}/baru` : next ? `${CATEGORIES}/${encodeURIComponent(next)}` : CATEGORIES)
+              }
+            />
+          )}
         </AuthedPage>
       )
+    }
     case 'vendors':
       return (
         <AuthedPage signedOut="Masuk dulu untuk melihat vendor.">
@@ -135,12 +148,23 @@ function render(id: string, { path, search, go }: PageCtx): ReactNode {
           {(token) => <TenantConfigPage token={token} />}
         </AuthedPage>
       )
-    case 'roles':
+    case 'roles': {
+      const segment = path.startsWith(ROLES + '/') ? safeDecode(path.slice(ROLES.length + 1)) : null
+      const roleTarget = segment === 'baru' ? 'new' : segment
       return (
         <AuthedPage signedOut="Masuk dulu untuk mengelola role dan penugasan.">
-          {(token) => <AccessPage token={token} />}
+          {(token) => (
+            <AccessPage
+              token={token}
+              roleTarget={roleTarget}
+              onNavigate={(next) =>
+                go(next === 'new' ? `${ROLES}/baru` : next ? `${ROLES}/${encodeURIComponent(next)}` : ROLES)
+              }
+            />
+          )}
         </AuthedPage>
       )
+    }
     default:
       return null
   }
