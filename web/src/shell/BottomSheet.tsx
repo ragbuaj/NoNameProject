@@ -57,29 +57,32 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end" onKeyDown={onKeyDown}>
-      <div className="absolute inset-0 bg-black/40" aria-hidden="true" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/45" aria-hidden="true" onClick={onClose} />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom)] shadow-lg outline-none"
+        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface pb-[env(safe-area-inset-bottom)] text-ink outline-none"
       >
-        <div className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-2">
-          <h2 id={titleId} className="font-medium">
-            {title}
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="flex size-11 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <X className="size-5" aria-hidden="true" />
-          </button>
+        <div className="sticky top-0 border-b border-border bg-surface px-4 pt-2.5 pb-2">
+          <div aria-hidden="true" className="mx-auto mb-2.5 h-[5px] w-10 rounded-full bg-border" />
+          <div className="flex items-center justify-between gap-2">
+            <h2 id={titleId} className="text-[17px] font-bold text-ink">
+              {title}
+            </h2>
+            <button
+              type="button"
+              aria-label="Tutup"
+              onClick={onClose}
+              className="flex size-11 items-center justify-center rounded-[12px] bg-canvas text-ink-secondary outline-none transition-colors hover:bg-soft-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <div className="p-3">{children}</div>
+        <div className="p-4">{children}</div>
       </div>
     </div>
   )

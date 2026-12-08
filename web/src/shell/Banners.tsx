@@ -10,9 +10,14 @@ export function OfflineBanner() {
   const online = useOnline()
   if (online) return null
   return (
-    <div role="status" className="flex items-center gap-2 border-b bg-amber-100 px-4 py-2 text-sm text-amber-950">
-      <WifiOff className="size-4 shrink-0" aria-hidden="true" />
-      <span>Offline. Data tidak bisa dimuat atau disimpan sampai koneksi kembali.</span>
+    <div
+      role="status"
+      className="flex items-center gap-2.5 border-b border-tone-warning-border bg-tone-warning-bg px-4 py-2.5 text-[13px]"
+    >
+      <WifiOff className="size-[18px] shrink-0 text-tone-warning-fg" aria-hidden="true" />
+      <span className="font-medium text-ink-secondary">
+        <strong className="font-bold text-tone-warning-fg">Offline.</strong> Data tidak bisa dimuat atau disimpan sampai koneksi kembali.
+      </span>
     </div>
   )
 }
@@ -22,7 +27,10 @@ export function UpdateBanner() {
   const available = useUpdateAvailable()
   if (!available) return null
   return (
-    <div role="status" className="flex items-center justify-between gap-2 border-b bg-sky-100 px-4 py-2 text-sm text-sky-950">
+    <div
+      role="status"
+      className="flex items-center justify-between gap-2.5 border-b border-border bg-cobalt-tint px-4 py-2.5 text-[13px] font-semibold text-ink"
+    >
       <span>Versi baru tersedia.</span>
       <Button size="sm" variant="outline" onClick={applyUpdate}>
         <RefreshCw aria-hidden="true" /> Muat ulang

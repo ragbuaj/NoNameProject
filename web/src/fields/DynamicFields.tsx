@@ -1,10 +1,11 @@
+import { cn } from '@/lib/utils'
 import { Field } from '@/org/RecordForm'
 import { inputClass } from '@/org/form'
 
 import type { FieldDef, FormValues } from './values'
 
 // Large enough to tap, and 16px text so phones do not zoom in (spec 10.1).
-const controlClass = `${inputClass} h-11 text-base md:h-9 md:text-sm`
+const controlClass = `${inputClass} h-11 text-base md:h-[42px] md:text-[13px]`
 
 const messages: Record<string, string> = {
   required: 'Wajib diisi.',
@@ -48,7 +49,13 @@ export function DynamicFields({ defs, values, onChange, errors = {}, disabled }:
               errorText={def.type === 'number' && code === 'invalid' ? numberMessage : messages[code ?? '']}
             >
               {(p) => {
-                const common = { ...p, className: controlClass, value, disabled, 'aria-required': def.required }
+                const common = {
+                  ...p,
+                  className: cn(controlClass, def.type === 'number' && 'font-mono font-semibold'),
+                  value,
+                  disabled,
+                  'aria-required': def.required,
+                }
                 if (def.type === 'choice' || def.type === 'boolean') {
                   const options =
                     def.type === 'boolean'

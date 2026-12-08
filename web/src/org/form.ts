@@ -1,7 +1,7 @@
 import type { CompanyInput, FieldErrors } from './api'
 
 export const inputClass =
-  'h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive'
+  'h-[42px] w-full rounded-[11px] border border-border bg-surface px-3 text-[13px] font-medium text-ink outline-none transition-colors placeholder:text-ink-muted focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-cobalt-tint aria-invalid:border-destructive aria-invalid:ring-tone-danger-bg disabled:bg-soft-surface disabled:text-ink-muted'
 
 /** Client-side check, same rules as the API, so most mistakes show at once. */
 export function validate(input: CompanyInput): FieldErrors {
