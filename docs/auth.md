@@ -66,6 +66,10 @@ TOKEN=$(curl -s http://localhost:8180/realms/nonameproject/protocol/openid-conne
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/me
 ```
 
+### Tema login kustom (`soft-swiss`)
+
+Halaman login Keycloak memakai tema kustom Soft Swiss Rounded di `keycloak/themes/soft-swiss/login/` (turunan `keycloak.v2`, mendukung bahasa `id` dan `en`) agar tampilannya serasi dengan aplikasi web tanpa mengubah alur OIDC Authorization Code + PKCE. Di development, `docker-compose.yml` me-mount direktori tema tersebut secara read-only ke `/opt/keycloak/themes/soft-swiss` dan `keycloak/realm-nonameproject-dev.json` mengaktifkannya lewat `"loginTheme": "soft-swiss"` dengan default locale `id`. Kalau realm sudah pernah di-import sebelumnya, import ulang realm atau ubah Login theme ke `soft-swiss` dari Admin Console Keycloak.
+
 ### Import ulang setelah mengubah realm
 
 Keycloak hanya meng-import realm yang belum ada. Setelah mengubah file realm, hapus realm lama lalu start ulang:

@@ -2,6 +2,13 @@
   "realm": "nonameproject",
   "displayName": "NoNameProject (development)",
   "enabled": true,
+  "loginTheme": "soft-swiss",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "id",
+    "en"
+  ],
+  "defaultLocale": "id",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,

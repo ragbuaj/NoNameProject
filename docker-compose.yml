@@ -43,6 +43,7 @@ services:
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./keycloak/realm-nonameproject-dev.json:/opt/keycloak/data/import/realm-nonameproject-dev.json:ro
+      - ./keycloak/themes/soft-swiss:/opt/keycloak/themes/soft-swiss:ro
     healthcheck:
       # The image has no curl; bash can open a TCP socket to the management port.
       test:
