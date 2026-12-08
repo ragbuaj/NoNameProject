@@ -66,11 +66,13 @@ interface Props {
   token: string
   /** The asset open in the detail view, from the address. */
   assetId: string | null
+  /** Optional initial search query from URL (?q=...). */
+  initialQuery?: string
   onOpen: (id: string | null) => void
 }
 
 /** Assets → daftar: filter, sort and paging happen on the server. */
-export function AssetsPage({ token, assetId, onOpen }: Props) {
+export function AssetsPage({ token, assetId, initialQuery = '', onOpen }: Props) {
   const tokenRef = useRef(token)
   useEffect(() => {
     tokenRef.current = token
@@ -79,9 +81,17 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
 
   const [canManage, setCanManage] = useState(false)
   const [permError, setPermError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<AssetFilter>(emptyFilter)
-  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<AssetFilter>(() => ({ ...emptyFilter, q: initialQuery }))
+  const [search, setSearch] = useState(initialQuery)
+  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery)
   const [offset, setOffset] = useState(0)
+
+  if (initialQuery !== prevInitialQuery) {
+    setPrevInitialQuery(initialQuery)
+    setSearch(initialQuery)
+    setFilter((prev) => (prev.q === initialQuery ? prev : { ...prev, q: initialQuery }))
+    setOffset(0)
+  }
   const [reload, setReload] = useState(0)
   const [list, setList] = useState<ListState | null>(null)
   const [creating, setCreating] = useState(false)

@@ -31,3 +31,22 @@ test('keyboard focus is visible on menu links', async ({ page }) => {
   const ring = await focused.evaluate((e) => getComputedStyle(e).boxShadow + getComputedStyle(e).outlineStyle)
   expect(ring).not.toBe('nonenone')
 })
+
+test('desktop shell: sidebar collapses with Ctrl+B and header opens quick-search with Ctrl+K', async ({ page }) => {
+  await mockLogin(page)
+  await mockApi(page, { permissions: ['asset.read', 'role.manage'] })
+  await signIn(page)
+
+  await expect(page.getByRole('button', { name: 'Ciutkan sidebar' })).toBeVisible()
+  await page.keyboard.press('Control+b')
+  await expect(page.getByRole('button', { name: 'Perluas sidebar' })).toBeVisible()
+  await page.keyboard.press('Control+b')
+  await expect(page.getByRole('button', { name: 'Ciutkan sidebar' })).toBeVisible()
+
+  await page.keyboard.press('Control+k')
+  const dialog = page.getByRole('dialog', { name: 'Pencarian cepat' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('searchbox', { name: 'Cari menu atau aset' }).fill('pompa')
+  await dialog.getByRole('button', { name: /Cari aset .*pompa.* di Daftar Aset/i }).click()
+  await expect(page).toHaveURL(/\/aset\?q=pompa$/)
+})

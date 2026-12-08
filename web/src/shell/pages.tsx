@@ -1,13 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
 
 import { AccessPage } from '@/access/AccessPage'
 import { AssetsPage } from '@/assets/AssetsPage'
 import { AccountPanel } from '@/auth/AccountPanel'
 import { CategoriesPage } from '@/categories/CategoriesPage'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { EmployeesPage } from '@/employees/EmployeesPage'
 import { ImportsPage } from '@/imports/ImportsPage'
 import { LocationsPage } from '@/locations/LocationsPage'
@@ -15,83 +13,12 @@ import { OrganizationPage } from '@/org/OrganizationPage'
 import { TenantConfigPage } from '@/tenantconfig/TenantConfigPage'
 import { VendorsPage } from '@/vendors/VendorsPage'
 
+import { DashboardPage } from './DashboardPage'
 import { useIsMobile } from './hooks'
 import { MenuList } from './Nav'
 import { Placeholder } from './Placeholder'
+import { useRouter } from './routerContext'
 import { routeById } from './routes'
-
-type CheckState = 'loading' | 'up' | 'down'
-
-async function probe(path: string, signal: AbortSignal): Promise<CheckState> {
-  try {
-    const res = await fetch(path, { signal, headers: { Accept: 'application/json' } })
-    return res.ok ? 'up' : 'down'
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err
-    return 'down'
-  }
-}
-
-const label: Record<CheckState, string> = {
-  loading: 'Memeriksa…',
-  up: 'Aktif',
-  down: 'Tidak terhubung',
-}
-
-function StatusBadge({ state }: { state: CheckState }) {
-  const variant = state === 'up' ? 'default' : state === 'down' ? 'destructive' : 'secondary'
-  return <Badge variant={variant}>{label[state]}</Badge>
-}
-
-function Home() {
-  const [checks, setChecks] = useState<{ backend: CheckState; database: CheckState }>({ backend: 'loading', database: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const ctrl = new AbortController()
-    Promise.all([probe('/healthz', ctrl.signal), probe('/readyz', ctrl.signal)])
-      .then(([backend, database]) => setChecks({ backend, database }))
-      .catch(() => {
-        // Aborted because the component unmounted or a re-check started.
-      })
-    return () => ctrl.abort()
-  }, [attempt])
-
-  const recheck = () => {
-    setChecks({ backend: 'loading', database: 'loading' })
-    setAttempt((n) => n + 1)
-  }
-
-  return (
-    <div className="flex justify-center">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="text-xl">NoNameProject</CardTitle>
-          <CardDescription>Asset management · kerangka aplikasi</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <dl className="space-y-3">
-            <div className="flex items-center justify-between">
-              <dt className="text-sm text-muted-foreground">Backend</dt>
-              <dd aria-live="polite" data-testid="status-backend">
-                <StatusBadge state={checks.backend} />
-              </dd>
-            </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-sm text-muted-foreground">Database</dt>
-              <dd aria-live="polite" data-testid="status-database">
-                <StatusBadge state={checks.database} />
-              </dd>
-            </div>
-          </dl>
-          <Button className="w-full" variant="outline" onClick={recheck}>
-            Periksa ulang
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
 
 /**
  * Heading of a screen plus the sign-in gate that every data page had on its
@@ -132,25 +59,42 @@ function AccountScreen() {
   )
 }
 
+function safeDecode(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
+
 interface PageCtx {
   path: string
+  search: string
   go: (to: string) => void
 }
 
 /** The screen of each route id in routes.tsx. */
-function render(id: string, { path, go }: PageCtx): ReactNode {
+function render(id: string, { path, search, go }: PageCtx): ReactNode {
   const r = routeById(id)
   if (r.placeholder) return <Placeholder name={r.title} />
   switch (id) {
     case 'dashboard':
-      return <Home />
+      return <DashboardPage />
     case 'account':
       return <AccountScreen />
     case 'assets': {
-      const assetId = path.startsWith(ASSETS + '/') ? decodeURIComponent(path.slice(ASSETS.length + 1)) : null
+      const assetId = path.startsWith(ASSETS + '/') ? safeDecode(path.slice(ASSETS.length + 1)) : null
+      const initialQuery = new URLSearchParams(search).get('q') ?? ''
       return (
         <AuthedPage kicker="Aset" heading="Daftar aset" signedOut="Masuk dulu untuk melihat aset.">
-          {(token) => <AssetsPage token={token} assetId={assetId} onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)} />}
+          {(token) => (
+            <AssetsPage
+              token={token}
+              assetId={assetId}
+              initialQuery={initialQuery}
+              onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)}
+            />
+          )}
         </AuthedPage>
       )
     }
@@ -208,6 +152,7 @@ function render(id: string, { path, go }: PageCtx): ReactNode {
 }
 
 /** Renders the screen of route `id`. */
-export function Page({ id, path, go }: PageCtx & { id: string }) {
-  return <>{render(id, { path, go })}</>
+export function Page({ id, path, go }: Omit<PageCtx, 'search'> & { id: string }) {
+  const { search } = useRouter()
+  return <>{render(id, { path, search, go })}</>
 }

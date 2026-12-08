@@ -47,9 +47,11 @@ const open = (path: string) => window.history.pushState({}, '', path)
 
 beforeEach(() => {
   signedIn = true
+  window.localStorage.clear()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.localStorage.clear()
   window.history.pushState({}, '', '/')
 })
 
@@ -115,6 +117,27 @@ describe('desktop shell', () => {
     expect(window.location.pathname).toBe('/wo')
     expect(await screen.findByText('Work order belum tersedia')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'WO' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('toggles sidebar collapsed state via button and Ctrl+B and persists in localStorage', async () => {
+    stubFetch(['asset.read', 'wo.read'])
+    render(<App />)
+    const user = userEvent.setup()
+
+    const collapseBtn = screen.getByRole('button', { name: 'Ciutkan sidebar' })
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true')
+    await user.click(collapseBtn)
+
+    expect(window.localStorage.getItem('nn.sidebar.collapsed')).toBe('1')
+    const expandBtn = screen.getByRole('button', { name: 'Perluas sidebar' })
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false')
+
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    expect(await within(nav).findByRole('link', { name: 'Aset' })).toBeInTheDocument()
+
+    await user.keyboard('{Control>}b{/Control}')
+    expect(window.localStorage.getItem('nn.sidebar.collapsed')).toBe('0')
+    expect(screen.getByRole('button', { name: 'Ciutkan sidebar' })).toHaveAttribute('aria-expanded', 'true')
   })
 })
 

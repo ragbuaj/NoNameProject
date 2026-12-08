@@ -30,21 +30,23 @@ interface LinkProps {
   children: ReactNode
   className?: string
   current?: boolean
+  replace?: boolean
   onNavigate?: () => void
   'aria-label'?: string
+  title?: string
 }
 
 /** An anchor that navigates without a page load (plain clicks only). */
-export function Link({ to, children, className, current, onNavigate, ...rest }: LinkProps) {
+export function Link({ to, children, className, current, replace, onNavigate, title, ...rest }: LinkProps) {
   const { go } = useRouter()
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
-    go(to)
+    go(to, replace ? { replace: true } : undefined)
     onNavigate?.()
   }
   return (
-    <a href={to} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={rest['aria-label']}>
+    <a href={to} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={rest['aria-label']} title={title}>
       {children}
     </a>
   )
