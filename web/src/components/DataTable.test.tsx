@@ -1,8 +1,14 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DataTable, Pager, type Column } from './DataTable'
+import { LocaleProvider } from '@/components/ui/language-toggle'
+
+import { ActiveFilterChip, DataTable, FacetedFilter, Pager, type Column } from './DataTable'
+
+afterEach(() => {
+  window.localStorage.clear()
+})
 
 interface Row {
   id: string
@@ -51,6 +57,70 @@ describe('DataTable', () => {
     expect(screen.getByText('kartu Pompa')).toBeInTheDocument()
     expect(screen.getByText('kepala kartu')).toBeInTheDocument()
   })
+
+  it('renders optional toolbar and activeFilters slots', async () => {
+    const onRemove = vi.fn()
+    render(
+      <DataTable
+        caption="x"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.id}
+        toolbar={<span>Bilah alat</span>}
+        activeFilters={<ActiveFilterChip label="Status" value="Aktif" onRemove={onRemove} />}
+      />
+    )
+    expect(screen.getByText('Bilah alat')).toBeInTheDocument()
+    const removeBtn = screen.getByRole('button', { name: 'Hapus filter Status Aktif' })
+    expect(removeBtn).toBeInTheDocument()
+    await userEvent.click(removeBtn)
+    expect(onRemove).toHaveBeenCalledOnce()
+  })
+})
+
+describe('FacetedFilter', () => {
+  it('opens popover, toggles options, and resets selection', async () => {
+    const onChange = vi.fn()
+    render(
+      <FacetedFilter
+        title="Status"
+        options={[
+          { value: 'AKTIF', label: 'Aktif', count: 12 },
+          { value: 'IDLE', label: 'Idle', count: 3 },
+        ]}
+        selected={['AKTIF']}
+        onChange={onChange}
+      />
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Status/i }))
+    expect(screen.getByRole('dialog', { name: 'Filter Status' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByLabelText(/Idle/i))
+    expect(onChange).toHaveBeenCalledWith(['AKTIF', 'IDLE'])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Bersihkan filter' }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+
+  it('renders English labels when locale is en', async () => {
+    window.localStorage.setItem('nonameproject.locale', 'en')
+    const onChange = vi.fn()
+    render(
+      <LocaleProvider>
+        <FacetedFilter
+          title="Status"
+          options={[{ value: 'AKTIF', label: 'Active' }]}
+          selected={['AKTIF']}
+          onChange={onChange}
+        />
+      </LocaleProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Status/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
 })
 
 describe('Pager', () => {
@@ -64,6 +134,19 @@ describe('Pager', () => {
     render(<Pager offset={0} pageSize={25} total={60} onChange={onChange} />)
     expect(screen.getByRole('button', { name: 'Sebelumnya' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Berikutnya' }))
+    expect(onChange).toHaveBeenCalledWith(25)
+  })
+
+  it('renders English pager labels when locale is en', async () => {
+    window.localStorage.setItem('nonameproject.locale', 'en')
+    const onChange = vi.fn()
+    render(
+      <LocaleProvider>
+        <Pager offset={0} pageSize={25} total={60} onChange={onChange} />
+      </LocaleProvider>
+    )
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(onChange).toHaveBeenCalledWith(25)
   })
 })

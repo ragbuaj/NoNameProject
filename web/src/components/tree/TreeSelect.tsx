@@ -1,38 +1,87 @@
-import { useMemo, type SelectHTMLAttributes } from 'react'
+import { useMemo } from 'react'
 
-import { inputClass } from '@/org/form'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 import { buildTree, flatten, type ParentOf, type TreeItem } from './tree'
 
-type Props<T extends TreeItem> = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange' | 'className'> & {
+const EMPTY_VALUE = '__none__'
+
+interface Props<T extends TreeItem> {
   items: readonly T[]
   parentOf: ParentOf<T>
   value: string | null
   onChange: (id: string | null) => void
   /** Text of the "nothing picked" option; omit when one must be picked. */
   emptyLabel?: string
+  /** Alias for `emptyLabel`. */
+  blankLabel?: string
   /** Left out of the list, e.g. a record and its descendants when moving it. */
   exclude?: ReadonlySet<string>
+  id?: string
+  name?: string
+  disabled?: boolean
+  required?: boolean
+  'aria-label'?: string
+  'aria-labelledby'?: string
+  'aria-invalid'?: boolean | 'true' | 'false'
+  'aria-describedby'?: string
 }
 
 /**
- * Picks one record of a tree: a native select with the options indented in
- * tree order, so keyboard, screen readers, and mobile pickers work as usual.
- * A value that is not in `items` (outside the caller's scope) stays selected.
+ * Picks one record of a tree: a shadcn Select with the options indented in
+ * tree order. A value that is not in `items` (outside the caller's scope)
+ * stays selected.
  */
-export function TreeSelect<T extends TreeItem>({ items, parentOf, value, onChange, emptyLabel, exclude, ...rest }: Props<T>) {
+export function TreeSelect<T extends TreeItem>({
+  items,
+  parentOf,
+  value,
+  onChange,
+  emptyLabel,
+  blankLabel,
+  exclude,
+  id,
+  name,
+  disabled,
+  required,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+}: Props<T>) {
   const ordered = useMemo(() => flatten(buildTree(items, parentOf)), [items, parentOf])
+  const resolvedEmptyLabel = emptyLabel ?? blankLabel
+  const selectValue = value === null || value === '' ? (resolvedEmptyLabel !== undefined ? EMPTY_VALUE : undefined) : value
+
   return (
-    <select {...rest} className={inputClass} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-      {emptyLabel && <option value="">{emptyLabel}</option>}
-      {value && !items.some((i) => i.id === value) && <option value={value}>Induk di luar cakupan Anda</option>}
-      {ordered
-        .filter((n) => !exclude?.has(n.item.id))
-        .map((n) => (
-          <option key={n.item.id} value={n.item.id}>
-            {`${'  '.repeat(n.depth)}${n.item.name} (${n.item.code})${n.item.is_active ? '' : ' · nonaktif'}`}
-          </option>
-        ))}
-    </select>
+    <Select
+      value={selectValue}
+      onValueChange={(next) => onChange(next === EMPTY_VALUE || next === '' ? null : next)}
+      disabled={disabled}
+      name={name}
+      required={required}
+    >
+      <SelectTrigger
+        id={id}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
+        className="w-full bg-card"
+      >
+        <SelectValue placeholder={resolvedEmptyLabel} />
+      </SelectTrigger>
+      <SelectContent>
+        {resolvedEmptyLabel && <SelectItem value={EMPTY_VALUE}>{resolvedEmptyLabel}</SelectItem>}
+        {value && !items.some((i) => i.id === value) && <SelectItem value={value}>Induk di luar cakupan Anda</SelectItem>}
+        {ordered
+          .filter((n) => !exclude?.has(n.item.id))
+          .map((n) => (
+            <SelectItem key={n.item.id} value={n.item.id}>
+              {`${'\u00A0\u00A0'.repeat(n.depth)}${n.item.name} (${n.item.code})${n.item.is_active ? '' : ' · nonaktif'}`}
+            </SelectItem>
+          ))}
+      </SelectContent>
+    </Select>
   )
 }

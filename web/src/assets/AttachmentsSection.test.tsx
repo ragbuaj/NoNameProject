@@ -2,7 +2,16 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ToastProvider } from '@/components/ui/toast'
+
 import { AttachmentsSection } from './AttachmentsSection'
+
+const renderAttachments = (props: { token?: string; assetId?: string; canManage: boolean }) =>
+  render(
+    <ToastProvider>
+      <AttachmentsSection token={props.token ?? 't'} assetId={props.assetId ?? 'ast-1'} canManage={props.canManage} />
+    </ToastProvider>,
+  )
 
 const doc = {
   id: 'att-1',
@@ -34,7 +43,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('AttachmentsSection', () => {
   it('lists files and lets a manager upload and delete', async () => {
-    render(<AttachmentsSection token="t" assetId="ast-1" canManage />)
+    renderAttachments({ canManage: true })
     expect(await screen.findByText('manual.pdf')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unggah/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hapus manual.pdf' })).toBeInTheDocument()
@@ -42,7 +51,7 @@ describe('AttachmentsSection', () => {
   })
 
   it('hides upload and delete for a reader but keeps download and the label', async () => {
-    render(<AttachmentsSection token="t" assetId="ast-1" canManage={false} />)
+    renderAttachments({ canManage: false })
     expect(await screen.findByText('manual.pdf')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Unggah/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Hapus manual.pdf' })).not.toBeInTheDocument()
@@ -52,7 +61,7 @@ describe('AttachmentsSection', () => {
 
   it('asks the server for a short-lived URL on download', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    render(<AttachmentsSection token="t" assetId="ast-1" canManage={false} />)
+    renderAttachments({ canManage: false })
     await userEvent.click(await screen.findByRole('button', { name: 'Unduh manual.pdf' }))
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://files.test/x', '_blank', 'noopener'))
     expect(calls).toContain('GET /api/v1/assets/ast-1/attachments/att-1/download')

@@ -1,25 +1,62 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Download, FileUp } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Download, FileSpreadsheet, FileUp, UploadCloud } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { FieldRequirement, Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { statusBadgeVariant, type StatusBadgeVariant } from '@/components/ui/status'
+import { Stepper, type StepperStep } from '@/components/ui/stepper'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useToast } from '@/components/ui/toast'
+import { useT } from '@/i18n'
 
 import {
+  contentTypeOf,
   importApi,
   importErrorMessage,
-  kindLabels,
+  kindLabel,
   kindPermission,
   saveBlob,
-  statusLabels,
+  statusLabel,
   type ImportJob,
   type ImportKind,
   type ImportRow,
+  type ImportStatus,
   type MyPermissions,
 } from './api'
 
 const KINDS: ImportKind[] = ['ASSET', 'LOCATION', 'EMPLOYEE', 'VENDOR']
 const POLL_MS = 1500
+const NONE = '__none__'
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024
+
+function importBadgeVariant(status: ImportStatus): StatusBadgeVariant {
+  switch (status) {
+    case 'APPLIED':
+      return statusBadgeVariant('SELESAI')
+    case 'FAILED':
+      return statusBadgeVariant('DITOLAK')
+    case 'VALIDATED':
+      return statusBadgeVariant('IN_USE')
+    case 'UPLOADING':
+    case 'VALIDATING':
+    case 'APPLYING':
+      return statusBadgeVariant('DALAM_PROSES')
+  }
+}
+
+function currentImportStep(kind: ImportKind | '', job: ImportJob | null): number {
+  if (job) {
+    if (job.status === 'APPLYING' || job.status === 'APPLIED' || job.status === 'FAILED') return 3
+    return 2
+  }
+  if (kind) return 1
+  return 0
+}
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
 const working = (j: ImportJob | null) => j?.status === 'VALIDATING' || j?.status === 'APPLYING'
@@ -42,6 +79,7 @@ interface Props {
  * shown but cannot be picked until its module exists.
  */
 export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
+  const { locale, t, l } = useT()
   const tokenRef = useRef(token)
   useEffect(() => {
     tokenRef.current = token
@@ -59,17 +97,39 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
   const [recent, setRecent] = useState<ImportJob[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<{ kind?: string; file?: string }>({})
+  const [focusTick, setFocusTick] = useState(0)
+  const { toast } = useToast()
+  const formRef = useRef<HTMLFormElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const ids = { kind: useId(), file: useId() }
+  const ids = { kind: useId(), kindErr: useId(), file: useId(), fileErr: useId(), skip: useId() }
 
-  const refreshRecent = useCallback((signal?: AbortSignal) => {
-    importApi
-      .recent(getToken(), signal)
-      .then(setRecent)
-      .catch((err: unknown) => {
-        if (!isAbort(err)) setError(importErrorMessage(err))
-      })
-  }, [getToken])
+  useEffect(() => {
+    if (focusTick === 0) return
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [focusTick])
+
+  const importSteps = useMemo<readonly StepperStep[]>(
+    () => [
+      { id: 'entity', label: l('Pilih Entitas & Template', 'Select Entity & Template') },
+      { id: 'upload', label: l('Unggah Berkas', 'Upload File') },
+      { id: 'preview', label: l('Preview Validasi', 'Validation Preview') },
+      { id: 'status', label: l('Status Job', 'Job Status') },
+    ],
+    [l],
+  )
+
+  const refreshRecent = useCallback(
+    (signal?: AbortSignal) => {
+      importApi
+        .recent(getToken(), signal)
+        .then(setRecent)
+        .catch((err: unknown) => {
+          if (!isAbort(err)) setError(importErrorMessage(err, locale))
+        })
+    },
+    [getToken, locale],
+  )
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -77,11 +137,11 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       .myPermissions(getToken(), ctrl.signal)
       .then(setPerms)
       .catch((err: unknown) => {
-        if (!isAbort(err)) setError(importErrorMessage(err))
+        if (!isAbort(err)) setError(importErrorMessage(err, locale))
       })
     refreshRecent(ctrl.signal)
     return () => ctrl.abort()
-  }, [getToken, refreshRecent])
+  }, [getToken, refreshRecent, locale])
 
   // A running job is looked at again until it is done.
   const jobId = job?.id
@@ -94,14 +154,14 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
         .get(getToken(), jobId, ctrl.signal)
         .then(setJob)
         .catch((err: unknown) => {
-          if (!isAbort(err)) setError(importErrorMessage(err))
+          if (!isAbort(err)) setError(importErrorMessage(err, locale))
         })
     }, pollMs)
     return () => {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [jobId, running, job?.status, job?.valid_rows, getToken, pollMs])
+  }, [jobId, running, job?.status, job?.valid_rows, getToken, pollMs, locale])
 
   // The rows to fix, from the start, whenever a job shows its verdict.
   const verdict = job && !working(job) && job.status !== 'UPLOADING' ? `${job.id}:${job.status}` : null
@@ -113,41 +173,119 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       .rows(getToken(), jobId, 'ERROR', null, ctrl.signal)
       .then((p) => setRowsOf({ key: verdict, items: p.items, next: p.next_cursor }))
       .catch((err: unknown) => {
-        if (!isAbort(err)) setError(importErrorMessage(err))
+        if (!isAbort(err)) setError(importErrorMessage(err, locale))
       })
     return () => ctrl.abort()
-  }, [verdict, jobId, errorCount, getToken])
+  }, [verdict, jobId, errorCount, getToken, locale])
 
   useEffect(() => {
     if (job?.status === 'APPLIED' || job?.status === 'FAILED') refreshRecent()
   }, [job?.status, refreshRecent])
 
-  const run = async (task: () => Promise<void>) => {
+  const run = async (
+    task: () => Promise<void>,
+    opts: { successTitle?: string; successDescription?: string; failTitle: string },
+  ) => {
     setBusy(true)
     setError(null)
     try {
       await task()
+      if (opts.successTitle) {
+        toast({ title: opts.successTitle, description: opts.successDescription, variant: 'success' })
+      }
     } catch (err) {
-      setError(importErrorMessage(err))
+      const msg = importErrorMessage(err, locale)
+      setError(msg)
+      toast({ title: opts.failTitle, description: msg, variant: 'danger' })
     } finally {
       setBusy(false)
     }
   }
 
-  const upload = () => {
+  const upload = (e: FormEvent) => {
+    e.preventDefault()
+    const nextErrors: { kind?: string; file?: string } = {}
+    if (!kind) {
+      nextErrors.kind = l('Pilih jenis data terlebih dahulu.', 'Select a data type first.')
+    }
+    if (!file) {
+      nextErrors.file = l('Pilih file impor (.csv atau .xlsx).', 'Select an import file (.csv or .xlsx).')
+    } else if (!contentTypeOf(file)) {
+      nextErrors.file = l('Pakai file .csv atau .xlsx.', 'Use a .csv or .xlsx file.')
+    } else if (file.size === 0) {
+      nextErrors.file = l('File kosong tidak bisa diunggah.', 'Empty files cannot be uploaded.')
+    } else if (file.size > MAX_IMPORT_BYTES) {
+      nextErrors.file = l('File terlalu besar (maksimal 5 MB).', 'File is too large (maximum 5 MB).')
+    }
+    if (nextErrors.kind || nextErrors.file) {
+      setFieldErrors(nextErrors)
+      setError(null)
+      setFocusTick((n) => n + 1)
+      toast({
+        title: l('Gagal mengunggah berkas', 'Failed to upload file'),
+        description: nextErrors.kind ?? nextErrors.file,
+        variant: 'danger',
+      })
+      return
+    }
+    setFieldErrors({})
     if (!kind || !file) return
-    void run(async () => {
-      const created = await importApi.upload(getToken(), kind, file)
-      setSkip(false)
-      setJob(await importApi.validate(getToken(), created.id))
-      setFile(null)
-      if (input.current) input.current.value = ''
-    })
+    const fileName = file.name
+    void run(
+      async () => {
+        const created = await importApi.upload(getToken(), kind, file)
+        setSkip(false)
+        const validated = await importApi.validate(getToken(), created.id)
+        setJob(validated)
+        setFile(null)
+        if (input.current) input.current.value = ''
+        if (validated.status === 'FAILED') {
+          toast({
+            title: l('Validasi berkas gagal', 'File validation failed'),
+            description: validated.failure_message ?? l('Impor gagal.', 'Import failed.'),
+            variant: 'danger',
+          })
+        } else {
+          toast({
+            title:
+              validated.status === 'VALIDATED'
+                ? l('Berkas selesai diperiksa', 'File validated')
+                : l('Berkas diunggah dan sedang diperiksa', 'File uploaded and validating'),
+            description: fileName,
+            variant: 'success',
+          })
+        }
+      },
+      { failTitle: l('Gagal mengunggah berkas', 'Failed to upload file') },
+    )
   }
 
   const apply = () => {
     if (!job) return
-    void run(async () => setJob(await importApi.apply(getToken(), job.id, skip)))
+    const currentJob = job
+    void run(
+      async () => {
+        const applied = await importApi.apply(getToken(), currentJob.id, skip)
+        setJob(applied)
+        if (applied.status === 'FAILED') {
+          toast({
+            title: l('Gagal menerapkan impor', 'Failed to apply import'),
+            description: applied.failure_message ?? l('Impor gagal.', 'Import failed.'),
+            variant: 'danger',
+          })
+        } else {
+          toast({
+            title:
+              applied.status === 'APPLIED'
+                ? l('Impor berhasil diterapkan', 'Import applied')
+                : l('Impor sedang diterapkan', 'Import is being applied'),
+            description: currentJob.file_name,
+            variant: 'success',
+          })
+        }
+      },
+      { failTitle: l('Gagal menerapkan impor', 'Failed to apply import') },
+    )
   }
 
   const errorRows = verdict && rowsOf?.key === verdict ? rowsOf.items : []
@@ -155,87 +293,157 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
 
   const moreRows = () => {
     if (!job || !verdict || nextRow === null) return
-    void run(async () => {
-      const p = await importApi.rows(getToken(), job.id, 'ERROR', nextRow)
-      setRowsOf((cur) => (cur?.key === verdict ? { key: verdict, items: [...cur.items, ...p.items], next: p.next_cursor } : cur))
-    })
+    void run(
+      async () => {
+        const p = await importApi.rows(getToken(), job.id, 'ERROR', nextRow)
+        setRowsOf((cur) => (cur?.key === verdict ? { key: verdict, items: [...cur.items, ...p.items], next: p.next_cursor } : cur))
+      },
+      { failTitle: l('Gagal memuat baris kesalahan', 'Failed to load error rows') },
+    )
   }
 
   const open = (id: string) =>
-    void run(async () => {
-      setSkip(false)
-      setJob(await importApi.get(getToken(), id))
-    })
+    void run(
+      async () => {
+        setSkip(false)
+        setJob(await importApi.get(getToken(), id))
+      },
+      { failTitle: l('Gagal membuka riwayat impor', 'Failed to open import history') },
+    )
 
   const template = () => {
     if (!kind) return
-    void run(async () => saveBlob(await importApi.template(getToken(), kind), `template-${kind}.csv`))
+    const fileName = `template-${kind}.csv`
+    void run(
+      async () => saveBlob(await importApi.template(getToken(), kind), fileName),
+      {
+        successTitle: l('Template berhasil diunduh', 'Template downloaded'),
+        successDescription: fileName,
+        failTitle: l('Gagal mengunduh template', 'Failed to download template'),
+      },
+    )
   }
 
   const result = () => {
     if (!job) return
-    void run(async () => saveBlob(await importApi.result(getToken(), job.id), `hasil-impor-${job.kind}.csv`))
+    const fileName = `hasil-impor-${job.kind}.csv`
+    void run(
+      async () => saveBlob(await importApi.result(getToken(), job.id), fileName),
+      {
+        successTitle: l('Hasil impor berhasil diunduh', 'Import results downloaded'),
+        successDescription: fileName,
+        failTitle: l('Gagal mengunduh hasil impor', 'Failed to download import results'),
+      },
+    )
   }
 
   const canApply = job?.status === 'VALIDATED' && job.valid_rows > 0 && (job.error_rows === 0 || skip)
+  const step = currentImportStep(kind, job)
 
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Impor dari Excel / CSV</CardTitle>
-          <CardDescription>
-            Unduh template, isi, lalu unggah. File diperiksa dulu; tidak ada data yang dibuat sebelum Anda menekan Terapkan. Maksimal 5 MB dan 2000
-            baris.
-          </CardDescription>
+        <CardHeader className="space-y-3">
+          <div>
+            <CardTitle className="text-lg">{t('imports.title')}</CardTitle>
+            <CardDescription>
+              {l(
+                'Unduh template, isi, lalu unggah. File diperiksa dulu; tidak ada data yang dibuat sebelum Anda menekan Terapkan. Maksimal 5 MB dan 2000 baris.',
+                'Download a template, fill it out, then upload. Files are validated first; no records are created until you click Apply. Maximum 5 MB and 2,000 rows.',
+              )}
+            </CardDescription>
+          </div>
+          <Stepper steps={importSteps} currentStep={step} />
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <label htmlFor={ids.kind} className="text-sm font-medium">
-                Jenis data
-              </label>
-              <select
-                id={ids.kind}
-                value={kind}
-                onChange={(e) => setKind(e.target.value as ImportKind | '')}
-                className="block h-9 rounded-md border bg-background px-2 text-sm"
-              >
-                <option value="">Pilih jenis data</option>
-                {KINDS.map((k) => (
-                  <option key={k} value={k} disabled={!mayImport(k, perms)}>
-                    {kindLabels[k]}
-                    {mayImport(k, perms) ? '' : ' (tanpa izin)'}
-                  </option>
-                ))}
-                <option value="STOCK" disabled>
-                  Stok (menunggu modul stok)
-                </option>
-              </select>
+        <Separator />
+        <CardContent className="space-y-4 pt-4">
+          <form ref={formRef} onSubmit={upload} noValidate className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor={ids.kind}>
+                  {t('imports.dataType')}
+                  <FieldRequirement required />
+                </Label>
+                <Select
+                  value={kind || NONE}
+                  onValueChange={(v) => {
+                    setKind(v === NONE ? '' : (v as ImportKind))
+                    setFieldErrors((prev) => (prev.kind ? { ...prev, kind: undefined } : prev))
+                    if (error) setError(null)
+                  }}
+                >
+                  <SelectTrigger
+                    id={ids.kind}
+                    aria-required="true"
+                    aria-invalid={Boolean(fieldErrors.kind)}
+                    aria-describedby={fieldErrors.kind ? ids.kindErr : undefined}
+                    className="min-w-[220px] bg-card"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>{t('imports.selectDataType')}</SelectItem>
+                    {KINDS.map((k) => (
+                      <SelectItem key={k} value={k} disabled={!mayImport(k, perms)}>
+                        {kindLabel(k, locale)}
+                        {mayImport(k, perms) ? '' : l(' (tanpa izin)', ' (no permission)')}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="STOCK" disabled>
+                      {l('Stok (menunggu modul stok)', 'Stock (awaiting stock module)')}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {fieldErrors.kind && (
+                  <p id={ids.kindErr} role="alert" className="text-xs font-medium text-destructive">
+                    {fieldErrors.kind}
+                  </p>
+                )}
+              </div>
+              <Button type="button" variant="outline" size="sm" disabled={!kind || busy} onClick={template}>
+                <Download aria-hidden="true" /> {t('imports.downloadTemplate')}
+              </Button>
             </div>
-            <Button type="button" variant="outline" size="sm" disabled={!kind || busy} onClick={template}>
-              <Download aria-hidden="true" /> Unduh template
-            </Button>
-          </div>
 
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <label htmlFor={ids.file} className="text-sm font-medium">
-                File impor (.csv atau .xlsx)
-              </label>
-              <input
-                id={ids.file}
-                ref={input}
-                type="file"
-                accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                className="block text-sm"
-              />
+            <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
+                    {file ? <FileSpreadsheet className="size-5 text-primary" aria-hidden="true" /> : <UploadCloud className="size-5" aria-hidden="true" />}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={ids.file}>
+                      {t('imports.fileLabel')}
+                      <FieldRequirement required />
+                    </Label>
+                    <input
+                      id={ids.file}
+                      ref={input}
+                      type="file"
+                      accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      aria-required="true"
+                      aria-invalid={Boolean(fieldErrors.file)}
+                      aria-describedby={fieldErrors.file ? ids.fileErr : undefined}
+                      onChange={(e) => {
+                        setFile(e.target.files?.[0] ?? null)
+                        setFieldErrors((prev) => (prev.file ? { ...prev, file: undefined } : prev))
+                        if (error) setError(null)
+                      }}
+                      className="block text-sm text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground hover:file:bg-muted"
+                    />
+                    {fieldErrors.file && (
+                      <p id={ids.fileErr} role="alert" className="text-xs font-medium text-destructive">
+                        {fieldErrors.file}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <Button type="submit" size="sm" disabled={busy}>
+                  <FileUp aria-hidden="true" /> {busy ? t('imports.processing') : t('imports.uploadAndValidate')}
+                </Button>
+              </div>
             </div>
-            <Button type="button" size="sm" disabled={!kind || !file || busy} onClick={upload}>
-              <FileUp aria-hidden="true" /> {busy ? 'Memproses…' : 'Unggah dan periksa'}
-            </Button>
-          </div>
+          </form>
 
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -246,97 +454,125 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       </Card>
 
       {job && (
-        <Card aria-label="Hasil pemeriksaan">
+        <Card aria-label={l('Hasil pemeriksaan', 'Validation results')}>
           <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
-              {kindLabels[job.kind]} · {job.file_name}
-              <Badge variant={job.status === 'FAILED' ? 'destructive' : job.status === 'APPLIED' ? 'default' : 'secondary'}>
-                {statusLabels[job.status]}
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+              <span>
+                {kindLabel(job.kind, locale)} · <span className="font-mono text-sm">{job.file_name}</span>
+              </span>
+              <Badge variant={importBadgeVariant(job.status)} dot>
+                {statusLabel(job.status, locale)}
               </Badge>
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
             {working(job) && (
               <p role="status" className="text-sm text-muted-foreground">
-                {job.status === 'VALIDATING' ? 'Memeriksa file…' : 'Menerapkan baris…'}
+                {job.status === 'VALIDATING' ? l('Memeriksa file…', 'Validating file…') : l('Menerapkan baris…', 'Applying rows…')}
               </p>
             )}
             {job.status === 'FAILED' && (
               <p role="alert" className="text-sm text-destructive">
-                {job.failure_message ?? 'Impor gagal.'}
+                {job.failure_message ?? l('Impor gagal.', 'Import failed.')}
               </p>
             )}
             {(job.status === 'VALIDATED' || job.status === 'APPLIED') && (
-              <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                <div>
-                  <dt className="text-muted-foreground">Baris di file</dt>
-                  <dd className="font-medium">{job.total_rows}</dd>
+              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                <div className="rounded-md border border-border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">{l('Baris di file', 'Rows in file')}</dt>
+                  <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums">{job.total_rows}</dd>
                 </div>
-                <div>
-                  <dt className="text-muted-foreground">Benar</dt>
-                  <dd className="font-medium">{job.valid_rows}</dd>
+                <div className="rounded-md border border-border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">{l('Benar', 'Valid')}</dt>
+                  <dd className="mt-0.5 font-mono text-lg font-semibold text-[var(--status-success-fg)] tabular-nums">{job.valid_rows}</dd>
                 </div>
-                <div>
-                  <dt className="text-muted-foreground">Salah</dt>
-                  <dd className="font-medium">{job.error_rows}</dd>
+                <div className="rounded-md border border-border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">{l('Salah', 'Errors')}</dt>
+                  <dd className="mt-0.5 font-mono text-lg font-semibold text-[var(--status-danger-fg)] tabular-nums">{job.error_rows}</dd>
                 </div>
-                <div>
-                  <dt className="text-muted-foreground">Sudah dibuat</dt>
-                  <dd className="font-medium">{job.applied_rows}</dd>
+                <div className="rounded-md border border-border bg-muted/30 p-3">
+                  <dt className="text-xs text-muted-foreground">{l('Sudah dibuat', 'Applied')}</dt>
+                  <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums">{job.applied_rows}</dd>
                 </div>
               </dl>
             )}
 
             {errorRows.length > 0 && (
               <div className="space-y-2">
-                <h3 className="font-medium">Baris yang salah</h3>
-                <p className="text-xs text-muted-foreground">Nomor baris sama dengan nomor baris di Excel. Isi sel tidak ditampilkan di sini.</p>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left">
-                      <th className="py-1 pr-3">Baris</th>
-                      <th className="py-1 pr-3">Kolom</th>
-                      <th className="py-1">Masalah</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {errorRows.flatMap((r) =>
-                      r.errors.map((e, i) => (
-                        <tr key={`${r.row}-${i}`} className="border-b">
-                          <td className="py-1 pr-3">{r.row}</td>
-                          <td className="py-1 pr-3">{e.column || '—'}</td>
-                          <td className="py-1">{e.message}</td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
+                <h3 className="text-sm font-semibold text-foreground">{l('Baris yang salah', 'Rows with errors')}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {l(
+                    'Nomor baris sama dengan nomor baris di Excel. Isi sel tidak ditampilkan di sini.',
+                    'Row numbers match the row numbers in Excel. Cell contents are not displayed here.',
+                  )}
+                </p>
+                <div className="rounded-lg border border-border">
+                  <Table>
+                    <TableHeader className="bg-muted/40">
+                      <TableRow>
+                        <TableHead className="px-3 text-xs font-semibold text-muted-foreground">{l('Baris', 'Row')}</TableHead>
+                        <TableHead className="px-3 text-xs font-semibold text-muted-foreground">{l('Kolom', 'Column')}</TableHead>
+                        <TableHead className="px-3 text-xs font-semibold text-muted-foreground">{l('Masalah', 'Issue')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {errorRows.flatMap((r) =>
+                        r.errors.map((e, i) => (
+                          <TableRow key={`${r.row}-${i}`}>
+                            <TableCell className="px-3 font-mono text-xs tabular-nums">{r.row}</TableCell>
+                            <TableCell className="px-3 font-mono text-xs">{e.column || '—'}</TableCell>
+                            <TableCell className="px-3 whitespace-normal">{e.message}</TableCell>
+                          </TableRow>
+                        )),
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
                 {nextRow !== null && (
                   <Button type="button" size="sm" variant="outline" disabled={busy} onClick={moreRows}>
-                    Tampilkan lagi
+                    {l('Tampilkan lagi', 'Show more')}
                   </Button>
                 )}
               </div>
             )}
 
             {job.status === 'VALIDATED' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {job.error_rows > 0 && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-                    Lewati {job.error_rows} baris yang salah, terapkan sisanya
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={ids.skip}
+                      checked={skip}
+                      onCheckedChange={(checked) => setSkip(checked === true)}
+                    />
+                    <Label htmlFor={ids.skip} className="cursor-pointer font-normal">
+                      {l(
+                        `Lewati ${job.error_rows} baris yang salah, terapkan sisanya`,
+                        `Skip ${job.error_rows} invalid ${job.error_rows === 1 ? 'row' : 'rows'}, apply the rest`,
+                      )}
+                    </Label>
+                  </div>
                 )}
-                {job.valid_rows === 0 && <p className="text-sm text-destructive">Tidak ada baris yang benar. Perbaiki file lalu unggah ulang.</p>}
+                {job.valid_rows === 0 && (
+                  <p className="text-sm text-destructive">
+                    {l(
+                      'Tidak ada baris yang benar. Perbaiki file lalu unggah ulang.',
+                      'No valid rows found. Fix the file and upload again.',
+                    )}
+                  </p>
+                )}
                 <Button type="button" disabled={!canApply || busy} onClick={apply}>
-                  Terapkan {job.valid_rows} baris
+                  {l(
+                    `Terapkan ${job.valid_rows} baris`,
+                    `Apply ${job.valid_rows} ${job.valid_rows === 1 ? 'row' : 'rows'}`,
+                  )}
                 </Button>
               </div>
             )}
 
             {(job.status === 'VALIDATED' || job.status === 'APPLIED') && job.total_rows > 0 && (
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={result}>
-                <Download aria-hidden="true" /> Unduh hasil per baris
+                <Download aria-hidden="true" /> {l('Unduh hasil per baris', 'Download row results')}
               </Button>
             )}
           </CardContent>
@@ -344,26 +580,40 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       )}
 
       {recent.length > 0 && (
-        <section aria-label="Impor terakhir" className="space-y-2">
-          <h2 className="font-medium">Impor terakhir</h2>
-          <ul className="divide-y rounded-md border bg-background">
-            {recent.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate">
-                    {kindLabels[r.kind]} · {r.file_name}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t('imports.recentTitle')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul aria-label={t('imports.recentTitle')} className="divide-y divide-border rounded-lg border border-border bg-card">
+              {recent.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block truncate font-medium text-foreground">
+                      {kindLabel(r.kind, locale)} · <span className="font-mono text-xs">{r.file_name}</span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <Badge variant={importBadgeVariant(r.status)}>{statusLabel(r.status, locale)}</Badge>
+                      <span className="font-mono tabular-nums">
+                        {new Date(r.created_at).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID')}
+                      </span>
+                    </span>
                   </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {statusLabels[r.status]} · {new Date(r.created_at).toLocaleString('id-ID')}
-                  </span>
-                </span>
-                <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`Buka impor ${r.file_name}`} onClick={() => open(r.id)}>
-                  Buka
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={l(`Buka impor ${r.file_name}`, `Open import ${r.file_name}`)}
+                    onClick={() => open(r.id)}
+                  >
+                    {t('imports.open')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       )}
     </div>
   )

@@ -1,34 +1,48 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { History, Plus, RotateCcw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { inputClass } from '@/org/form'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { FieldRequirement, Label } from '@/components/ui/label'
+import { useToast } from '@/components/ui/toast'
+import { useT, type Locale } from '@/i18n'
 import { ApiError } from '@/org/api'
 
 import {
   assetErrorMessage,
   formatMeterValue,
   meterApi,
-  meterErrorTexts,
+  meterErrorText,
   meterFieldMessage,
   meterValuePattern,
   type Meter,
   type MeterReading,
 } from './api'
 
-const when = (iso: string) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+const when = (iso: string, locale: Locale) =>
+  new Date(iso).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 
-function meterMessage(err: unknown): string {
-  if (err instanceof ApiError && meterErrorTexts[err.code]) return meterErrorTexts[err.code]
-  return assetErrorMessage(err)
+function meterMessage(err: unknown, locale: Locale): string {
+  if (err instanceof ApiError) {
+    const specific = meterErrorText(err.code, locale)
+    if (specific) return specific
+  }
+  return assetErrorMessage(err, locale)
 }
 
 /** Field problems of a rejected form, in words; empty when the error is not about fields. */
-function fieldProblems(err: unknown): Record<string, string> {
+function fieldProblems(err: unknown, locale: Locale): Record<string, string> {
   const out: Record<string, string> = {}
   if (err instanceof ApiError && err.code === 'validation_failed') {
     for (const [field, code] of Object.entries(err.fields)) {
-      const text = meterFieldMessage(field, code)
+      const text = meterFieldMessage(field, code, locale)
       if (text) out[field] = text
     }
   }
@@ -37,21 +51,29 @@ function fieldProblems(err: unknown): Record<string, string> {
 
 function Field({
   label,
+  required,
   error,
   children,
 }: {
   label: string
+  required?: boolean
   error?: string
-  children: (props: { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }) => React.ReactNode
+  children: (props: { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string; 'aria-required'?: boolean }) => React.ReactNode
 }) {
   const id = useId()
   const errId = `${id}-err`
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="text-sm font-medium">
+      <Label htmlFor={id}>
         {label}
-      </label>
-      {children({ id, 'aria-invalid': Boolean(error), 'aria-describedby': error ? errId : undefined })}
+        <FieldRequirement required={required} />
+      </Label>
+      {children({
+        id,
+        'aria-invalid': Boolean(error),
+        'aria-describedby': error ? errId : undefined,
+        'aria-required': required ? true : undefined,
+      })}
       {error && (
         <p id={errId} role="alert" className="text-sm text-destructive">
           {error}
@@ -62,6 +84,7 @@ function Field({
 }
 
 function Readings({ token, assetId, meter }: { token: string; assetId: string; meter: Meter }) {
+  const { locale, t, l } = useT()
   const [items, setItems] = useState<MeterReading[]>([])
   const [next, setNext] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -79,11 +102,11 @@ function Readings({ token, assetId, meter }: { token: string; assetId: string; m
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err))
+        setError(assetErrorMessage(err, locale))
         setLoading(false)
       })
     return () => ctrl.abort()
-  }, [token, assetId, meter.id])
+  }, [token, assetId, meter.id, locale])
 
   const more = async (cursor: number) => {
     setLoading(true)
@@ -93,7 +116,7 @@ function Readings({ token, assetId, meter }: { token: string; assetId: string; m
       setNext(p.next_cursor)
       setError(null)
     } catch (err) {
-      setError(assetErrorMessage(err))
+      setError(assetErrorMessage(err, locale))
     } finally {
       setLoading(false)
     }
@@ -106,79 +129,124 @@ function Readings({ token, assetId, meter }: { token: string; assetId: string; m
           {error}
         </p>
       )}
-      <ol className="divide-y rounded-md border bg-background" aria-label={`Riwayat pembacaan ${meter.name}`}>
+      <ol
+        className="divide-y divide-border rounded-lg border border-border bg-card"
+        aria-label={l(`Riwayat pembacaan ${meter.name}`, `Reading history for ${meter.name}`)}
+      >
         {items.map((r) => (
-          <li key={r.id} className="px-3 py-2 text-sm">
-            <span className="font-medium">
-              {formatMeterValue(r.value)} {meter.unit}
+          <li key={r.id} className="px-3.5 py-2.5 text-sm">
+            <span className="font-mono font-semibold tabular-nums">
+              {formatMeterValue(r.value, locale)} {meter.unit}
             </span>
             {r.kind === 'RESET' ? (
               <span className="block text-muted-foreground">Reset: {r.reason}</span>
             ) : (
               r.seq > 1 &&
               r.delta !== '0.00' && (
-                <span className="block text-muted-foreground">
-                  +{formatMeterValue(r.delta)} {meter.unit}
+                <span className="block font-mono text-xs text-muted-foreground tabular-nums">
+                  +{formatMeterValue(r.delta, locale)} {meter.unit}
                 </span>
               )
             )}
-            <span className="block text-xs text-muted-foreground">{when(r.read_at)}</span>
+            <span className="block font-mono text-xs text-muted-foreground tabular-nums">{when(r.read_at, locale)}</span>
           </li>
         ))}
       </ol>
-      {loading && <p className="text-sm text-muted-foreground">Memuat…</p>}
+      {loading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
       {next !== null && !loading && (
         <Button type="button" variant="outline" size="sm" onClick={() => void more(next)}>
-          Muat lagi
+          {l('Muat lagi', 'Load more')}
         </Button>
       )}
     </div>
   )
 }
 
-type Mode = 'idle' | 'record' | 'reset' | 'history'
+type DialogMode = 'record' | 'reset' | null
 
 function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: string; assetId: string; meter: Meter; canManage: boolean; onChanged: () => void }) {
-  const [mode, setMode] = useState<Mode>('idle')
+  const { locale, t, l } = useT()
+  const [dialogMode, setDialogMode] = useState<DialogMode>(null)
+  const [showHistory, setShowHistory] = useState(false)
   const [value, setValue] = useState('')
   const [reason, setReason] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
+  const [focusTick, setFocusTick] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
+  const { toast } = useToast()
 
-  const open = (m: Mode) => {
-    setMode(mode === m ? 'idle' : m)
+  useEffect(() => {
+    if (focusTick === 0) return
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [focusTick])
+
+  const clearField = (...keys: string[]) => {
+    setFields((prev) => {
+      if (!keys.some((k) => prev[k])) return prev
+      const next = { ...prev }
+      for (const k of keys) delete next[k]
+      return next
+    })
+  }
+
+  const openDialog = (m: 'record' | 'reset') => {
+    setDialogMode(m)
     setValue('')
     setReason('')
     setFields({})
     setError(null)
-    setNotice('')
+  }
+
+  const closeDialog = () => {
+    setDialogMode(null)
+    setValue('')
+    setReason('')
+    setFields({})
+    setError(null)
   }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!dialogMode) return
     const v = value.trim()
     const problems: Record<string, string> = {}
-    if (!meterValuePattern.test(v)) problems.value = meterFieldMessage('value', 'invalid') ?? ''
-    if (mode === 'reset' && reason.trim().length < 3) problems.reason = meterFieldMessage('reason', reason.trim() ? 'too_short' : 'required') ?? ''
+    if (!v) problems.value = meterFieldMessage('value', 'required', locale) ?? ''
+    else if (!meterValuePattern.test(v)) problems.value = meterFieldMessage('value', 'invalid', locale) ?? ''
+    if (dialogMode === 'reset' && reason.trim().length < 3) {
+      problems.reason = meterFieldMessage('reason', reason.trim() ? 'too_short' : 'required', locale) ?? ''
+    }
     setFields(problems)
     setError(null)
-    if (Object.keys(problems).length > 0) return
+    if (Object.keys(problems).length > 0) {
+      setFocusTick((n) => n + 1)
+      return
+    }
     setBusy(true)
     try {
-      if (mode === 'reset') await meterApi.reset(token, assetId, meter.id, v, reason.trim())
+      const wasReset = dialogMode === 'reset'
+      if (wasReset) await meterApi.reset(token, assetId, meter.id, v, reason.trim())
       else await meterApi.record(token, assetId, meter.id, v)
-      const wasReset = mode === 'reset'
-      setMode('idle')
-      setValue('')
-      setReason('')
-      setNotice(wasReset ? 'Meter direset.' : 'Pembacaan dicatat.')
+      closeDialog()
+      toast({
+        title: wasReset ? l('Meter direset.', 'Meter reset.') : l('Pembacaan dicatat.', 'Reading recorded.'),
+        description: `${meter.name}: ${formatMeterValue(v, locale)} ${meter.unit}`,
+        variant: 'success',
+      })
       onChanged()
     } catch (err) {
-      const f = fieldProblems(err)
+      const f = fieldProblems(err, locale)
+      const hasFields = Object.keys(f).length > 0
+      const msg = hasFields ? Object.values(f)[0] : meterMessage(err, locale)
       setFields(f)
-      setError(Object.keys(f).length > 0 ? null : meterMessage(err))
+      if (hasFields) setFocusTick((n) => n + 1)
+      setError(hasFields ? null : meterMessage(err, locale))
+      toast({
+        title: dialogMode === 'reset' ? l('Gagal mereset meter', 'Failed to reset meter') : l('Gagal mencatat pembacaan', 'Failed to record reading'),
+        description: msg,
+        variant: 'danger',
+      })
     } finally {
       setBusy(false)
     }
@@ -186,124 +254,276 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
 
   const latest = meter.latest
   return (
-    <li className="space-y-2 px-3 py-2 text-sm">
+    <li className="space-y-2.5 px-3.5 py-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-medium">{meter.name}</p>
+          <p className="font-medium text-foreground">{meter.name}</p>
           {latest ? (
             <p>
-              <span className="text-base font-semibold">{formatMeterValue(latest.value)}</span> {meter.unit}
-              <span className="block text-xs text-muted-foreground">Dibaca {when(latest.read_at)}</span>
+              <span className="font-mono text-base font-semibold tabular-nums">{formatMeterValue(latest.value, locale)}</span>{' '}
+              <span className="text-muted-foreground">{meter.unit}</span>
+              <span className="block font-mono text-xs text-muted-foreground tabular-nums">
+                {l(`Dibaca ${when(latest.read_at, locale)}`, `Read ${when(latest.read_at, locale)}`)}
+              </span>
             </p>
           ) : (
-            <p className="text-muted-foreground">Belum ada pembacaan ({meter.unit}).</p>
+            <p className="text-muted-foreground">
+              {l(`Belum ada pembacaan (${meter.unit}).`, `No readings yet (${meter.unit}).`)}
+            </p>
           )}
         </div>
         <div className="flex shrink-0 gap-1">
           {canManage && (
-            <Button type="button" variant="outline" size="sm" aria-expanded={mode === 'record'} onClick={() => open('record')}>
-              <Plus aria-hidden="true" /> Catat
+            <Button type="button" variant="outline" size="sm" onClick={() => openDialog('record')}>
+              <Plus aria-hidden="true" /> {l('Catat', 'Record')}
             </Button>
           )}
           {canManage && latest && (
-            <Button type="button" variant="ghost" size="sm" aria-expanded={mode === 'reset'} onClick={() => open('reset')}>
-              <RotateCcw aria-hidden="true" /> Reset
+            <Button type="button" variant="ghost" size="sm" onClick={() => openDialog('reset')}>
+              <RotateCcw aria-hidden="true" /> {t('common.reset')}
             </Button>
           )}
           {latest && (
-            <Button type="button" variant="ghost" size="sm" aria-expanded={mode === 'history'} onClick={() => open('history')}>
-              <History aria-hidden="true" /> Riwayat
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={showHistory}
+              onClick={() => setShowHistory((v) => !v)}
+            >
+              <History aria-hidden="true" /> {t('assets.tab.history')}
             </Button>
           )}
         </div>
       </div>
-      <p role="status" className="text-muted-foreground">
-        {notice}
-      </p>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
-      {(mode === 'record' || mode === 'reset') && (
-        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-2 rounded-md border bg-background p-3">
-          {mode === 'reset' && (
-            <p className="text-muted-foreground">
-              Reset dipakai kalau meternya diganti atau kembali ke nol. Pembacaan lama tetap tersimpan, dan pemakaian dihitung lagi dari nilai baru.
-            </p>
-          )}
-          <Field label={mode === 'reset' ? `Nilai baru (${meter.unit})` : `Pembacaan (${meter.unit})`} error={fields.value ?? fields.read_at}>
-            {(p) => <input {...p} inputMode="decimal" autoComplete="off" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} />}
-          </Field>
-          {mode === 'reset' && (
-            <Field label="Alasan reset" error={fields.reason}>
-              {(p) => <input {...p} autoComplete="off" maxLength={200} className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} />}
+      {showHistory && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
+
+      <Dialog open={dialogMode !== null} onOpenChange={(isOpen) => { if (!isOpen) closeDialog() }}>
+        <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {dialogMode === 'reset'
+                ? l(`Reset meter — ${meter.name}`, `Reset meter — ${meter.name}`)
+                : l(`Catat pembacaan — ${meter.name}`, `Record reading — ${meter.name}`)}
+            </DialogTitle>
+            <DialogDescription>
+              {dialogMode === 'reset'
+                ? l(
+                    'Reset dipakai kalau meternya diganti atau kembali ke nol. Pembacaan lama tetap tersimpan, dan pemakaian dihitung lagi dari nilai baru.',
+                    'Use reset when a meter is replaced or rolls over to zero. Past readings are kept, and usage resumes from the new value.',
+                  )
+                : l(
+                    `Masukkan nilai pembacaan terbaru dalam satuan ${meter.unit}.`,
+                    `Enter the latest reading value in ${meter.unit}.`,
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
+            <Field
+              label={
+                dialogMode === 'reset'
+                  ? l(`Nilai baru (${meter.unit})`, `New value (${meter.unit})`)
+                  : l(`Pembacaan (${meter.unit})`, `Reading (${meter.unit})`)
+              }
+              required
+              error={fields.value ?? fields.read_at}
+            >
+              {(p) => (
+                <Input
+                  {...p}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="bg-card font-mono tabular-nums"
+                  value={value}
+                  onChange={(e) => {
+                    setValue(e.target.value)
+                    clearField('value', 'read_at')
+                    if (error) setError(null)
+                  }}
+                />
+              )}
             </Field>
-          )}
-          <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? 'Menyimpan…' : mode === 'reset' ? 'Reset meter' : 'Simpan pembacaan'}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => open(mode)}>
-              Batal
-            </Button>
-          </div>
-        </form>
-      )}
-      {mode === 'history' && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
+            {dialogMode === 'reset' && (
+              <Field label={l('Alasan reset', 'Reset reason')} required error={fields.reason}>
+                {(p) => (
+                  <Input
+                    {...p}
+                    autoComplete="off"
+                    maxLength={200}
+                    className="bg-card"
+                    value={reason}
+                    onChange={(e) => {
+                      setReason(e.target.value)
+                      clearField('reason')
+                      if (error) setError(null)
+                    }}
+                  />
+                )}
+              </Field>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={closeDialog}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy
+                  ? t('common.saving')
+                  : dialogMode === 'reset'
+                    ? l('Reset meter', 'Reset meter')
+                    : l('Simpan pembacaan', 'Save reading')}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </li>
   )
 }
 
-function AddMeter({ token, assetId, onDone }: { token: string; assetId: string; onDone: () => void }) {
+function AddMeter({
+  token,
+  assetId,
+  onDone,
+  onCancel,
+}: {
+  token: string
+  assetId: string
+  onDone: () => void
+  onCancel: () => void
+}) {
+  const { locale, t, l } = useT()
   const [name, setName] = useState('')
   const [unit, setUnit] = useState('')
   const [initial, setInitial] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
+  const [focusTick, setFocusTick] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const { toast } = useToast()
+
+  useEffect(() => {
+    if (focusTick === 0) return
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [focusTick])
+
+  const clearField = (...keys: string[]) => {
+    setFields((prev) => {
+      if (!keys.some((k) => prev[k])) return prev
+      const next = { ...prev }
+      for (const k of keys) delete next[k]
+      return next
+    })
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const problems: Record<string, string> = {}
-    if (!name.trim()) problems.name = 'Wajib diisi.'
-    if (!unit.trim()) problems.unit = 'Wajib diisi.'
-    if (initial.trim() && !meterValuePattern.test(initial.trim())) problems.initial_value = meterFieldMessage('initial_value', 'invalid') ?? ''
+    if (!name.trim()) problems.name = l('Wajib diisi.', 'Required.')
+    if (!unit.trim()) problems.unit = l('Wajib diisi.', 'Required.')
+    if (initial.trim() && !meterValuePattern.test(initial.trim())) {
+      problems.initial_value = meterFieldMessage('initial_value', 'invalid', locale) ?? ''
+    }
     setFields(problems)
     setError(null)
-    if (Object.keys(problems).length > 0) return
+    if (Object.keys(problems).length > 0) {
+      setFocusTick((n) => n + 1)
+      return
+    }
     setBusy(true)
     try {
       await meterApi.create(token, assetId, { name: name.trim(), unit: unit.trim(), ...(initial.trim() ? { initial_value: initial.trim() } : {}) })
+      toast({
+        title: l('Meter berhasil ditambahkan', 'Meter added'),
+        description: `${name.trim()} (${unit.trim()})`,
+        variant: 'success',
+      })
       onDone()
     } catch (err) {
-      const f = fieldProblems(err)
+      const f = fieldProblems(err, locale)
+      const hasFields = Object.keys(f).length > 0
+      const msg = hasFields ? Object.values(f)[0] : meterMessage(err, locale)
       setFields(f)
-      setError(Object.keys(f).length > 0 ? null : meterMessage(err))
+      if (hasFields) setFocusTick((n) => n + 1)
+      setError(hasFields ? null : meterMessage(err, locale))
+      toast({
+        title: l('Gagal menambahkan meter', 'Failed to add meter'),
+        description: msg,
+        variant: 'danger',
+      })
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-2 rounded-md border bg-background p-3">
-      <Field label="Nama meter (mis. Jam operasi, Odometer)" error={fields.name}>
-        {(p) => <input {...p} autoComplete="off" maxLength={60} className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />}
+    <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
+      <Field label={l('Nama meter (mis. Jam operasi, Odometer)', 'Meter name (e.g. Operating hours, Odometer)')} required error={fields.name}>
+        {(p) => (
+          <Input
+            {...p}
+            autoComplete="off"
+            maxLength={60}
+            className="bg-card"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value)
+              clearField('name')
+              if (error) setError(null)
+            }}
+          />
+        )}
       </Field>
-      <Field label="Satuan (mis. jam, km)" error={fields.unit}>
-        {(p) => <input {...p} autoComplete="off" maxLength={12} className={inputClass} value={unit} onChange={(e) => setUnit(e.target.value)} />}
+      <Field label={l('Satuan (mis. jam, km)', 'Unit (e.g. hrs, km)')} required error={fields.unit}>
+        {(p) => (
+          <Input
+            {...p}
+            autoComplete="off"
+            maxLength={12}
+            className="bg-card"
+            value={unit}
+            onChange={(e) => {
+              setUnit(e.target.value)
+              clearField('unit')
+              if (error) setError(null)
+            }}
+          />
+        )}
       </Field>
-      <Field label="Nilai awal (boleh kosong)" error={fields.initial_value}>
-        {(p) => <input {...p} inputMode="decimal" autoComplete="off" className={inputClass} value={initial} onChange={(e) => setInitial(e.target.value)} />}
+      <Field label={l('Nilai awal', 'Initial value')} error={fields.initial_value}>
+        {(p) => (
+          <Input
+            {...p}
+            inputMode="decimal"
+            autoComplete="off"
+            className="bg-card font-mono tabular-nums"
+            value={initial}
+            onChange={(e) => {
+              setInitial(e.target.value)
+              clearField('initial_value')
+              if (error) setError(null)
+            }}
+          />
+        )}
       </Field>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <Button type="submit" size="sm" disabled={busy}>
-        {busy ? 'Menyimpan…' : 'Simpan meter'}
-      </Button>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+        <Button type="submit" size="sm" disabled={busy}>
+          {busy ? t('common.saving') : l('Simpan meter', 'Save meter')}
+        </Button>
+      </div>
     </form>
   )
 }
@@ -316,6 +536,7 @@ interface Props {
 
 /** Meters of one asset (operating hours, km) with their latest reading and the readings log. */
 export function MetersSection({ token, assetId, canManage }: Props) {
+  const { locale, t, l } = useT()
   const [items, setItems] = useState<Meter[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
@@ -332,10 +553,10 @@ export function MetersSection({ token, assetId, canManage }: Props) {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err))
+        setError(assetErrorMessage(err, locale))
       })
     return () => ctrl.abort()
-  }, [token, assetId, reload])
+  }, [token, assetId, reload, locale])
 
   const changed = useCallback(() => setReload((n) => n + 1), [])
 
@@ -343,11 +564,11 @@ export function MetersSection({ token, assetId, canManage }: Props) {
     <section aria-labelledby={headingId} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="font-medium">
-          Meter
+          {t('assets.tab.meters')}
         </h3>
         {canManage && (
-          <Button type="button" variant="outline" size="sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
-            <Plus aria-hidden="true" /> Tambah meter
+          <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}>
+            <Plus aria-hidden="true" /> {l('Tambah meter', 'Add meter')}
           </Button>
         )}
       </div>
@@ -356,25 +577,37 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           {error}
         </p>
       )}
-      {adding && canManage && (
-        <AddMeter
-          token={token}
-          assetId={assetId}
-          onDone={() => {
-            setAdding(false)
-            changed()
-          }}
-        />
-      )}
-      {items === null && !error && <p className="text-sm text-muted-foreground">Memuat…</p>}
-      {items?.length === 0 && <p className="text-sm text-muted-foreground">Belum ada meter.</p>}
+      {items === null && !error && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+      {items?.length === 0 && <p className="text-sm text-muted-foreground">{l('Belum ada meter.', 'No meters yet.')}</p>}
       {items && items.length > 0 && (
-        <ul className="divide-y rounded-md border bg-background">
+        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
           {items.map((m) => (
             <MeterCard key={m.id} token={token} assetId={assetId} meter={m} canManage={canManage} onChanged={changed} />
           ))}
         </ul>
       )}
+
+      <Dialog open={adding && canManage} onOpenChange={setAdding}>
+        <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{l('Tambah meter', 'Add meter')}</DialogTitle>
+            <DialogDescription>
+              {l('Tambahkan meter baru untuk mencatat pemakaian aset ini.', 'Add a new meter to track usage for this asset.')}
+            </DialogDescription>
+          </DialogHeader>
+          {adding && canManage && (
+            <AddMeter
+              token={token}
+              assetId={assetId}
+              onCancel={() => setAdding(false)}
+              onDone={() => {
+                setAdding(false)
+                changed()
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

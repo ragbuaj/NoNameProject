@@ -1,14 +1,21 @@
 import {
   Boxes,
+  Building2,
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
   FileCheck2,
+  FileSpreadsheet,
   LayoutDashboard,
+  MapPin,
   Package,
   ScanLine,
   Settings,
+  ShieldCheck,
+  Store,
+  Tags,
   UserRound,
+  Users,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
@@ -25,10 +32,14 @@ export interface AppRoute {
   /** Exact path; with `prefix` also every path below it. */
   path: string
   prefix?: boolean
-  /** Menu text. */
+  /** Menu text (default Indonesian). */
   label: string
-  /** Heading of the screen (top app bar on phones). */
+  /** Translation key for menu text. */
+  labelKey: string
+  /** Heading of the screen (top app bar on phones, default Indonesian). */
   title: string
+  /** Translation key for screen heading. */
+  titleKey: string
   /** Group in the sidebar and the menu sheet. Without it the route has no sidebar entry. */
   section?: Section
   icon?: LucideIcon
@@ -39,27 +50,27 @@ export interface AppRoute {
 
 // Permission codes come from the backend catalog (backend/internal/authz/catalog.go).
 export const routes: readonly AppRoute[] = [
-  { id: 'dashboard', path: '/', label: 'Dashboard', title: 'Beranda', section: 'main', icon: LayoutDashboard, access: 'public' },
-  { id: 'assets', path: '/aset', prefix: true, label: 'Aset', title: 'Daftar aset', section: 'main', icon: Package, access: ['asset.read'] },
-  { id: 'wo', path: '/wo', label: 'WO', title: 'Work order', section: 'main', icon: Wrench, access: ['wo.read', 'wo.create', 'wo.execute'], placeholder: true },
-  { id: 'approval', path: '/approval', label: 'Approval', title: 'Approval', section: 'main', icon: FileCheck2, access: 'signed-in', placeholder: true },
-  { id: 'stocktake', path: '/opname', label: 'Opname', title: 'Stock opname', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'], placeholder: true },
-  { id: 'stock', path: '/stok', label: 'Stok', title: 'Stok spare part', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
-  { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', title: 'Jadwal perawatan', section: 'main', icon: CalendarClock, access: ['pm.manage'], placeholder: true },
+  { id: 'dashboard', path: '/', label: 'Dashboard', labelKey: 'route.dashboard.label', title: 'Beranda', titleKey: 'route.dashboard.title', section: 'main', icon: LayoutDashboard, access: 'public' },
+  { id: 'assets', path: '/aset', prefix: true, label: 'Aset', labelKey: 'route.assets.label', title: 'Daftar aset', titleKey: 'route.assets.title', section: 'main', icon: Package, access: ['asset.read'] },
+  { id: 'wo', path: '/wo', label: 'WO', labelKey: 'route.wo.label', title: 'Work order', titleKey: 'route.wo.title', section: 'main', icon: Wrench, access: ['wo.read', 'wo.create', 'wo.execute'], placeholder: true },
+  { id: 'approval', path: '/approval', label: 'Approval', labelKey: 'route.approval.label', title: 'Approval', titleKey: 'route.approval.title', section: 'main', icon: FileCheck2, access: 'signed-in', placeholder: true },
+  { id: 'stocktake', path: '/opname', label: 'Opname', labelKey: 'route.stocktake.label', title: 'Stock opname', titleKey: 'route.stocktake.title', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'], placeholder: true },
+  { id: 'stock', path: '/stok', label: 'Stok', labelKey: 'route.stock.label', title: 'Stok spare part', titleKey: 'route.stock.title', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
+  { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage'], placeholder: true },
 
-  { id: 'org', path: '/master/organisasi', label: 'Organisasi', title: 'Organisasi', section: 'settings', access: ['org.read', 'org.manage'] },
-  { id: 'locations', path: '/master/lokasi', label: 'Lokasi', title: 'Lokasi', section: 'settings', access: ['org.read', 'location.manage'] },
-  { id: 'employees', path: '/master/pegawai', label: 'Pegawai', title: 'Pegawai', section: 'settings', access: ['masterdata.manage'] },
-  { id: 'categories', path: '/master/kategori', label: 'Kategori aset', title: 'Kategori aset', section: 'settings', access: ['asset.read', 'asset.manage', 'masterdata.manage'] },
-  { id: 'vendors', path: '/master/vendor', label: 'Vendor', title: 'Vendor', section: 'settings', access: ['asset.read', 'wo.read', 'masterdata.manage'] },
-  { id: 'imports', path: '/impor', label: 'Impor', title: 'Impor Excel / CSV', section: 'settings', access: ['asset.manage', 'location.manage', 'masterdata.manage'] },
-  { id: 'config', path: '/pengaturan/konfigurasi', label: 'Konfigurasi tenant', title: 'Konfigurasi tenant', section: 'settings', icon: Settings, access: ['tenant.settings.manage'] },
-  { id: 'roles', path: '/pengaturan/role', label: 'Role & hak akses', title: 'Role & hak akses', section: 'settings', access: ['role.manage'] },
+  { id: 'org', path: '/master/organisasi', label: 'Organisasi', labelKey: 'route.org.label', title: 'Organisasi', titleKey: 'route.org.title', section: 'settings', icon: Building2, access: ['org.read', 'org.manage'] },
+  { id: 'locations', path: '/master/lokasi', label: 'Lokasi', labelKey: 'route.locations.label', title: 'Lokasi', titleKey: 'route.locations.title', section: 'settings', icon: MapPin, access: ['org.read', 'location.manage'] },
+  { id: 'employees', path: '/master/pegawai', label: 'Pegawai', labelKey: 'route.employees.label', title: 'Pegawai', titleKey: 'route.employees.title', section: 'settings', icon: Users, access: ['masterdata.manage'] },
+  { id: 'categories', path: '/master/kategori', label: 'Kategori aset', labelKey: 'route.categories.label', title: 'Kategori aset', titleKey: 'route.categories.title', section: 'settings', icon: Tags, access: ['asset.read', 'asset.manage', 'masterdata.manage'] },
+  { id: 'vendors', path: '/master/vendor', label: 'Vendor', labelKey: 'route.vendors.label', title: 'Vendor', titleKey: 'route.vendors.title', section: 'settings', icon: Store, access: ['asset.read', 'wo.read', 'masterdata.manage'] },
+  { id: 'imports', path: '/impor', label: 'Impor', labelKey: 'route.imports.label', title: 'Impor Excel / CSV', titleKey: 'route.imports.title', section: 'settings', icon: FileSpreadsheet, access: ['asset.manage', 'location.manage', 'masterdata.manage'] },
+  { id: 'config', path: '/pengaturan/konfigurasi', label: 'Konfigurasi tenant', labelKey: 'route.config.label', title: 'Konfigurasi tenant', titleKey: 'route.config.title', section: 'settings', icon: Settings, access: ['tenant.settings.manage'] },
+  { id: 'roles', path: '/pengaturan/role', label: 'Role & hak akses', labelKey: 'route.roles.label', title: 'Role & hak akses', titleKey: 'route.roles.title', section: 'settings', icon: ShieldCheck, access: ['role.manage'] },
 
   // Reached from the bottom navigation on phones (ADR-0018).
-  { id: 'scan', path: '/scan', label: 'Scan', title: 'Scan QR', icon: ScanLine, access: ['asset.read'], placeholder: true },
-  { id: 'tasks', path: '/tugas', label: 'Tugas', title: 'Tugas saya', icon: ClipboardList, access: 'signed-in', placeholder: true },
-  { id: 'account', path: '/akun', label: 'Akun', title: 'Akun', icon: UserRound, access: 'public' },
+  { id: 'scan', path: '/scan', label: 'Scan', labelKey: 'route.scan.label', title: 'Scan QR', titleKey: 'route.scan.title', icon: ScanLine, access: ['asset.read'], placeholder: true },
+  { id: 'tasks', path: '/tugas', label: 'Tugas', labelKey: 'route.tasks.label', title: 'Tugas saya', titleKey: 'route.tasks.title', icon: ClipboardList, access: 'signed-in', placeholder: true },
+  { id: 'account', path: '/akun', label: 'Akun', labelKey: 'route.account.label', title: 'Akun', titleKey: 'route.account.title', icon: UserRound, access: 'public' },
 ]
 
 export function matchRoute(path: string): AppRoute | undefined {

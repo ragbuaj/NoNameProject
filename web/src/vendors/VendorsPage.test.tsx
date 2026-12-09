@@ -2,8 +2,12 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ToastProvider } from '@/components/ui/toast'
+
 import type { Vendor } from './api'
 import { VendorsPage } from './VendorsPage'
+
+const renderVendors = (token = 't') => render(<VendorsPage token={token} />, { wrapper: ToastProvider })
 
 const lift: Vendor = {
   id: 'ven-1',
@@ -31,6 +35,14 @@ beforeEach(() => {
     [listKey]: page([lift]),
   }
   vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const key = `${init.method ?? 'GET'} ${input.toString()}`
@@ -51,20 +63,21 @@ describe('VendorsPage', () => {
   it('asks for a role, then creates a vendor', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/vendors'] = (body) => ({ status: 201, body: { ...(body as object), id: 'ven-2', version: 1 } })
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     await user.click(await screen.findByRole('button', { name: 'Tambah vendor' }))
     const form = screen.getByRole('form', { name: 'Vendor baru' })
-    await user.type(within(form).getByLabelText('Nama'), 'CV Sumber')
+    await user.type(within(form).getByLabelText(/^Nama\s*\*/), 'CV Sumber')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
     expect(within(form).getByText('Pilih minimal satu peran.')).toBeInTheDocument()
     expect(calls.some((c) => c.key.startsWith('POST'))).toBe(false)
 
     await user.click(within(form).getByLabelText('Supplier'))
-    await user.type(within(form).getByLabelText('Telepon'), '0812')
+    await user.type(within(form).getByLabelText(/^Telepon/), '0812')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
     expect(await screen.findByText('Vendor "CV Sumber" disimpan.')).toBeInTheDocument()
+    expect(await screen.findByText('Vendor ditambahkan')).toBeInTheDocument()
     expect(calls.find((c) => c.key.startsWith('POST'))?.body).toEqual({
       name: 'CV Sumber',
       roles: ['SUPPLIER'],
@@ -77,7 +90,7 @@ describe('VendorsPage', () => {
   it('sends the version on update and shows the server field error', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/vendors/ven-1'] = () => ({ status: 409, body: { error: 'name_taken', fields: { name: 'taken' } } })
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     await user.click(await screen.findByRole('button', { name: 'PT Lift Jaya' }))
     await user.click(screen.getByLabelText('Aktif'))
@@ -96,18 +109,20 @@ describe('VendorsPage', () => {
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     routes['DELETE /api/v1/vendors/ven-1'] = () => ({ status: 409, body: { error: 'in_use' } })
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     await user.click(await screen.findByRole('button', { name: 'PT Lift Jaya' }))
-    await user.click(screen.getByRole('button', { name: 'Hapus' }))
+    const form = screen.getByRole('form', { name: 'Ubah vendor' })
+    await user.click(within(form).getByRole('button', { name: 'Hapus' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nonaktifkan saja.')
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Nonaktifkan saja.')
+    expect(await screen.findByText('Gagal menghapus vendor')).toBeInTheDocument()
   })
 
   it('is read-only without the permission, and hides contacts the server withheld', async () => {
     routes['GET /api/v1/me/permissions'] = permissions([])
     routes[listKey] = page([{ id: lift.id, name: lift.name, roles: lift.roles, is_active: true, version: 4 }])
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     expect(await screen.findByRole('cell', { name: 'PT Lift Jaya' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'PT Lift Jaya' })).not.toBeInTheDocument()
@@ -118,7 +133,7 @@ describe('VendorsPage', () => {
   it('can retry when the permission check fails', async () => {
     const user = userEvent.setup()
     routes['GET /api/v1/me/permissions'] = () => ({ status: 500, body: { error: 'internal' } })
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memeriksa izin.')
     routes['GET /api/v1/me/permissions'] = permissions(['masterdata.manage'])
@@ -133,14 +148,37 @@ describe('VendorsPage', () => {
     routes[`${listKey}&cursor=ven-1`] = page([{ ...lift, id: 'ven-9', name: 'Zeta' }])
     routes['GET /api/v1/vendors?role=SUPPLIER&active=true'] = page([])
     routes['GET /api/v1/vendors?role=SUPPLIER&active=true&q=abc'] = page([{ ...lift, id: 'ven-3', name: 'ABC' }])
-    render(<VendorsPage token="t" />)
+    renderVendors()
 
     await user.click(await screen.findByRole('button', { name: 'Muat lagi' }))
     expect(await screen.findByRole('button', { name: 'Zeta' })).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Peran'), 'SUPPLIER')
+    await user.click(screen.getByRole('button', { name: 'Peran' }))
+    await user.click(within(screen.getByLabelText('Filter Peran')).getByLabelText('Supplier'))
     expect(await screen.findByText('Tidak ada vendor yang cocok.')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Cari nama'), 'abc')
     expect(await screen.findByRole('button', { name: 'ABC' })).toBeInTheDocument()
+  })
+
+  it('validates optional email format before calling API and clears error on edit', async () => {
+    const user = userEvent.setup()
+    renderVendors()
+
+    await user.click(await screen.findByRole('button', { name: 'Tambah vendor' }))
+    const form = screen.getByRole('form', { name: 'Vendor baru' })
+    await user.type(within(form).getByLabelText(/^Nama\s*\*/), 'CV Email')
+    await user.click(within(form).getByLabelText('Supplier'))
+    const emailInput = within(form).getByLabelText(/^Email/)
+    await user.type(emailInput, 'not-an-email')
+    await user.click(within(form).getByRole('button', { name: 'Simpan' }))
+
+    expect(calls.some((c) => c.key.startsWith('POST'))).toBe(false)
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true')
+    expect(emailInput).toHaveFocus()
+    expect(within(form).getByText('Alamat email tidak valid.')).toHaveAttribute('role', 'alert')
+
+    await user.clear(emailInput)
+    await user.type(emailInput, 'ok@example.test')
+    expect(emailInput).not.toHaveAttribute('aria-invalid', 'true')
   })
 })

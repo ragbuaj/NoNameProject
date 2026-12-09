@@ -1,6 +1,7 @@
 // Client for the employee API (/api/v1/employees). Employee records are
 // personal data: keep them in memory only (no localStorage, no logging).
 
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage } from '@/org/api'
 
 export interface LinkedUser {
@@ -68,14 +69,24 @@ export const employeeApi = {
   unlink: (t: string, e: Employee) => call<void>(t, 'DELETE', `/api/v1/employees/${enc(e.id)}/user`),
 }
 
-/** Text for a field error where the default (about codes) does not fit. */
-export function employeeFieldMessage(field: string, code: string | undefined): string | undefined {
+/** Localized text for a field error where the default (about codes) does not fit. */
+export function employeeFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
   if (field === 'employee_no') {
-    if (code === 'invalid_format') return 'Hanya huruf, angka, titik, minus, garis bawah, dan garis miring (maks. 50).'
-    if (code === 'taken') return 'Nomor ini sudah dipakai di perusahaan tersebut.'
+    if (code === 'invalid_format') {
+      return locale === 'en'
+        ? 'Letters, numbers, dots, hyphens, underscores, and slashes only (max 50).'
+        : 'Hanya huruf, angka, titik, minus, garis bawah, dan garis miring (maks. 50).'
+    }
+    if (code === 'taken') {
+      return locale === 'en'
+        ? 'This employee number is already used in this company.'
+        : 'Nomor ini sudah dipakai di perusahaan tersebut.'
+    }
   }
-  if (field === 'position' && code === 'too_long') return 'Maksimal 100 karakter.'
+  if (field === 'position' && code === 'too_long') {
+    return locale === 'en' ? 'Maximum 100 characters.' : 'Maksimal 100 karakter.'
+  }
   return undefined
 }
 

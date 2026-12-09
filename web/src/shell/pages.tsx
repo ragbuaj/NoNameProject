@@ -1,3 +1,4 @@
+import { ArrowRight, ChevronRight, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
 
@@ -9,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmployeesPage } from '@/employees/EmployeesPage'
+import { useT } from '@/i18n'
 import { ImportsPage } from '@/imports/ImportsPage'
 import { LocationsPage } from '@/locations/LocationsPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
@@ -17,8 +19,10 @@ import { VendorsPage } from '@/vendors/VendorsPage'
 
 import { useIsMobile } from './hooks'
 import { MenuList } from './Nav'
+import { useVisibleRoutes } from './navState'
 import { Placeholder } from './Placeholder'
-import { routeById } from './routes'
+import { Link } from './router'
+import { routeById, type AppRoute } from './routes'
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -32,18 +36,75 @@ async function probe(path: string, signal: AbortSignal): Promise<CheckState> {
   }
 }
 
-const label: Record<CheckState, string> = {
-  loading: 'Memeriksa…',
-  up: 'Aktif',
-  down: 'Tidak terhubung',
+const statusLabelKey: Record<CheckState, string> = {
+  loading: 'home.health.loading',
+  up: 'home.health.up',
+  down: 'home.health.down',
 }
 
 function StatusBadge({ state }: { state: CheckState }) {
-  const variant = state === 'up' ? 'default' : state === 'down' ? 'destructive' : 'secondary'
-  return <Badge variant={variant}>{label[state]}</Badge>
+  const { t } = useT()
+  const variant = state === 'up' ? 'success' : state === 'down' ? 'danger' : 'neutral'
+  return (
+    <Badge variant={variant} dot={state !== 'loading'}>
+      {t(statusLabelKey[state])}
+    </Badge>
+  )
+}
+
+const moduleDescriptionKey: Record<string, string> = {
+  assets: 'home.module.assets',
+  wo: 'home.module.wo',
+  approval: 'home.module.approval',
+  stocktake: 'home.module.stocktake',
+  stock: 'home.module.stock',
+  pm: 'home.module.pm',
+  org: 'home.module.org',
+  locations: 'home.module.locations',
+  employees: 'home.module.employees',
+  categories: 'home.module.categories',
+  vendors: 'home.module.vendors',
+  imports: 'home.module.imports',
+  config: 'home.module.config',
+  roles: 'home.module.roles',
+}
+
+function ShortcutRow({ route }: { route: AppRoute }) {
+  const { t } = useT()
+  const Icon = route.icon
+  const descKey = moduleDescriptionKey[route.id]
+  return (
+    <Link
+      to={route.path}
+      className="flex min-h-11 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3 text-left no-underline transition-colors last:border-b-0 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/40"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        {Icon && (
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-primary">
+            <Icon className="size-4" aria-hidden="true" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-foreground">{t(route.titleKey)}</p>
+          {descKey && <p className="truncate text-xs text-muted-foreground">{t(descKey)}</p>}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {route.placeholder && <Badge variant="neutral">{t('home.comingSoon')}</Badge>}
+        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+      </div>
+    </Link>
+  )
 }
 
 function Home() {
+  const auth = useAuth()
+  const mobile = useIsMobile()
+  const { t } = useT()
+  const operationalRoutes = useVisibleRoutes((r) => r.section === 'main' && r.id !== 'dashboard')
+  const settingsRoutes = useVisibleRoutes((r) => r.section === 'settings')
+  const canOpenAssets = operationalRoutes.some((r) => r.id === 'assets')
+
   const [checks, setChecks] = useState<{ backend: CheckState; database: CheckState }>({ backend: 'loading', database: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -63,32 +124,90 @@ function Home() {
   }
 
   return (
-    <div className="flex justify-center">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="text-xl">NoNameProject</CardTitle>
-          <CardDescription>Asset management · kerangka aplikasi</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <dl className="space-y-3">
-            <div className="flex items-center justify-between">
-              <dt className="text-sm text-muted-foreground">Backend</dt>
-              <dd aria-live="polite" data-testid="status-backend">
-                <StatusBadge state={checks.backend} />
-              </dd>
-            </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-sm text-muted-foreground">Database</dt>
-              <dd aria-live="polite" data-testid="status-database">
-                <StatusBadge state={checks.database} />
-              </dd>
-            </div>
-          </dl>
-          <Button className="w-full" variant="outline" onClick={recheck}>
-            Periksa ulang
-          </Button>
-        </CardContent>
-      </Card>
+    <div className="space-y-5">
+      {mobile ? (
+        <h1 className="sr-only">{t('route.dashboard.title')}</h1>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-[22px] leading-tight font-bold tracking-tight text-foreground">{t('home.title')}</h1>
+            <p className="text-sm text-muted-foreground">{t('home.subtitle')}</p>
+          </div>
+          {canOpenAssets && (
+            <Button asChild size="sm">
+              <Link to="/aset" className="no-underline">
+                {t('home.openAssets')}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-5">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-[var(--border-subtle)] py-4">
+              <CardTitle>{t('home.operational.title')}</CardTitle>
+              <CardDescription>{t('home.operational.description')}</CardDescription>
+            </CardHeader>
+            {operationalRoutes.length > 0 ? (
+              <div className="flex flex-col">
+                {operationalRoutes.map((route) => (
+                  <ShortcutRow key={route.id} route={route} />
+                ))}
+              </div>
+            ) : (
+              <CardContent className="py-6 text-sm text-muted-foreground">
+                {auth.isAuthenticated ? t('home.operational.emptyAuthed') : t('home.operational.emptySignedOut')}
+              </CardContent>
+            )}
+          </Card>
+
+          {settingsRoutes.length > 0 && (
+            <Card className="gap-0 overflow-hidden py-0">
+              <CardHeader className="border-b border-[var(--border-subtle)] py-4">
+                <CardTitle>{t('home.settings.title')}</CardTitle>
+                <CardDescription>{t('home.settings.description')}</CardDescription>
+              </CardHeader>
+              <div className="flex flex-col">
+                {settingsRoutes.map((route) => (
+                  <ShortcutRow key={route.id} route={route} />
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
+
+        <div className="min-w-0 space-y-5">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-[var(--border-subtle)] py-4">
+              <CardTitle>{t('home.health.title')}</CardTitle>
+              <CardDescription>{t('home.health.description')}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 py-4">
+              <dl className="divide-y divide-[var(--border-subtle)]">
+                <div className="flex items-center justify-between py-2.5 first:pt-0">
+                  <dt className="text-sm font-medium text-muted-foreground">{t('home.health.backend')}</dt>
+                  <dd aria-live="polite" data-testid="status-backend">
+                    <StatusBadge state={checks.backend} />
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5 last:pb-0">
+                  <dt className="text-sm font-medium text-muted-foreground">{t('home.health.database')}</dt>
+                  <dd aria-live="polite" data-testid="status-database">
+                    <StatusBadge state={checks.database} />
+                  </dd>
+                </div>
+              </dl>
+              <Button className="w-full" variant="outline" size="sm" onClick={recheck}>
+                <RefreshCw className="size-4" aria-hidden="true" />
+                {t('home.health.recheck')}
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   )
 }
@@ -98,19 +217,33 @@ function Home() {
  * own. On phones the top app bar is the heading, so only a screen-reader
  * heading is left here.
  */
-function AuthedPage({ kicker, heading, signedOut, children }: { kicker: string; heading: string; signedOut: string; children: (token: string) => ReactNode }) {
+function AuthedPage({
+  kicker,
+  heading,
+  signedOut,
+  hideHeader,
+  children,
+}: {
+  kicker: string
+  heading: string
+  signedOut: string
+  hideHeader?: boolean
+  children: (token: string) => ReactNode
+}) {
   const token = useAuth().user?.access_token
   const mobile = useIsMobile()
+  const showHeader = !hideHeader || !token
   return (
-    <div className="space-y-4">
-      {mobile ? (
-        <h1 className="sr-only">{heading}</h1>
-      ) : (
-        <div>
-          <p className="text-sm text-muted-foreground">{kicker}</p>
-          <h1 className="text-2xl font-semibold">{heading}</h1>
-        </div>
-      )}
+    <div className="space-y-5">
+      {showHeader &&
+        (mobile ? (
+          <h1 className="sr-only">{heading}</h1>
+        ) : (
+          <div className="space-y-1">
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{kicker}</p>
+            <h1 className="text-[22px] leading-tight font-bold tracking-tight text-foreground">{heading}</h1>
+          </div>
+        ))}
       {token ? children(token) : <p className="text-sm text-muted-foreground">{signedOut}</p>}
     </div>
   )
@@ -119,15 +252,16 @@ function AuthedPage({ kicker, heading, signedOut, children }: { kicker: string; 
 const ASSETS = '/aset'
 
 function AccountScreen() {
+  const { t } = useT()
   return (
     <div className="mx-auto max-w-md space-y-4">
-      <h1 className="sr-only">Akun</h1>
-      <Card>
-        <CardContent>
-          <AccountPanel />
+      <h1 className="sr-only">{t('route.account.title')}</h1>
+      <AccountPanel />
+      <Card className="py-3">
+        <CardContent className="px-2">
+          <MenuList heading={t('account.moreMenus')} />
         </CardContent>
       </Card>
-      <MenuList heading="Menu lainnya" />
     </div>
   )
 }
@@ -137,10 +271,11 @@ interface PageCtx {
   go: (to: string) => void
 }
 
-/** The screen of each route id in routes.tsx. */
-function render(id: string, { path, go }: PageCtx): ReactNode {
+/** Renders the screen of route `id`. */
+export function Page({ id, path, go }: PageCtx & { id: string }) {
+  const { t } = useT()
   const r = routeById(id)
-  if (r.placeholder) return <Placeholder name={r.title} />
+  if (r.placeholder) return <Placeholder name={t(r.titleKey)} />
   switch (id) {
     case 'dashboard':
       return <Home />
@@ -149,65 +284,60 @@ function render(id: string, { path, go }: PageCtx): ReactNode {
     case 'assets': {
       const assetId = path.startsWith(ASSETS + '/') ? decodeURIComponent(path.slice(ASSETS.length + 1)) : null
       return (
-        <AuthedPage kicker="Aset" heading="Daftar aset" signedOut="Masuk dulu untuk melihat aset.">
+        <AuthedPage kicker={t('page.kicker.assets')} heading={t(r.titleKey)} signedOut={t('page.signedOut.assets')} hideHeader>
           {(token) => <AssetsPage token={token} assetId={assetId} onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)} />}
         </AuthedPage>
       )
     }
     case 'org':
       return (
-        <AuthedPage kicker="Master data" heading="Organisasi" signedOut="Masuk dulu untuk mengelola perusahaan, site, dan departemen.">
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.org')}>
           {(token) => <OrganizationPage token={token} />}
         </AuthedPage>
       )
     case 'locations':
       return (
-        <AuthedPage kicker="Master data" heading="Lokasi" signedOut="Masuk dulu untuk mengelola lokasi.">
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.locations')}>
           {(token) => <LocationsPage token={token} />}
         </AuthedPage>
       )
     case 'employees':
       return (
-        <AuthedPage kicker="Master data" heading="Pegawai" signedOut="Masuk dulu untuk mengelola pegawai.">
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.employees')}>
           {(token) => <EmployeesPage token={token} />}
         </AuthedPage>
       )
     case 'categories':
       return (
-        <AuthedPage kicker="Master data" heading="Kategori aset" signedOut="Masuk dulu untuk mengelola kategori aset.">
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.categories')}>
           {(token) => <CategoriesPage token={token} />}
         </AuthedPage>
       )
     case 'vendors':
       return (
-        <AuthedPage kicker="Master data" heading="Vendor" signedOut="Masuk dulu untuk melihat vendor.">
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.vendors')}>
           {(token) => <VendorsPage token={token} />}
         </AuthedPage>
       )
     case 'imports':
       return (
-        <AuthedPage kicker="Data" heading="Impor Excel / CSV" signedOut="Masuk dulu untuk mengimpor data.">
+        <AuthedPage kicker={t('page.kicker.data')} heading={t(r.titleKey)} signedOut={t('page.signedOut.imports')}>
           {(token) => <ImportsPage token={token} />}
         </AuthedPage>
       )
     case 'config':
       return (
-        <AuthedPage kicker="Pengaturan" heading="Konfigurasi tenant" signedOut="Masuk dulu untuk melihat konfigurasi tenant.">
+        <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.config')}>
           {(token) => <TenantConfigPage token={token} />}
         </AuthedPage>
       )
     case 'roles':
       return (
-        <AuthedPage kicker="Pengaturan" heading="Role & hak akses" signedOut="Masuk dulu untuk mengelola role dan penugasan.">
+        <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.roles')}>
           {(token) => <AccessPage token={token} />}
         </AuthedPage>
       )
     default:
       return null
   }
-}
-
-/** Renders the screen of route `id`. */
-export function Page({ id, path, go }: PageCtx & { id: string }) {
-  return <>{render(id, { path, go })}</>
 }

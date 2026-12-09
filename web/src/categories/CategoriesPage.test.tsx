@@ -2,8 +2,17 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ToastProvider } from '@/components/ui/toast'
+
 import type { Category } from './api'
 import { CategoriesPage } from './CategoriesPage'
+
+const renderCategories = () =>
+  render(
+    <ToastProvider>
+      <CategoriesPage token="t" />
+    </ToastProvider>,
+  )
 
 const vehicle: Category = {
   id: 'cat-1',
@@ -23,6 +32,14 @@ beforeEach(() => {
   calls = []
   routes = { 'GET /api/v1/asset-categories': () => ({ status: 200, body: { items: [vehicle] } }) }
   vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const key = `${init.method ?? 'GET'} ${input.toString()}`
@@ -39,23 +56,26 @@ afterEach(() => {
 })
 
 describe('CategoriesPage', () => {
-  it('creates a category with fields, deriving the key from the label', async () => {
+  it('creates a category with fields in a modal dialog, deriving the key from the label', async () => {
     const user = userEvent.setup()
     routes['POST /api/v1/asset-categories'] = (body) => ({ status: 201, body: { ...(body as object), id: 'cat-2', version: 1 } })
-    render(<CategoriesPage token="t" />)
+    renderCategories()
 
-    await user.click(await screen.findByRole('button', { name: 'Tambah' }))
-    const form = screen.getByRole('form', { name: 'Kategori baru' })
-    await user.type(within(form).getByLabelText('Kode'), 'LPT')
-    await user.type(within(form).getByLabelText('Nama'), 'Laptop')
+    await user.click(await screen.findByRole('button', { name: /Tambah kategori/ }))
+    const dialog = screen.getByRole('dialog')
+    const form = within(dialog).getByRole('form', { name: 'Kategori baru' })
+    await user.type(within(form).getByLabelText(/^Kode/), 'LPT')
+    await user.type(within(form).getByLabelText(/^Nama/), 'Laptop')
     await user.click(within(form).getByRole('button', { name: 'Tambah field' }))
-    await user.type(within(form).getByLabelText('Label'), 'MAC Address')
-    expect(within(form).getByLabelText('Kunci')).toHaveValue('mac_address')
-    await user.selectOptions(within(form).getByLabelText('Tipe'), 'Pilihan')
-    await user.type(within(form).getByLabelText('Pilihan'), 'A\n\n B ')
+    await user.type(within(form).getByLabelText(/^Label/), 'MAC Address')
+    expect(within(form).getByLabelText(/^Kunci/)).toHaveValue('mac_address')
+    await user.click(within(form).getByLabelText(/^Tipe/))
+    await user.click(screen.getByRole('option', { name: 'Pilihan' }))
+    await user.type(within(form).getByLabelText(/^Pilihan/), 'A\n\n B ')
     await user.click(within(form).getByRole('button', { name: 'Simpan' }))
 
     expect(await screen.findByText('Kategori "Laptop" disimpan.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(calls.find((c) => c.key.startsWith('POST'))?.body).toEqual({
       code: 'LPT',
       name: 'Laptop',
@@ -64,41 +84,64 @@ describe('CategoriesPage', () => {
     })
   })
 
-  it('locks key and type of a saved field, archives it, and sends the version', async () => {
+  it('shows a read-only detail view when selecting a category, and opens edit in a dialog', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/asset-categories/cat-1'] = (body) => ({ status: 200, body: { ...(body as object), id: 'cat-1', version: 5 } })
-    render(<CategoriesPage token="t" />)
+    renderCategories()
 
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
-    expect(screen.getByLabelText('Kunci')).toHaveAttribute('readonly')
-    expect(screen.getByLabelText('Tipe')).toBeDisabled()
-    expect(screen.queryByRole('button', { name: 'Buang field' })).not.toBeInTheDocument()
-    await user.click(screen.getByLabelText('Arsipkan'))
-    await user.click(screen.getByRole('button', { name: 'Simpan' }))
+    expect(screen.getByText('No. Rangka')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText(/^Kunci/)).toHaveAttribute('readonly')
+    expect(within(dialog).getByLabelText(/^Tipe/)).toBeDisabled()
+    expect(within(dialog).queryByRole('button', { name: 'Buang field' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByLabelText('Arsipkan'))
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
 
     await screen.findByText('Kategori "Kendaraan" disimpan.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(calls.find((c) => c.key.startsWith('PUT'))?.body).toMatchObject({
       version: 4,
       fields: [{ key: 'chassis_no', type: 'text', archived: true }],
     })
   })
 
+  it('closes the dialog on cancel or Escape', async () => {
+    const user = userEvent.setup()
+    renderCategories()
+
+    await user.click(await screen.findByRole('button', { name: /Tambah kategori/ }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Batal' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Tambah kategori/ }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('does not save when Enter is pressed in the preview', async () => {
     const user = userEvent.setup()
-    render(<CategoriesPage token="t" />)
+    renderCategories()
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
     const preview = screen.getByRole('region', { name: 'Pratinjau isian' })
-    await user.type(within(preview).getByLabelText('No. Rangka (wajib)'), 'abc{Enter}')
+    await user.type(within(preview).getByLabelText(/^No\. Rangka/), 'abc{Enter}')
     expect(calls.filter((c) => !c.key.startsWith('GET'))).toEqual([])
   })
 
   it('refetches the list after a version conflict', async () => {
     const user = userEvent.setup()
     routes['PUT /api/v1/asset-categories/cat-1'] = () => ({ status: 409, body: { error: 'version_conflict' } })
-    render(<CategoriesPage token="t" />)
+    renderCategories()
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
     await vi.waitFor(() => expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(2))
   })
 
@@ -108,13 +151,51 @@ describe('CategoriesPage', () => {
       status: 422,
       body: { error: 'validation_failed', fields: { 'fields.0.label': 'required' } },
     })
-    render(<CategoriesPage token="t" />)
+    renderCategories()
 
     await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Periksa kembali isian')
-    expect(screen.getByLabelText('Label')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByLabelText('Label')).toHaveFocus()
+    const alerts = await within(screen.getByRole('dialog')).findAllByRole('alert')
+    expect(alerts.some((el) => el.textContent?.includes('Periksa kembali isian'))).toBe(true)
+    expect(screen.getByLabelText(/^Label/)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Label/)).toHaveFocus()
+  })
+
+  it('validates code, name, and dynamic fields client-side before calling API and clears errors on change', async () => {
+    const user = userEvent.setup()
+    renderCategories()
+
+    await user.click(await screen.findByRole('button', { name: /Tambah kategori/ }))
+    const dialog = screen.getByRole('dialog')
+    const form = within(dialog).getByRole('form', { name: 'Kategori baru' })
+
+    // Empty submit blocks API call and focuses Kode.
+    await user.click(within(form).getByRole('button', { name: 'Simpan' }))
+    expect(calls.filter((c) => !c.key.startsWith('GET'))).toEqual([])
+    const codeInput = within(form).getByLabelText(/^Kode/)
+    const nameInput = within(form).getByLabelText(/^Nama/)
+    expect(codeInput).toHaveAttribute('aria-invalid', 'true')
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(codeInput).toHaveFocus()
+
+    // Typing clears code error without stealing focus.
+    await user.type(codeInput, 'LPT')
+    expect(codeInput).toHaveAttribute('aria-invalid', 'false')
+    expect(codeInput).toHaveFocus()
+    await user.type(nameInput, 'Laptop')
+    expect(nameInput).toHaveAttribute('aria-invalid', 'false')
+
+    // Add a choice field with no label and no options -> blocked client-side.
+    await user.click(within(form).getByRole('button', { name: 'Tambah field' }))
+    await user.click(within(form).getByLabelText(/^Tipe/))
+    await user.click(screen.getByRole('option', { name: 'Pilihan' }))
+    await user.click(within(form).getByRole('button', { name: 'Simpan' }))
+
+    expect(calls.filter((c) => !c.key.startsWith('GET'))).toEqual([])
+    expect(within(form).getByLabelText(/^Label/)).toHaveAttribute('aria-invalid', 'true')
+    expect(within(form).getByLabelText(/^Label/)).toHaveFocus()
+    expect(within(form).getByLabelText(/^Pilihan/)).toHaveAttribute('aria-invalid', 'true')
   })
 })

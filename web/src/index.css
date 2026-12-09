@@ -5,10 +5,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
+    --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 12px;
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
@@ -20,6 +22,7 @@
     --color-popover-foreground: var(--popover-foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    --color-primary-hover: var(--primary-hover);
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-muted: var(--muted);
@@ -43,41 +46,97 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+    --color-status-success-fg: var(--status-success-fg);
+    --color-status-success-bg: var(--status-success-bg);
+    --color-status-success-border: var(--status-success-border);
+    --color-status-warning-fg: var(--status-warning-fg);
+    --color-status-warning-bg: var(--status-warning-bg);
+    --color-status-warning-border: var(--status-warning-border);
+    --color-status-danger-fg: var(--status-danger-fg);
+    --color-status-danger-bg: var(--status-danger-bg);
+    --color-status-danger-border: var(--status-danger-border);
+    --color-status-info-fg: var(--status-info-fg);
+    --color-status-info-bg: var(--status-info-bg);
+    --color-status-info-border: var(--status-info-border);
+    --color-status-neutral-fg: var(--status-neutral-fg);
+    --color-status-neutral-bg: var(--status-neutral-bg);
+    --color-status-neutral-border: var(--status-neutral-border);
 }
 
 :root {
-    --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --radius: 0.5rem;
+    --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Surfaces & Canvas */
+    --background: #F4F5F7;
+    --foreground: #111827;
+    --card: #FFFFFF;
+    --card-foreground: #111827;
+    --popover: #FFFFFF;
+    --popover-foreground: #111827;
+
+    /* Primary Industrial Cobalt */
+    --primary: #1B4D89;
+    --primary-foreground: #FFFFFF;
+    --primary-hover: #153E70;
+    --primary-active: #103159;
+
+    /* Secondary, Muted & Accent */
+    --secondary: #F1F4F8;
+    --secondary-foreground: #111827;
+    --muted: #F9FAFB;
+    --muted-foreground: #475467;
+    --accent: #EBF2FA;
+    --accent-foreground: #1B4D89;
+    --accent-border: #B5CBE6;
+
+    /* Destructive & Borders */
+    --destructive: #B42318;
+    --destructive-foreground: #FFFFFF;
+    --border: #D8DEE6;
+    --border-strong: #B8C2CE;
+    --border-subtle: #E6EBF1;
+    --input: #D8DEE6;
+    --ring: #1B4D89;
+
+    /* Charts */
+    --chart-1: #1B4D89;
+    --chart-2: #0E6B74;
+    --chart-3: #157347;
+    --chart-4: #9A5B00;
+    --chart-5: #475467;
+
+    /* Sidebar */
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: #111827;
+    --sidebar-primary: #1B4D89;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #EBF2FA;
+    --sidebar-accent-foreground: #1B4D89;
+    --sidebar-border: #D8DEE6;
+    --sidebar-ring: #1B4D89;
+
+    /* Semantic Status & Condition Tokens (WCAG AA >= 4.9:1) */
+    --status-success-fg: #157347;
+    --status-success-bg: #E8F5EE;
+    --status-success-border: #B5DEC7;
+
+    --status-warning-fg: #9A5B00;
+    --status-warning-bg: #FEF3DC;
+    --status-warning-border: #F2D08B;
+
+    --status-danger-fg: #B42318;
+    --status-danger-bg: #FEECEB;
+    --status-danger-border: #F4BEBA;
+
+    --status-info-fg: #0E6B74;
+    --status-info-bg: #E6F5F7;
+    --status-info-border: #AEDCE2;
+
+    --status-neutral-fg: #475467;
+    --status-neutral-bg: #EEF2F6;
+    --status-neutral-border: #CFD8E3;
 }
 
 .dark {
@@ -89,6 +148,7 @@
     --popover-foreground: oklch(0.985 0 0);
     --primary: oklch(0.922 0 0);
     --primary-foreground: oklch(0.205 0 0);
+    --primary-hover: oklch(0.85 0 0);
     --secondary: oklch(0.269 0 0);
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
@@ -117,11 +177,31 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
+  html {
+    font-family: var(--font-sans);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) var(--background);
+  }
   body {
-    @apply bg-background text-foreground;
-    }
+    @apply bg-background text-foreground font-sans antialiased;
+    caret-color: var(--primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  ::selection {
+    background-color: var(--accent);
+    color: var(--primary-hover);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Phones and touch screens (ADR-0018, spec 10.1). */
 @media (max-width: 767px) {
   /* 16px text in fields, so iOS does not zoom the page on focus. */

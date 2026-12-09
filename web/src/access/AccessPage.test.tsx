@@ -2,8 +2,12 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ToastProvider } from '@/components/ui/toast'
+
 import type { Assignment, Permission, Role } from './api'
 import { AccessPage } from './AccessPage'
+
+const renderAccess = (token = 'tok') => render(<AccessPage token={token} />, { wrapper: ToastProvider })
 
 const permissions: Permission[] = [
   {
@@ -121,6 +125,14 @@ beforeEach(() => {
     }),
   }
   vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const key = `${init.method ?? 'GET'} ${input.toString()}`
@@ -146,7 +158,9 @@ afterEach(() => {
 
 describe('AccessPage', () => {
   it('shows a built-in role read-only, with the token attached', async () => {
-    render(<AccessPage token="tok" />)
+    const user = userEvent.setup()
+    renderAccess('tok')
+    await user.click(await screen.findByRole('button', { name: /Viewer/ }))
     expect(await screen.findByText(/Dipakai 2 pengguna/)).toBeInTheDocument()
     const read = screen.getByRole('checkbox', { name: /Lihat aset & riwayat/ })
     expect(read).toBeChecked()
@@ -167,12 +181,14 @@ describe('AccessPage', () => {
       },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
     await user.click(await screen.findByRole('button', { name: /Role baru/ }))
-    await user.type(screen.getByLabelText('Nama'), 'Teknisi Senior')
+    await user.type(screen.getByLabelText(/^Nama/), 'Teknisi Senior')
     await user.click(screen.getByRole('checkbox', { name: /Lihat aset & riwayat/ }))
-    await user.selectOptions(screen.getByRole('combobox', { name: /Cakupan data Lihat aset/ }), 'OWN')
+    await user.click(screen.getByRole('combobox', { name: /Cakupan data Lihat aset/ }))
+    await user.click(screen.getByRole('option', { name: 'Hanya miliknya' }))
     await user.click(screen.getByRole('button', { name: 'Buat role' }))
+    expect(await screen.findByText('Role ditambahkan')).toBeInTheDocument()
     const post = calls.find((c) => c.key === 'POST /api/v1/roles')
     expect(post?.body).toEqual({
       name: 'Teknisi Senior',
@@ -187,12 +203,14 @@ describe('AccessPage', () => {
       body: { error: 'escalation', permissions: ['asset.cost.read'] },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
     await user.click(await screen.findByRole('button', { name: /Role baru/ }))
-    await user.type(screen.getByLabelText('Nama'), 'Biaya')
+    await user.type(screen.getByLabelText(/^Nama/), 'Biaya')
     await user.click(screen.getByRole('checkbox', { name: /Lihat nilai\/biaya aset/ }))
     await user.click(screen.getByRole('button', { name: 'Buat role' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('tidak Anda miliki: Lihat nilai/biaya aset')
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('tidak Anda miliki: Lihat nilai/biaya aset')
+    expect(await screen.findByText('Gagal menambahkan role')).toBeInTheDocument()
   })
 
   it('says so when the user may not manage roles', async () => {
@@ -200,7 +218,7 @@ describe('AccessPage', () => {
       status: 403,
       body: { error: 'forbidden' },
     })
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
     expect(await screen.findByRole('alert')).toHaveTextContent('tidak punya hak mengelola role')
   })
 
@@ -210,18 +228,23 @@ describe('AccessPage', () => {
       body: assignment,
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
     await user.click(await screen.findByRole('tab', { name: 'Penugasan' }))
     const table = await screen.findByRole('table')
     const row = within(table).getByRole('row', { name: /Hendra/ })
     expect(row).toHaveTextContent('Kanwil Jatim beserta bawahan')
     expect(row).toHaveTextContent('Ikuti departemen pegawai')
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Pengguna' }), 'u-1')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'r-viewer')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Site' }), 's-kanwil')
-    await user.click(screen.getByRole('checkbox', { name: /Beserta semua site bawahannya/ }))
     await user.click(screen.getByRole('button', { name: /Tambah penugasan/ }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('combobox', { name: 'Pengguna' }))
+    await user.click(screen.getByRole('option', { name: 'Hendra' }))
+    await user.click(within(dialog).getByRole('combobox', { name: 'Role' }))
+    await user.click(screen.getByRole('option', { name: 'Viewer' }))
+    await user.click(within(dialog).getByRole('combobox', { name: 'Site' }))
+    await user.click(screen.getByRole('option', { name: 'Kanwil Jatim' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: /Beserta semua site bawahannya/ }))
+    await user.click(within(dialog).getByRole('button', { name: /Tambah penugasan/ }))
     const post = calls.find((c) => c.key === 'POST /api/v1/role-assignments')
     expect(post?.body).toEqual({
       user_id: 'u-1',
@@ -241,10 +264,87 @@ describe('AccessPage', () => {
     })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
     await user.click(await screen.findByRole('tab', { name: 'Penugasan' }))
     await user.click(await screen.findByRole('button', { name: 'Cabut Viewer dari Hendra' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('minimal satu Admin Tenant aktif')
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((el) => el.textContent?.includes('minimal satu Admin Tenant aktif'))).toBe(true)
+    expect(await screen.findByText('Gagal mencabut penugasan')).toBeInTheDocument()
+  })
+
+  it('validates role form before calling API, focuses first invalid field, and clears errors on change', async () => {
+    const user = userEvent.setup()
+    renderAccess('tok')
+    await user.click(await screen.findByRole('button', { name: /Role baru/ }))
+    const dialog = screen.getByRole('dialog')
+    const form = dialog.querySelector('form')!
+    expect(form).toHaveAttribute('novalidate')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Buat role' }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/roles')).toBe(false)
+
+    const nameInput = within(dialog).getByLabelText(/^Nama/)
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(nameInput).toHaveFocus()
+    expect(within(dialog).getByText('Pilih minimal satu hak akses.')).toHaveAttribute('role', 'alert')
+
+    await user.type(nameInput, 'Operator')
+    expect(nameInput).not.toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Buat role' }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/roles')).toBe(false)
+    const firstPerm = within(dialog).getByRole('checkbox', { name: /Lihat aset & riwayat/ })
+    expect(firstPerm).toHaveAttribute('aria-invalid', 'true')
+    expect(firstPerm).toHaveFocus()
+
+    await user.click(firstPerm)
+    expect(within(dialog).queryByText('Pilih minimal satu hak akses.')).not.toBeInTheDocument()
+  })
+
+  it('validates assignment form before calling API, including fixed department, and clears errors on change', async () => {
+    routes['GET /api/v1/departments?company_id=co-1'] = () => ({
+      status: 200,
+      body: {
+        items: [{ id: 'd-1', company_id: 'co-1', code: 'IT', name: 'TI', is_active: true, version: 1 }],
+      },
+    })
+    const user = userEvent.setup()
+    renderAccess('tok')
+    await user.click(await screen.findByRole('tab', { name: 'Penugasan' }))
+    await screen.findByRole('table')
+
+    await user.click(screen.getByRole('button', { name: /Tambah penugasan/ }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.querySelector('form')).toHaveAttribute('novalidate')
+
+    await user.click(within(dialog).getByRole('button', { name: /Tambah penugasan/ }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/role-assignments')).toBe(false)
+
+    const userSelect = within(dialog).getByRole('combobox', { name: 'Pengguna' })
+    const roleSelect = within(dialog).getByRole('combobox', { name: 'Role' })
+    const siteSelect = within(dialog).getByRole('combobox', { name: 'Site' })
+    expect(userSelect).toHaveAttribute('aria-invalid', 'true')
+    expect(roleSelect).toHaveAttribute('aria-invalid', 'true')
+    expect(siteSelect).toHaveAttribute('aria-invalid', 'true')
+    expect(userSelect).toHaveFocus()
+
+    await user.click(userSelect)
+    await user.click(screen.getByRole('option', { name: 'Hendra' }))
+    expect(userSelect).not.toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(roleSelect)
+    await user.click(screen.getByRole('option', { name: 'Viewer' }))
+    await user.click(siteSelect)
+    await user.click(screen.getByRole('option', { name: 'Kanwil Jatim' }))
+
+    await user.click(within(dialog).getByRole('combobox', { name: 'Departemen' }))
+    await user.click(screen.getByRole('option', { name: 'Departemen tertentu' }))
+    await user.click(within(dialog).getByRole('button', { name: /Tambah penugasan/ }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/role-assignments')).toBe(false)
+
+    const deptSelect = within(dialog).getByRole('combobox', { name: 'Pilih departemen' })
+    expect(deptSelect).toHaveAttribute('aria-invalid', 'true')
+    expect(deptSelect).toHaveFocus()
   })
 })
 
@@ -268,7 +368,8 @@ describe('AccessPage editing', () => {
       body: { ...custom, version: 5 },
     })
     const user = userEvent.setup()
-    render(<AccessPage token="tok" />)
+    renderAccess('tok')
+    await user.click(await screen.findByRole('button', { name: /Teknisi Senior/ }))
     await user.click(await screen.findByRole('checkbox', { name: /Lihat nilai\/biaya aset/ }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
     const put = calls.find((c) => c.key === 'PUT /api/v1/roles/r-custom')
@@ -279,7 +380,9 @@ describe('AccessPage editing', () => {
   })
 
   it('does not refetch when the access token is renewed', async () => {
-    const { rerender } = render(<AccessPage token="tok" />)
+    const user = userEvent.setup()
+    const { rerender } = renderAccess('tok')
+    await user.click(await screen.findByRole('button', { name: /Viewer/ }))
     await screen.findByText(/Dipakai 2 pengguna/)
     const before = calls.length
     rerender(<AccessPage token="tok-2" />)
