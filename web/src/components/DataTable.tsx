@@ -1,23 +1,31 @@
-import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import * as React from 'react'
+import { ArrowDown, ArrowUp, PlusCircle, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { inputClass } from '@/org/form'
-import { useIsDesktop } from '@/shell/hooks'
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { useT } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 export interface Column<T> {
   id: string
   header: string
-  cell: (row: T) => ReactNode
+  cell: (row: T) => React.ReactNode
   /** Server sort key. Set it to make the header a sort button. */
   sortKey?: string
-  /** Card mode: this column is the card title (default: the first column that is not `actions`). */
-  primary?: boolean
-  /** Row actions: shown at the bottom of a card, without a label. Give it a header only screen readers need. */
-  actions?: boolean
-  /** Card mode: leave this column out of the card. */
-  cardHidden?: boolean
+  /** Right-align numeric or monospace columns. */
+  align?: 'left' | 'right'
 }
 
 export interface SortState {
@@ -34,149 +42,362 @@ interface Props<T> {
   rowKey: (row: T) => string
   loading?: boolean
   sort?: SortState
-  /** Called with the sort the user asked for (a header click toggles the direction). */
-  onSort?: (next: SortState) => void
+  onSort?: (key: string) => void
+  /**
+   * Phone layout (spec 10.1: list as cards, not a table). When given, the
+   * table shows from 768px up and the cards below it. Without it the table
+   * is used at every width (admin pages are desktop-first, ADR-0018).
+   */
+  renderCard?: (row: T) => React.ReactNode
+  /** Shown above the cards only, e.g. a sort select. */
+  cardsHeader?: React.ReactNode
   skeletonRows?: number
+  /** Optional toolbar rendered above the table (e.g. search & faceted filters). */
+  toolbar?: React.ReactNode
+  /** Optional active filter chips bar rendered between toolbar and table. */
+  activeFilters?: React.ReactNode
+  /** Optional empty-state message rendered inside the table when `rows` is empty. */
+  emptyText?: string
+  /** Optional accessible label announced while loading. */
+  loadingText?: string
 }
 
 /**
- * Generic list. From 1024px up it is a table; below that (tablet and phone)
- * the same columns become cards: the primary column is the title, the others
- * label-value pairs, the actions column sits at the bottom. Server-side sort
- * via headers (a select on cards), skeleton on the first load, aria-busy on
- * later loads. Filtering, paging and export stay with the page because they
- * differ per list; see FilterBar and Pager.
+ * Generic list: server-side sort via headers, skeleton while the first load
+ * runs, aria-busy on later loads, cards on phones, and optional faceted
+ * filter toolbar slots.
  */
-export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, sort, onSort, skeletonRows = 5 }: Props<T>) {
-  const desktop = useIsDesktop()
+export function DataTable<T>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  loading = false,
+  sort,
+  onSort,
+  renderCard,
+  cardsHeader,
+  skeletonRows = 5,
+  toolbar,
+  activeFilters,
+  emptyText,
+  loadingText,
+}: Props<T>) {
+  const { t } = useT()
   const firstLoad = loading && (!rows || rows.length === 0)
-  const toggle = (key: string) => onSort?.({ key, order: sort?.key === key && sort.order === 'asc' ? 'desc' : 'asc' })
+  const resolvedLoadingText = loadingText ?? t('table.loading')
+  return (
+    <>
+      {toolbar && (
+        <div
+          data-slot="data-table-toolbar"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2"
+        >
+          {toolbar}
+        </div>
+      )}
 
-  if (!desktop) {
-    const actions = columns.find((c) => c.actions)
-    const title = columns.find((c) => c.primary) ?? columns.find((c) => !c.actions)
-    const details = columns.filter((c) => c !== title && c !== actions && !c.cardHidden)
-    const sortable = columns.filter((c) => c.sortKey)
-    return (
-      <div className="space-y-2">
-        {onSort && sortable.length > 0 && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="datatable-sort" className="text-sm font-medium">
-              Urutkan
-            </label>
-            <select
-              id="datatable-sort"
-              className={inputClass}
-              value={sort ? `${sort.key}:${sort.order}` : ''}
-              onChange={(e) => {
-                const [key, order] = e.target.value.split(':')
-                onSort({ key, order: order === 'desc' ? 'desc' : 'asc' })
-              }}
-            >
-              {!sort && <option value="">—</option>}
-              {sortable.flatMap((c) => [
-                <option key={`${c.sortKey}:asc`} value={`${c.sortKey}:asc`}>
-                  {c.header} (A–Z)
-                </option>,
-                <option key={`${c.sortKey}:desc`} value={`${c.sortKey}:desc`}>
-                  {c.header} (Z–A)
-                </option>,
-              ])}
-            </select>
-          </div>
+      {activeFilters && (
+        <div
+          data-slot="data-table-active-filters"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2"
+        >
+          {activeFilters}
+        </div>
+      )}
+
+      <div
+        className={cn(
+          'w-full overflow-x-auto rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(17,24,39,0.05)]',
+          renderCard && 'hidden md:block'
         )}
-        <ul className="space-y-2" aria-label={caption} aria-busy={loading}>
-          {firstLoad
-            ? Array.from({ length: 3 }, (_, i) => (
-                <li key={i} data-testid="skeleton-card">
-                  <Skeleton className="h-24 w-full" />
-                </li>
-              ))
-            : rows?.map((row) => (
-                <li key={rowKey(row)} className="rounded-lg border bg-card p-3 text-sm shadow-xs">
-                  {title && <div className="font-medium">{title.cell(row)}</div>}
-                  {details.length > 0 && (
-                    <dl className="mt-2 grid grid-cols-[minmax(5rem,auto)_1fr] gap-x-3 gap-y-1">
-                      {details.map((c) => (
-                        <div key={c.id} className="contents">
-                          <dt className="text-muted-foreground">{c.header}</dt>
-                          <dd className="min-w-0 break-words">{c.cell(row)}</dd>
-                        </div>
-                      ))}
-                    </dl>
+      >
+        <Table className="border-collapse text-left text-[13px] tabular-nums" aria-busy={loading}>
+          <TableCaption className="sr-only mt-0">
+            {caption}
+            {loading ? ` — ${resolvedLoadingText}` : ''}
+          </TableCaption>
+          <TableHeader className="border-b border-border bg-[#F9FAFB] text-xs font-semibold text-muted-foreground">
+            <TableRow className="border-b-0 hover:bg-transparent">
+              {columns.map((c) => (
+                <TableHead
+                  key={c.id}
+                  scope="col"
+                  aria-sort={
+                    c.sortKey
+                      ? sort?.key === c.sortKey
+                        ? sort.order === 'asc'
+                          ? 'ascending'
+                          : 'descending'
+                        : 'none'
+                      : undefined
+                  }
+                  className={cn(
+                    'h-auto px-3.5 py-2.5 font-semibold whitespace-nowrap text-muted-foreground',
+                    c.align === 'right' && 'text-right'
                   )}
-                  {actions && <div className="mt-3 flex flex-wrap gap-2 border-t pt-2">{actions.cell(row)}</div>}
-                </li>
+                >
+                  {c.sortKey && onSort ? (
+                    <button
+                      type="button"
+                      className="inline-flex cursor-pointer items-center gap-1 transition-colors hover:text-foreground"
+                      onClick={() => onSort(c.sortKey!)}
+                    >
+                      {c.header}
+                      {sort?.key === c.sortKey &&
+                        (sort.order === 'asc' ? (
+                          <ArrowUp className="size-3.5 text-primary" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="size-3.5 text-primary" aria-hidden="true" />
+                        ))}
+                    </button>
+                  ) : (
+                    c.header
+                  )}
+                </TableHead>
               ))}
-        </ul>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {firstLoad
+              ? Array.from({ length: skeletonRows }, (_, i) => (
+                  <TableRow
+                    key={i}
+                    className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-transparent"
+                    data-testid="skeleton-row"
+                  >
+                    {columns.map((c) => (
+                      <TableCell key={c.id} className="px-3.5 py-2.5">
+                        <Skeleton className="h-4 w-full max-w-40" />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              : rows && rows.length === 0 && emptyText !== undefined ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={columns.length}
+                      className="px-3.5 py-8 text-center text-xs whitespace-normal text-muted-foreground"
+                    >
+                      {emptyText || t('table.empty')}
+                    </TableCell>
+                  </TableRow>
+                )
+              : rows?.map((row) => (
+                  <TableRow
+                    key={rowKey(row)}
+                    className="border-b border-[var(--border-subtle)] transition-colors last:border-0 hover:bg-[#F9FAFB]"
+                  >
+                    {columns.map((c) => (
+                      <TableCell
+                        key={c.id}
+                        className={cn(
+                          'px-3.5 py-2.5 align-middle whitespace-normal text-foreground',
+                          c.align === 'right' && 'text-right font-mono whitespace-nowrap tabular-nums'
+                        )}
+                      >
+                        {c.cell(row)}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+          </TableBody>
+        </Table>
       </div>
-    )
+
+      {renderCard && (
+        <div className="space-y-2 md:hidden">
+          {cardsHeader}
+          <ul className="space-y-2" aria-busy={loading}>
+            {firstLoad
+              ? Array.from({ length: 3 }, (_, i) => (
+                  <li key={i}>
+                    <Skeleton className="h-20 w-full" />
+                  </li>
+                ))
+              : rows?.map((row) => <li key={rowKey(row)}>{renderCard(row)}</li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  )
+}
+
+export interface FacetedFilterOption {
+  value: string
+  label: string
+  count?: number
+}
+
+export interface FacetedFilterProps {
+  title: string
+  options: readonly FacetedFilterOption[]
+  selected: readonly string[]
+  onChange: (next: string[]) => void
+  align?: 'start' | 'end'
+  className?: string
+}
+
+/**
+ * Shadcn-style faceted multi-select filter popover button for DataTable toolbars.
+ */
+export function FacetedFilter({
+  title,
+  options,
+  selected,
+  onChange,
+  align = 'start',
+  className,
+}: FacetedFilterProps) {
+  const { t } = useT()
+  const [open, setOpen] = React.useState(false)
+
+  const toggleValue = (val: string) => {
+    if (selected.includes(val)) {
+      onChange(selected.filter((v) => v !== val))
+    } else {
+      onChange([...selected, val])
+    }
   }
 
   return (
-    <div className="overflow-x-auto rounded-md border bg-card">
-      <table className="w-full text-sm" aria-busy={loading}>
-        <caption className="sr-only">{caption}</caption>
-        <thead className="border-b bg-muted text-left text-muted-foreground">
-          <tr>
-            {columns.map((c) => (
-              <th
-                key={c.id}
-                scope="col"
-                aria-sort={c.sortKey ? (sort?.key === c.sortKey ? (sort.order === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
-                className="px-3 py-2 font-medium"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(
+            'min-h-[34px] border-dashed border-[#B8C2CE] px-2.5 text-[13px] font-medium hover:border-[#5C667A]',
+            (open || selected.length > 0) &&
+              'border-solid border-[var(--accent-border)]',
+            className
+          )}
+        >
+          <PlusCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>{title}</span>
+          {selected.length > 0 && (
+            <>
+              <Separator orientation="vertical" className="mx-0.5 h-3.5" />
+              <span
+                aria-label={t('table.selectedCount', { count: selected.length })}
+                className="inline-flex items-center rounded-sm bg-accent px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#153E70] tabular-nums"
               >
-                {c.sortKey && onSort ? (
-                  <button type="button" className="inline-flex items-center gap-1" onClick={() => toggle(c.sortKey!)}>
-                    {c.header}
-                    {sort?.key === c.sortKey &&
-                      (sort.order === 'asc' ? <ArrowUp className="size-3" aria-hidden="true" /> : <ArrowDown className="size-3" aria-hidden="true" />)}
-                  </button>
-                ) : c.actions ? (
-                  <span className="sr-only">{c.header}</span>
-                ) : (
-                  c.header
+                {selected.length}
+              </span>
+            </>
+          )}
+        </Button>
+      </PopoverTrigger>
+
+      <PopoverContent
+        align={align}
+        aria-label={t('table.filterAria', { title })}
+        className="w-[236px] p-2"
+      >
+        <div className="px-2 pt-1 pb-1.5 text-xs font-semibold text-muted-foreground">
+          {title}
+        </div>
+        <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+          {options.map((opt) => {
+            const checked = selected.includes(opt.value)
+            return (
+              <label
+                key={opt.value}
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-[13px] text-foreground hover:bg-[#F1F4F8]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={() => toggleValue(opt.value)}
+                  />
+                  <span>{opt.label}</span>
+                </span>
+                {opt.count !== undefined && (
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {opt.count}
+                  </span>
                 )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {firstLoad
-            ? Array.from({ length: skeletonRows }, (_, i) => (
-                <tr key={i} className="border-b last:border-0" data-testid="skeleton-row">
-                  {columns.map((c) => (
-                    <td key={c.id} className="px-3 py-2">
-                      <Skeleton className="h-4 w-full max-w-40" />
-                    </td>
-                  ))}
-                </tr>
-              ))
-            : rows?.map((row) => (
-                <tr key={rowKey(row)} className="border-b last:border-0 hover:bg-muted/50">
-                  {columns.map((c) => (
-                    <td key={c.id} className={c.actions ? 'px-3 py-2 text-right' : 'px-3 py-2'}>
-                      {c.cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-        </tbody>
-      </table>
-    </div>
+              </label>
+            )
+          })}
+        </div>
+        {selected.length > 0 && (
+          <>
+            <Separator className="my-1.5" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => onChange([])}
+              className="w-full justify-center text-xs font-medium"
+            >
+              {t('table.clearFilter')}
+            </Button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export interface ActiveFilterChipProps {
+  label: string
+  value: string
+  onRemove: () => void
+}
+
+/** Pill chip showing an active filter value with a remove button. */
+export function ActiveFilterChip({ label, value, onRemove }: ActiveFilterChipProps) {
+  const { t } = useT()
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-accent py-0.5 pr-1.5 pl-2.5 text-xs font-medium text-[#153E70]">
+      <span>
+        {label}: <strong className="font-semibold">{value}</strong>
+      </span>
+      <button
+        type="button"
+        aria-label={t('table.removeFilter', { label, value })}
+        onClick={onRemove}
+        className="inline-flex size-4 cursor-pointer items-center justify-center rounded-full text-[#153E70] hover:bg-[var(--accent-border)] hover:text-foreground"
+      >
+        <X className="size-3" aria-hidden="true" />
+      </button>
+    </span>
   )
 }
 
 /** Previous / next buttons for an offset-paged list. */
-export function Pager({ offset, pageSize, total, onChange }: { offset: number; pageSize: number; total: number; onChange: (offset: number) => void }) {
+export function Pager({
+  offset,
+  pageSize,
+  total,
+  onChange,
+}: {
+  offset: number
+  pageSize: number
+  total: number
+  onChange: (offset: number) => void
+}) {
+  const { t } = useT()
   if (total <= pageSize) return null
   return (
     <div className="flex gap-2">
-      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - pageSize))}>
-        Sebelumnya
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={offset === 0}
+        onClick={() => onChange(Math.max(0, offset - pageSize))}
+      >
+        {t('table.previous')}
       </Button>
-      <Button variant="outline" size="sm" disabled={offset + pageSize >= total} onClick={() => onChange(offset + pageSize)}>
-        Berikutnya
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={offset + pageSize >= total}
+        onClick={() => onChange(offset + pageSize)}
+      >
+        {t('table.next')}
       </Button>
     </div>
   )

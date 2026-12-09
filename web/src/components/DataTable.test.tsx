@@ -2,7 +2,13 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DataTable, Pager, type Column } from './DataTable'
+import { LocaleProvider } from '@/components/ui/language-toggle'
+
+import { ActiveFilterChip, DataTable, FacetedFilter, Pager, type Column } from './DataTable'
+
+afterEach(() => {
+  window.localStorage.clear()
+})
 
 interface Row {
   id: string
@@ -34,7 +40,7 @@ describe('DataTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Status' })).not.toHaveAttribute('aria-sort')
     expect(screen.queryByRole('button', { name: 'Status' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Nama' }))
-    expect(onSort).toHaveBeenCalledWith({ key: 'name', order: 'desc' })
+    expect(onSort).toHaveBeenCalledWith('name')
   })
 
   it('shows skeleton rows on the first load and keeps old rows (busy) on later loads', () => {
@@ -46,10 +52,74 @@ describe('DataTable', () => {
     expect(screen.getByText('Pompa')).toBeInTheDocument()
   })
 
-  it('says which column is the actions column to screen readers only', () => {
-    const cols: Column<Row>[] = [...columns, { id: 'act', header: 'Aksi', actions: true, cell: () => <button type="button">Ubah</button> }]
-    render(<DataTable caption="x" columns={cols} rows={rows} rowKey={(r) => r.id} />)
-    expect(screen.getByRole('columnheader', { name: 'Aksi' })).toBeInTheDocument()
+  it('renders cards next to the table when renderCard is given', () => {
+    render(<DataTable caption="x" columns={columns} rows={rows} rowKey={(r) => r.id} renderCard={(r) => <span>kartu {r.name}</span>} cardsHeader={<p>kepala kartu</p>} />)
+    expect(screen.getByText('kartu Pompa')).toBeInTheDocument()
+    expect(screen.getByText('kepala kartu')).toBeInTheDocument()
+  })
+
+  it('renders optional toolbar and activeFilters slots', async () => {
+    const onRemove = vi.fn()
+    render(
+      <DataTable
+        caption="x"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.id}
+        toolbar={<span>Bilah alat</span>}
+        activeFilters={<ActiveFilterChip label="Status" value="Aktif" onRemove={onRemove} />}
+      />
+    )
+    expect(screen.getByText('Bilah alat')).toBeInTheDocument()
+    const removeBtn = screen.getByRole('button', { name: 'Hapus filter Status Aktif' })
+    expect(removeBtn).toBeInTheDocument()
+    await userEvent.click(removeBtn)
+    expect(onRemove).toHaveBeenCalledOnce()
+  })
+})
+
+describe('FacetedFilter', () => {
+  it('opens popover, toggles options, and resets selection', async () => {
+    const onChange = vi.fn()
+    render(
+      <FacetedFilter
+        title="Status"
+        options={[
+          { value: 'AKTIF', label: 'Aktif', count: 12 },
+          { value: 'IDLE', label: 'Idle', count: 3 },
+        ]}
+        selected={['AKTIF']}
+        onChange={onChange}
+      />
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Status/i }))
+    expect(screen.getByRole('dialog', { name: 'Filter Status' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByLabelText(/Idle/i))
+    expect(onChange).toHaveBeenCalledWith(['AKTIF', 'IDLE'])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Bersihkan filter' }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+
+  it('renders English labels when locale is en', async () => {
+    window.localStorage.setItem('nonameproject.locale', 'en')
+    const onChange = vi.fn()
+    render(
+      <LocaleProvider>
+        <FacetedFilter
+          title="Status"
+          options={[{ value: 'AKTIF', label: 'Active' }]}
+          selected={['AKTIF']}
+          onChange={onChange}
+        />
+      </LocaleProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Status/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(onChange).toHaveBeenCalledWith([])
   })
 })
 
@@ -66,58 +136,17 @@ describe('Pager', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Berikutnya' }))
     expect(onChange).toHaveBeenCalledWith(25)
   })
-})
 
-/** Makes matchMedia answer for the desktop query only: `desktop` false = tablet/phone width. */
-function stubViewport(desktop: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('min-width') ? desktop : false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  }))
-}
-
-describe('DataTable below 1024px (tablet and phone)', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
-  const cols: Column<Row>[] = [
-    { id: 'name', header: 'Nama', sortKey: 'name', primary: true, cell: (r) => <strong>{r.name}</strong> },
-    { id: 'status', header: 'Status', cell: (r) => r.status },
-    { id: 'hidden', header: 'Rahasia', cardHidden: true, cell: () => 'xyz' },
-    { id: 'act', header: 'Aksi', actions: true, cell: (r) => <button type="button">Ubah {r.name}</button> },
-  ]
-
-  it('shows cards, not a table: title, label-value pairs and actions', () => {
-    stubViewport(false)
-    render(<DataTable caption="Daftar uji" columns={cols} rows={rows} rowKey={(r) => r.id} />)
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    const cards = within(screen.getByRole('list', { name: 'Daftar uji' })).getAllByRole('listitem')
-    expect(cards).toHaveLength(2)
-    expect(within(cards[0]).getByText('Pompa')).toBeInTheDocument()
-    expect(within(cards[0]).getByText('Status')).toBeInTheDocument()
-    expect(within(cards[0]).getByText('Aktif')).toBeInTheDocument()
-    expect(within(cards[0]).getByRole('button', { name: 'Ubah Pompa' })).toBeInTheDocument()
-    expect(within(cards[0]).queryByText('Rahasia')).not.toBeInTheDocument()
-  })
-
-  it('offers a sort select instead of header buttons', async () => {
-    stubViewport(false)
-    const onSort = vi.fn()
-    render(<DataTable caption="x" columns={cols} rows={rows} rowKey={(r) => r.id} sort={{ key: 'name', order: 'asc' }} onSort={onSort} />)
-    await userEvent.selectOptions(screen.getByLabelText('Urutkan'), 'name:desc')
-    expect(onSort).toHaveBeenCalledWith({ key: 'name', order: 'desc' })
-  })
-
-  it('shows skeleton cards on the first load', () => {
-    stubViewport(false)
-    render(<DataTable caption="x" columns={cols} rows={undefined} rowKey={(r) => r.id} loading />)
-    expect(screen.getAllByTestId('skeleton-card')).toHaveLength(3)
-  })
-
-  it('is a table again at desktop width', () => {
-    stubViewport(true)
-    render(<DataTable caption="x" columns={cols} rows={rows} rowKey={(r) => r.id} />)
-    expect(screen.getByRole('table')).toBeInTheDocument()
+  it('renders English pager labels when locale is en', async () => {
+    window.localStorage.setItem('nonameproject.locale', 'en')
+    const onChange = vi.fn()
+    render(
+      <LocaleProvider>
+        <Pager offset={0} pageSize={25} total={60} onChange={onChange} />
+      </LocaleProvider>
+    )
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(onChange).toHaveBeenCalledWith(25)
   })
 })

@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react'
+import { LogIn, LogOut } from 'lucide-react'
 import { ErrorResponse } from 'oidc-client-ts'
 import { useAuth } from 'react-oidc-context'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Separator } from '@/components/ui/separator'
+import { useT } from '@/i18n'
 
 import { clearPwaCaches } from '@/pwa/register'
 
@@ -18,7 +23,9 @@ export interface Me {
   employee_id: string | null
 }
 
-type MeState = { kind: 'idle' } | { kind: 'ok'; me: Me } | { kind: 'error'; message: string }
+type MeErrorKey = 'auth.error.inactive' | 'auth.error.loadFailed' | 'auth.error.unreachable'
+
+type MeState = { kind: 'idle' } | { kind: 'ok'; me: Me } | { kind: 'error'; errorKey: MeErrorKey }
 
 /** What react-oidc-context puts in auth.error. */
 type AuthError = Error & { source?: string; innerError?: unknown }
@@ -33,7 +40,18 @@ function loginFailed(err: AuthError | undefined): boolean {
   return !(inner instanceof ErrorResponse && NO_SESSION.has(inner.error ?? ''))
 }
 
-export function AccountPanel() {
+function getInitials(label: string): string {
+  const parts = label
+    .trim()
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
+export function AccountPanel({ embedded = false }: { embedded?: boolean }) {
+  const { t } = useT()
   const auth = useAuth()
   const { removeUser } = auth
   const [me, setMe] = useState<MeState>({ kind: 'idle' })
@@ -58,14 +76,14 @@ export function AccountPanel() {
           // The backend no longer accepts this token: back to the login button.
           void removeUser()
         } else if (res.status === 403) {
-          setMe({ kind: 'error', message: 'Akun Anda tidak aktif di organisasi ini. Hubungi admin.' })
+          setMe({ kind: 'error', errorKey: 'auth.error.inactive' })
         } else {
-          setMe({ kind: 'error', message: 'Akun tidak bisa dimuat. Coba lagi nanti.' })
+          setMe({ kind: 'error', errorKey: 'auth.error.loadFailed' })
         }
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setMe({ kind: 'error', message: 'Backend tidak terhubung.' })
+        setMe({ kind: 'error', errorKey: 'auth.error.unreachable' })
       })
     return () => ctrl.abort()
   }, [token, removeUser])
@@ -76,50 +94,88 @@ export function AccountPanel() {
     await auth.signoutRedirect()
   }
 
+  let body: React.ReactNode
+
   if (auth.isLoading || auth.activeNavigator) {
-    return (
+    body = (
       <p role="status" className="text-sm text-muted-foreground">
-        Memeriksa sesi…
+        {t('auth.checkingSession')}
       </p>
     )
-  }
-
-  if (!auth.isAuthenticated) {
-    return (
-      <div className="space-y-2">
+  } else if (!auth.isAuthenticated) {
+    body = (
+      <div className="space-y-3">
         {loginFailed(error) && (
-          <p role="alert" className="text-sm text-destructive">
-            Login gagal. Coba lagi.
+          <p
+            role="alert"
+            className="rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]"
+          >
+            {t('auth.loginFailed')}
           </p>
         )}
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-foreground">{t('auth.signedOutTitle')}</p>
+          <p className="text-xs text-muted-foreground">{t('auth.signedOutDescription')}</p>
+        </div>
         <Button className="w-full" onClick={() => startLogin(auth)}>
-          Masuk
+          <LogIn className="size-4" aria-hidden="true" />
+          {t('auth.signIn')}
+        </Button>
+      </div>
+    )
+  } else {
+    const fallbackUser = t('auth.fallbackUser')
+    const displayName = me.kind === 'ok' ? me.me.display_name || me.me.email || fallbackUser : fallbackUser
+    body = (
+      <div className="space-y-3">
+        <div data-testid="account">
+          {me.kind === 'ok' ? (
+            <div role="status" className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold text-primary"
+              >
+                {getInitials(displayName)}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="truncate text-sm font-semibold text-foreground">{displayName}</p>
+                {me.me.email && <p className="truncate text-xs text-muted-foreground">{me.me.email}</p>}
+                <div className="pt-0.5">
+                  <Badge variant={me.me.employee_id ? 'accent' : 'neutral'}>
+                    {me.me.employee_id ? t('auth.badge.employeeLinked') : t('auth.badge.ssoAccount')}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+          ) : me.kind === 'error' ? (
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]"
+            >
+              {t(me.errorKey)}
+            </p>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('auth.loadingAccount')}
+            </p>
+          )}
+        </div>
+        <Separator />
+        <Button className="w-full" variant="outline" size="sm" onClick={() => void logout()}>
+          <LogOut className="size-4" aria-hidden="true" />
+          {t('auth.signOut')}
         </Button>
       </div>
     )
   }
 
+  if (embedded) {
+    return body
+  }
+
   return (
-    <div className="space-y-3">
-      <div data-testid="account">
-        {me.kind === 'ok' ? (
-          <div role="status">
-            <p className="font-medium">{me.me.display_name || me.me.email || 'Pengguna'}</p>
-            {me.me.email && <p className="text-sm text-muted-foreground">{me.me.email}</p>}
-          </div>
-        ) : me.kind === 'error' ? (
-          <p role="alert" className="text-sm text-destructive">
-            {me.message}
-          </p>
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            Memuat akun…
-          </p>
-        )}
-      </div>
-      <Button className="w-full" variant="outline" onClick={() => void logout()}>
-        Keluar
-      </Button>
-    </div>
+    <Card className="py-4">
+      <CardContent className="px-4">{body}</CardContent>
+    </Card>
   )
 }

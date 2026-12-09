@@ -1,11 +1,20 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ToastProvider } from '@/components/ui/toast'
 
 import type { ImportJob } from './api'
 import { contentTypeOf, importErrorMessage } from './api'
 import { ImportsPage } from './ImportsPage'
 import { ApiError } from '@/org/api'
+
+const renderImports = () =>
+  render(
+    <ToastProvider>
+      <ImportsPage token="t" pollMs={5} />
+    </ToastProvider>,
+  )
 
 const job = (over: Partial<ImportJob> = {}): ImportJob => ({
   id: 'imp-1',
@@ -67,31 +76,41 @@ afterEach(() => {
 
 const csv = (name = 'vendor.csv') => new File(['name,roles\r\nPT A,SUPPLIER\r\n'], name, { type: 'text/csv' })
 
-async function pickAndUpload(user: ReturnType<typeof userEvent.setup>, kind: string, file = csv()) {
-  await user.selectOptions(await screen.findByLabelText('Jenis data'), kind)
-  await user.upload(screen.getByLabelText('File impor (.csv atau .xlsx)'), file)
+async function selectKind(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(await screen.findByLabelText(/^Jenis data/))
+  const option = await screen.findByRole('option', { name: label })
+  await waitFor(() => expect(option).not.toHaveAttribute('aria-disabled', 'true'))
+  await user.click(option)
+}
+
+async function pickAndUpload(user: ReturnType<typeof userEvent.setup>, kindLabelText: string, file = csv()) {
+  await selectKind(user, kindLabelText)
+  await user.upload(screen.getByLabelText(/^File impor \(\.csv atau \.xlsx\)/), file)
   await user.click(screen.getByRole('button', { name: 'Unggah dan periksa' }))
 }
 
 describe('ImportsPage', () => {
   it('offers only the kinds the user may import, and stock as not available', async () => {
+    const user = userEvent.setup()
     routes['GET /api/v1/me/permissions'] = permissions(['location.manage'], [])
-    render(<ImportsPage token="t" pollMs={5} />)
-    const select = await screen.findByLabelText('Jenis data')
-    await waitFor(() => expect(within(select).getByRole('option', { name: 'Lokasi' })).toBeEnabled())
-    expect(within(select).getByRole('option', { name: 'Aset (tanpa izin)' })).toBeDisabled()
-    expect(within(select).getByRole('option', { name: 'Vendor (tanpa izin)' })).toBeDisabled()
-    expect(within(select).getByRole('option', { name: 'Stok (menunggu modul stok)' })).toBeDisabled()
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await user.click(await screen.findByLabelText(/^Jenis data/))
+    const lokasi = await screen.findByRole('option', { name: 'Lokasi' })
+    expect(lokasi).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('option', { name: 'Aset (tanpa izin)' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('option', { name: 'Vendor (tanpa izin)' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('option', { name: 'Stok (menunggu modul stok)' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('downloads the template of the chosen kind with the token', async () => {
     const user = userEvent.setup()
     routes['GET /api/v1/import-templates/VENDOR'] = () => ({ status: 200, text: 'name,roles\r\n' })
-    render(<ImportsPage token="t" pollMs={5} />)
-    const select = await screen.findByLabelText('Jenis data')
+    renderImports()
+    await screen.findByLabelText(/^Jenis data/)
     expect(screen.getByRole('button', { name: /Unduh template/ })).toBeDisabled()
-    await waitFor(() => expect(within(select).getByRole('option', { name: 'Vendor' })).toBeEnabled())
-    await user.selectOptions(select, 'VENDOR')
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await selectKind(user, 'Vendor')
     await user.click(screen.getByRole('button', { name: /Unduh template/ }))
     await waitFor(() => expect(downloads).toEqual(['template-VENDOR.csv']))
   })
@@ -121,9 +140,9 @@ describe('ImportsPage', () => {
     routes['POST /api/v1/imports/imp-1/apply'] = json(job({ status: 'APPLYING', total_rows: 3, valid_rows: 2, error_rows: 1 }), 202)
     routes['GET /api/v1/imports/imp-1/result'] = () => ({ status: 200, text: 'nomor_baris,status\r\n' })
 
-    render(<ImportsPage token="t" pollMs={5} />)
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Vendor' })).toBeEnabled())
-    await pickAndUpload(user, 'VENDOR')
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await pickAndUpload(user, 'Vendor')
 
     // The browser sends the file straight to storage, typed by its extension.
     const create = calls.find((c) => c.key === 'POST /api/v1/imports')
@@ -160,12 +179,13 @@ describe('ImportsPage', () => {
       job({ status: 'FAILED', failure_code: 'missing_column', failure_message: 'ada kolom wajib yang tidak ada di baris pertama' }),
       202,
     )
-    render(<ImportsPage token="t" pollMs={5} />)
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Vendor' })).toBeEnabled())
-    await pickAndUpload(user, 'VENDOR')
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await pickAndUpload(user, 'Vendor')
 
-    expect(await screen.findByText('ada kolom wajib yang tidak ada di baris pertama')).toBeInTheDocument()
-    expect(screen.getByText('Gagal')).toBeInTheDocument()
+    const card = await screen.findByLabelText('Hasil pemeriksaan')
+    expect(await within(card).findByText('ada kolom wajib yang tidak ada di baris pertama')).toBeInTheDocument()
+    expect(within(card).getByText('Gagal')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Terapkan/ })).not.toBeInTheDocument()
   })
 
@@ -176,11 +196,12 @@ describe('ImportsPage', () => {
       201,
     )
     routes['PUT https://files.test/put'] = () => ({ status: 403 })
-    render(<ImportsPage token="t" pollMs={5} />)
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Vendor' })).toBeEnabled())
-    await pickAndUpload(user, 'VENDOR')
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await pickAndUpload(user, 'Vendor')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Penyimpanan menolak file ini')
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((a) => a.textContent?.includes('Penyimpanan menolak file ini'))).toBe(true)
     expect(calls.some((c) => c.key.endsWith('/validate'))).toBe(false)
   })
 
@@ -189,11 +210,47 @@ describe('ImportsPage', () => {
     const earlier = job({ id: 'imp-9', status: 'APPLIED', kind: 'ASSET', file_name: 'aset.xlsx', total_rows: 5, valid_rows: 5, applied_rows: 5 })
     routes['GET /api/v1/imports'] = json({ items: [earlier] })
     routes['GET /api/v1/imports/imp-9'] = json(earlier)
-    render(<ImportsPage token="t" pollMs={5} />)
+    renderImports()
     await user.click(await screen.findByRole('button', { name: 'Buka impor aset.xlsx' }))
     const card = await screen.findByLabelText('Hasil pemeriksaan')
     expect(within(card).getByText('Selesai')).toBeInTheDocument()
     expect(within(card).queryByRole('button', { name: /Terapkan/ })).not.toBeInTheDocument()
+  })
+
+  it('validates entity kind and file extension/size client-side before calling the API', async () => {
+    const user = userEvent.setup()
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+
+    // Submitting with neither kind nor file shows inline alerts, focuses kind, and makes no POST.
+    await user.click(screen.getByRole('button', { name: 'Unggah dan periksa' }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/imports')).toBe(false)
+    const kindTrigger = screen.getByLabelText(/^Jenis data/)
+    expect(kindTrigger).toHaveAttribute('aria-invalid', 'true')
+    expect(kindTrigger).toHaveFocus()
+    expect(screen.getByLabelText(/^File impor \(\.csv atau \.xlsx\)/)).toHaveAttribute('aria-invalid', 'true')
+
+    // Picking kind clears kind error; picking invalid extension blocks upload.
+    await selectKind(user, 'Vendor')
+    expect(kindTrigger).toHaveAttribute('aria-invalid', 'false')
+
+    const fileInput = screen.getByLabelText(/^File impor \(\.csv atau \.xlsx\)/)
+    const badExt = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.change(fileInput, { target: { files: [badExt] } })
+    await user.click(screen.getByRole('button', { name: 'Unggah dan periksa' }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/imports')).toBe(false)
+    expect(fileInput).toHaveAttribute('aria-invalid', 'true')
+    expect(fileInput).toHaveFocus()
+    expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes('Pakai file .csv atau .xlsx.'))).toBe(true)
+
+    // Oversized file (> 5 MiB) is rejected client-side.
+    const bigFile = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'big.csv', { type: 'text/csv' })
+    fireEvent.change(fileInput, { target: { files: [bigFile] } })
+    expect(fileInput).toHaveAttribute('aria-invalid', 'false')
+    await user.click(screen.getByRole('button', { name: 'Unggah dan periksa' }))
+    expect(calls.some((c) => c.key === 'POST /api/v1/imports')).toBe(false)
+    expect(fileInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes('File terlalu besar (maksimal 5 MB).'))).toBe(true)
   })
 })
 

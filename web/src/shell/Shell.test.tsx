@@ -47,9 +47,11 @@ const open = (path: string) => window.history.pushState({}, '', path)
 
 beforeEach(() => {
   signedIn = true
+  window.localStorage.removeItem('nonameproject.locale')
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.localStorage.removeItem('nonameproject.locale')
   window.history.pushState({}, '', '/')
 })
 
@@ -115,6 +117,102 @@ describe('desktop shell', () => {
     expect(window.location.pathname).toBe('/wo')
     expect(await screen.findByText('Work order belum tersedia')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'WO' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('renders canonical topbar with notification bell, account popover, and no permanent Online badge', async () => {
+    stubFetch(['asset.read', 'role.manage'])
+    render(<App />)
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    expect(await within(nav).findByRole('group', { name: 'Operasional' })).toBeInTheDocument()
+    expect(within(nav).getByRole('group', { name: 'Master & Pengaturan' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Lewati ke konten' })).toBeInTheDocument()
+
+    expect(screen.getByRole('button', { name: 'Notifikasi' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Online$/i)).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Menu akun' }))
+    expect(await screen.findByText('Alice')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
+  })
+  it('renders language toggle in header and switches between ID and EN with toast', async () => {
+    window.localStorage.removeItem('nonameproject.locale')
+    stubFetch(['asset.read'])
+    render(<App />)
+    const trigger = await screen.findByRole('button', { name: 'Pilih bahasa' })
+    expect(trigger).toHaveTextContent('ID')
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('menuitem', { name: /English/i }))
+    expect(trigger).toHaveTextContent('EN')
+    expect(document.documentElement.lang).toBe('en')
+    expect(window.localStorage.getItem('nonameproject.locale')).toBe('en')
+    expect(await screen.findByText('Language switched')).toBeInTheDocument()
+  })
+
+  it('translates sidebar navigation, header title, and Home page content to English when switching locale to EN', async () => {
+    stubFetch(['asset.read', 'wo.read', 'role.manage'])
+    open('/')
+    render(<App />)
+
+    // Verify default Indonesian labels first
+    expect(await screen.findByRole('heading', { name: 'Beranda Operasional' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Periksa ulang' })).toBeInTheDocument()
+
+    // Switch locale to EN
+    const trigger = screen.getByRole('button', { name: 'Pilih bahasa' })
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('menuitem', { name: /English/i }))
+
+    // Sidebar navigation & groups translated
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
+    expect(within(nav).getByRole('group', { name: 'Operations' })).toBeInTheDocument()
+    expect(within(nav).getByRole('group', { name: 'Master & Settings' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Assets' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Work Orders' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Roles & Access' })).toBeInTheDocument()
+
+    // Header title & skip link translated
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Home')).toBeInTheDocument()
+    expect(within(header).getByText('Operations')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Skip to content' })).toBeInTheDocument()
+
+    // Home page headings, buttons, and health badges translated
+    expect(screen.getByRole('heading', { name: 'Operations Home' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Assets' })).toBeInTheDocument()
+    expect(screen.getByText('Operational Shortcuts')).toBeInTheDocument()
+    expect(screen.getByText('Service Status')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Re-check' })).toBeInTheDocument()
+    expect(await within(screen.getByTestId('status-backend')).findByText('Active')).toBeInTheDocument()
+
+    // Account popover translated
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+  })
+
+  it('collapses and expands the desktop sidebar and persists state', async () => {
+    window.localStorage.removeItem('nonameproject.sidebarCollapsed')
+    stubFetch(['asset.read'])
+    render(<App />)
+
+    const aside = document.querySelector('aside')
+    expect(aside).toHaveAttribute('data-collapsed', 'false')
+
+    const collapseBtn = await screen.findByRole('button', { name: 'Ciutkan sidebar' })
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(collapseBtn)
+
+    expect(aside).toHaveAttribute('data-collapsed', 'true')
+    expect(window.localStorage.getItem('nonameproject.sidebarCollapsed')).toBe('true')
+    const expandBtn = screen.getByRole('button', { name: 'Perluas sidebar' })
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false')
+
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    await userEvent.hover(within(nav).getByRole('link', { name: 'Aset' }))
+    expect(await screen.findByRole('tooltip', { name: 'Aset' })).toBeInTheDocument()
+
+    await userEvent.click(expandBtn)
+    expect(aside).toHaveAttribute('data-collapsed', 'false')
+    expect(window.localStorage.getItem('nonameproject.sidebarCollapsed')).toBe('false')
   })
 })
 

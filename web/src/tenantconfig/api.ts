@@ -1,6 +1,7 @@
 // Client for the tenant configuration: /api/v1/asset-code-format,
 // /asset-conditions and /failure-codes (docs/konfigurasi-tenant.md).
 
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
 
 export interface AssetCodeFormat {
@@ -84,32 +85,55 @@ export const configApi = {
   deleteFailureCode: (t: string, f: FailureCode) => call<void>(t, 'DELETE', one(failures, f.id)),
 }
 
-const fieldTexts: Record<string, Record<string, string>> = {
+const fieldTexts: Record<string, Record<string, { id: string; en: string }>> = {
   format: {
-    required: 'Format wajib diisi.',
-    too_long: 'Maksimal 60 karakter.',
-    invalid_characters: 'Hanya huruf, angka, titik, minus, garis miring, dan token dalam kurung kurawal.',
-    unknown_token: 'Token tidak dikenal. Pakai {SITE}, {KATEGORI}, dan {NO}.',
-    unbalanced_braces: 'Kurung kurawal tidak berpasangan.',
-    number_required: 'Format harus memuat {NO} (nomor urut) satu kali.',
-    number_repeated: '{NO} hanya boleh sekali.',
-    code_too_long: 'Kode yang dihasilkan terlalu panjang.',
+    required: { id: 'Format wajib diisi.', en: 'Format is required.' },
+    too_long: { id: 'Maksimal 60 karakter.', en: 'Maximum 60 characters.' },
+    invalid_characters: {
+      id: 'Hanya huruf, angka, titik, minus, garis miring, dan token dalam kurung kurawal.',
+      en: 'Only letters, numbers, dots, hyphens, slashes, and brace tokens are allowed.',
+    },
+    unknown_token: {
+      id: 'Token tidak dikenal. Pakai {SITE}, {KATEGORI}, dan {NO}.',
+      en: 'Unknown token. Use {SITE}, {KATEGORI}, and {NO}.',
+    },
+    unbalanced_braces: { id: 'Kurung kurawal tidak berpasangan.', en: 'Unbalanced braces.' },
+    number_required: {
+      id: 'Format harus memuat {NO} (nomor urut) satu kali.',
+      en: 'Format must include {NO} (running number) once.',
+    },
+    number_repeated: { id: '{NO} hanya boleh sekali.', en: '{NO} may only appear once.' },
+    code_too_long: { id: 'Kode yang dihasilkan terlalu panjang.', en: 'Generated code is too long.' },
   },
-  no_width: { out_of_range: 'Panjang nomor 1 sampai 10 digit.', required: 'Panjang nomor wajib diisi.' },
-  site_code: { invalid_format: 'Kode site tidak valid.' },
-  category_code: { invalid_format: 'Kode kategori tidak valid.' },
+  no_width: {
+    out_of_range: { id: 'Panjang nomor 1 sampai 10 digit.', en: 'Number width must be between 1 and 10 digits.' },
+    required: { id: 'Panjang nomor wajib diisi.', en: 'Number width is required.' },
+  },
+  site_code: { invalid_format: { id: 'Kode site tidak valid.', en: 'Invalid site code.' } },
+  category_code: { invalid_format: { id: 'Kode kategori tidak valid.', en: 'Invalid category code.' } },
   code: {
-    taken: 'Kode ini sudah dipakai.',
-    invalid_format: 'Pakai huruf, angka, titik, minus, atau garis bawah (maks. 30; kondisi: huruf besar, angka, garis bawah).',
+    taken: { id: 'Kode ini sudah dipakai.', en: 'This code is already in use.' },
+    invalid_format: {
+      id: 'Pakai huruf, angka, minus, atau garis bawah, diawali huruf atau angka.',
+      en: 'Use letters, numbers, hyphens, or underscores, starting with a letter or number.',
+    },
   },
-  severity: { out_of_range: 'Angka 0 sampai 100.', required: 'Tingkat keparahan wajib diisi.' },
-  name: { too_long: 'Nama terlalu panjang.' },
+  severity: {
+    out_of_range: { id: 'Angka 0 sampai 100.', en: 'Must be an integer from 0 to 100.' },
+    required: { id: 'Tingkat keparahan wajib diisi.', en: 'Severity level is required.' },
+  },
+  name: { too_long: { id: 'Nama terlalu panjang.', en: 'Name is too long.' } },
+  parent_id: {
+    required: { id: 'Induk gejala wajib dipilih untuk penyebab.', en: 'Parent symptom is required for a cause.' },
+  },
 }
 
-/** Text for a field error where the default (about codes) does not fit. */
-export function configFieldMessage(field: string, code: string | undefined): string | undefined {
+/** Localized text for a field error where the default (about codes) does not fit. */
+export function configFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
-  return fieldTexts[field]?.[code] ?? fieldMessage(code)
+  const entry = fieldTexts[field]?.[code]
+  if (entry) return locale === 'en' ? entry.en : entry.id
+  return fieldMessage(code, locale)
 }
 
 export function configErrorMessage(err: unknown): string {
