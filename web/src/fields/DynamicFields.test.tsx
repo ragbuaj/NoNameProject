@@ -67,6 +67,16 @@ describe('DynamicFields', () => {
     await user.click(trigger)
     expect(screen.getByRole('option', { name: 'Gas (pilihan lama)' })).toBeInTheDocument()
   })
+
+  it('marks an invalid date picker trigger with aria-invalid and aria-describedby', () => {
+    render(<DynamicFields defs={defs} values={{}} errors={{ stnk_until: 'required' }} onChange={() => {}} />)
+    const trigger = screen.getByLabelText(/^STNK/)
+    expect(trigger).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = trigger.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    const errEl = document.getElementById(describedBy!)
+    expect(errEl).toHaveTextContent('Wajib diisi.')
+  })
 })
 
 describe('values', () => {

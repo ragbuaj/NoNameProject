@@ -23,7 +23,8 @@ const vehicle: Category = {
   fields: [{ key: 'chassis_no', label: 'No. Rangka', type: 'text', required: true }],
 }
 
-type Handler = (body: unknown) => { status: number; body?: unknown }
+type Reply = { status: number; body?: unknown }
+type Handler = (body: unknown) => Reply | Promise<Reply>
 
 let routes: Record<string, Handler>
 let calls: { key: string; body: unknown }[]
@@ -45,7 +46,7 @@ beforeEach(() => {
       const key = `${init.method ?? 'GET'} ${input.toString()}`
       const body = init.body ? JSON.parse(String(init.body)) : undefined
       calls.push({ key, body })
-      const r = routes[key]?.(body) ?? { status: 404, body: { error: 'not_found' } }
+      const r = (await routes[key]?.(body)) ?? { status: 404, body: { error: 'not_found' } }
       return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status })
     }),
   )
@@ -197,5 +198,35 @@ describe('CategoriesPage', () => {
     expect(within(form).getByLabelText(/^Label/)).toHaveAttribute('aria-invalid', 'true')
     expect(within(form).getByLabelText(/^Label/)).toHaveFocus()
     expect(within(form).getByLabelText(/^Pilihan/)).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('does not let a late save replace a category selected after closing the dialog', async () => {
+    const user = userEvent.setup()
+    const other: Category = { ...vehicle, id: 'cat-2', code: 'IT', name: 'Perangkat IT' }
+    let releaseSave!: () => void
+    routes['GET /api/v1/asset-categories'] = () => ({ status: 200, body: { items: [vehicle, other] } })
+    routes['PUT /api/v1/asset-categories/cat-1'] = async () => {
+      await new Promise<void>((resolve) => {
+        releaseSave = resolve
+      })
+      return { status: 200, body: { ...vehicle, name: 'Kendaraan Dinas', version: 5 } }
+    }
+    renderCategories()
+
+    await user.click(await screen.findByText('Kendaraan'))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
+    const form = screen.getByRole('form', { name: 'Ubah kategori' })
+    await user.clear(within(form).getByLabelText(/^Nama/))
+    await user.type(within(form).getByLabelText(/^Nama/), 'Kendaraan Dinas')
+    await user.click(within(form).getByRole('button', { name: 'Simpan' }))
+
+    // Close the dialog while save is in flight and pick another category.
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByText('Perangkat IT'))
+    expect(screen.getByRole('button', { name: /Perangkat IT/ })).toHaveAttribute('aria-current', 'true')
+
+    releaseSave()
+    expect(await screen.findByText('Kategori "Kendaraan Dinas" disimpan.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Perangkat IT/ })).toHaveAttribute('aria-current', 'true')
   })
 })

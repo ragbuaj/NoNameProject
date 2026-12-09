@@ -268,6 +268,8 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
   const nameOf = (rows: { id: string; name: string }[], id: string) => rows.find((r) => r.id === id)?.name ?? '—'
   const loading = !list || list.key !== key
 
+  const hasLocalFacet = accountFacet.length === 1 || handoverFacet.includes('needs_handover')
+
   const visibleRows = useMemo(() => {
     if (!list) return undefined
     return list.items.filter((e) => {
@@ -282,6 +284,28 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       return true
     })
   }, [list, accountFacet, handoverFacet])
+
+  const shouldAutoLoadNext =
+    !loading && hasLocalFacet && Boolean(list?.next) && !list?.error && (visibleRows?.length ?? 0) === 0
+
+  useEffect(() => {
+    if (!shouldAutoLoadNext || !list?.next) return
+    const from = list
+    const ctrl = new AbortController()
+    employeeApi
+      .list(getToken(), filter, from.next, ctrl.signal)
+      .then((p) => {
+        setList((cur) =>
+          cur === from ? { key: from.key, items: [...from.items, ...p.items], next: p.next_cursor, error: null } : cur,
+        )
+      })
+      .catch((err: unknown) => {
+        if (!isAbort(err)) {
+          setList((cur) => (cur === from ? { ...from, error: employeeErrorMessage(err) } : cur))
+        }
+      })
+    return () => ctrl.abort()
+  }, [shouldAutoLoadNext, list, filter, getToken])
 
   const columns: Column<Employee>[] = [
     {
@@ -488,20 +512,25 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
         columns={columns}
         rows={visibleRows}
         rowKey={(e) => e.id}
-        loading={loading}
+        loading={loading || shouldAutoLoadNext}
         toolbar={toolbar}
         activeFilters={activeFilters}
       />
       <p role="status" className="text-sm text-muted-foreground">
-        {loading
+        {loading || shouldAutoLoadNext
           ? t('common.loading')
           : (visibleRows?.length ?? 0) === 0 && !list.error
             ? l('Tidak ada pegawai yang cocok.', 'No matching employees.')
             : ''}
       </p>
       {!loading && list.next && (
-        <Button variant="outline" size="sm" disabled={loadingFor === list} onClick={() => void loadMore()}>
-          {loadingFor === list ? t('common.loading') : t('master.loadMore')}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={loadingFor === list || shouldAutoLoadNext}
+          onClick={() => void loadMore()}
+        >
+          {loadingFor === list || shouldAutoLoadNext ? t('common.loading') : t('master.loadMore')}
         </Button>
       )}
 

@@ -83,20 +83,26 @@ export function CategoriesPage({ token }: { token: string }) {
   }
 
   const closeDialog = () => {
+    seqRef.current += 1
     setDialog(null)
   }
 
-  // A late answer must not take over a dialog opened after the request went.
+  const selectCategory = (id: string) => {
+    seqRef.current += 1
+    setSelectedId(id)
+  }
+
+  // A late answer must not take over a dialog opened or category picked after the request went.
   const finish = (seq: number, saved: Category | null, text: string) => {
     if (seqRef.current === seq) {
       setDialog(null)
-    }
-    if (saved) {
-      setSelectedId(saved.id)
-      setLastSaved(saved)
-    } else {
-      setSelectedId(null)
-      setLastSaved(null)
+      if (saved) {
+        setSelectedId(saved.id)
+        setLastSaved(saved)
+      } else {
+        setSelectedId(null)
+        setLastSaved(null)
+      }
     }
     toast({ title: text, variant: 'success' })
     reload()
@@ -174,7 +180,7 @@ export function CategoriesPage({ token }: { token: string }) {
                         aria-current={selected?.id === c.id ? 'true' : undefined}
                         className="flex w-full cursor-pointer flex-col gap-1 rounded-md border border-transparent px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted aria-[current=true]:border-[var(--accent-border)] aria-[current=true]:bg-accent aria-[current=true]:font-medium"
                         onClick={() => {
-                          setSelectedId(c.id)
+                          selectCategory(c.id)
                         }}
                       >
                         <span className="flex w-full items-center justify-between gap-2">

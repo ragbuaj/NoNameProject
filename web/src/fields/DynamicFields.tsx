@@ -146,6 +146,9 @@ export function DynamicFields({ defs, values, onChange, errors = {}, disabled }:
                   return (
                     <DatePicker
                       id={p.id}
+                      aria-invalid={p['aria-invalid']}
+                      aria-describedby={p['aria-describedby']}
+                      aria-required={def.required || undefined}
                       value={value}
                       onChange={set}
                       disabled={disabled}

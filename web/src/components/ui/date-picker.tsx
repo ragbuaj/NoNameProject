@@ -113,6 +113,9 @@ export interface DatePickerProps {
   disabled?: boolean
   id?: string
   ariaLabel?: string
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
+  'aria-required'?: boolean
   className?: string
   /** Inclusive lower bound in `YYYY-MM-DD` format. */
   minDate?: string
@@ -128,6 +131,9 @@ export function DatePicker({
   disabled = false,
   id,
   ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  'aria-required': ariaRequired,
   className,
   minDate,
   maxDate,
@@ -197,8 +203,11 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+          aria-required={ariaRequired}
           className={cn(
-            'w-full justify-between px-3 font-normal',
+            'w-full justify-between px-3 font-normal aria-invalid:border-destructive aria-invalid:ring-destructive/20',
             !formatted && 'text-muted-foreground',
             open && 'border-primary ring-[3px] ring-accent',
             className

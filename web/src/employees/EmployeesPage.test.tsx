@@ -219,4 +219,28 @@ describe('EmployeesPage', () => {
     await user.click(await screen.findByRole('option', { name: 'Budi · budi@example.test' }))
     expect(select).not.toHaveAttribute('aria-invalid', 'true')
   })
+
+  it('auto-loads later pages when account facet finds no matches on page 1', async () => {
+    const user = userEvent.setup()
+    const linkedEmp: Employee = {
+      ...budi,
+      id: 'e-2',
+      employee_no: '2020/002',
+      name: 'Dewi Contoh',
+      user: { id: 'u-2', email: 'dewi@example.test', display_name: 'Dewi' },
+    }
+    routes['GET /api/v1/employees?active=true'] = () => ({ status: 200, body: { items: [budi], next_cursor: 'p2' } })
+    routes['GET /api/v1/employees?active=true&cursor=p2'] = () => ({
+      status: 200,
+      body: { items: [linkedEmp], next_cursor: null },
+    })
+    renderEmployees()
+    expect(await screen.findByText('Budi Contoh')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Tautan akun/i }))
+    await user.click(await screen.findByRole('checkbox', { name: 'Tertaut' }))
+
+    expect(await screen.findByText('Dewi Contoh')).toBeInTheDocument()
+    expect(screen.queryByText('Tidak ada pegawai yang cocok.')).not.toBeInTheDocument()
+  })
 })
