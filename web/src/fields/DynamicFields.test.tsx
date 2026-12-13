@@ -37,22 +37,71 @@ describe('DynamicFields', () => {
     const user = userEvent.setup()
     render(<Harness />)
 
-    await user.type(screen.getByLabelText('No. Rangka (wajib)'), 'MH1')
-    await user.type(screen.getByLabelText('Isi silinder'), '149,5')
-    await user.selectOptions(screen.getByLabelText('BBM'), 'Solar')
-    await user.selectOptions(screen.getByLabelText('Asuransi (wajib)'), 'Tidak')
+    const chassis = screen.getByLabelText(/^No\. Rangka/)
+    expect(chassis).toHaveAttribute('aria-required', 'true')
+    await user.type(chassis, 'MH1')
+    const engineCc = screen.getByLabelText(/^Isi silinder/)
+    expect(engineCc).not.toHaveAttribute('aria-required')
+    await user.type(engineCc, '149,5')
+    await user.click(screen.getByLabelText(/^BBM/))
+    await user.click(screen.getByRole('option', { name: 'Solar' }))
+    const insured = screen.getByLabelText(/^Asuransi/)
+    expect(insured).toHaveAttribute('aria-required', 'true')
+    await user.click(insured)
+    await user.click(screen.getByRole('option', { name: 'Tidak' }))
 
-    expect(screen.getByLabelText('STNK')).toHaveAttribute('type', 'date')
+    const dateButton = screen.getByLabelText(/^STNK/)
+    expect(dateButton).toHaveAttribute('type', 'button')
+    expect(dateButton).toHaveTextContent('Pilih tanggal')
     expect(screen.queryByLabelText(/Kode lama/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Isi silinder')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByLabelText('Isi silinder')).toHaveAccessibleDescription(/tanpa pemisah ribuan/)
+    expect(screen.getByLabelText(/^Isi silinder/)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Isi silinder/)).toHaveAccessibleDescription(/tanpa pemisah ribuan/)
     expect(toStoredValues(defs, latest)).toEqual({ chassis_no: 'MH1', engine_cc: 149.5, fuel: 'Solar', insured: false })
   })
 
-  it('keeps a stored option that was removed since', () => {
+  it('keeps a stored option that was removed since', async () => {
+    const user = userEvent.setup()
     render(<Harness initial={{ fuel: 'Gas' }} />)
-    expect(screen.getByLabelText('BBM')).toHaveValue('Gas')
+    const trigger = screen.getByLabelText(/^BBM/)
+    expect(trigger).toHaveTextContent('Gas (pilihan lama)')
+    await user.click(trigger)
     expect(screen.getByRole('option', { name: 'Gas (pilihan lama)' })).toBeInTheDocument()
+  })
+
+  it('marks an invalid date picker trigger with aria-invalid and aria-describedby', () => {
+    render(<DynamicFields defs={defs} values={{}} errors={{ stnk_until: 'required' }} onChange={() => {}} />)
+    const trigger = screen.getByLabelText(/^STNK/)
+    expect(trigger).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = trigger.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    const errEl = document.getElementById(describedBy!)
+    expect(errEl).toHaveTextContent('Wajib diisi.')
+  })
+
+  it('allows selecting a choice option literally named __none__', async () => {
+    const user = userEvent.setup()
+    const customDefs: FieldDef[] = [
+      { key: 'code', label: 'Kode khusus', type: 'choice', required: false, options: ['__none__', 'A'] },
+    ]
+    let picked: FormValues = {}
+    function CustomHarness() {
+      const [values, setValues] = useState<FormValues>({})
+      return (
+        <DynamicFields
+          defs={customDefs}
+          values={values}
+          errors={{}}
+          onChange={(v) => {
+            picked = v
+            setValues(v)
+          }}
+        />
+      )
+    }
+    render(<CustomHarness />)
+    await user.click(screen.getByLabelText(/^Kode khusus/))
+    await user.click(screen.getByRole('option', { name: '__none__' }))
+    expect(picked.code).toBe('__none__')
   })
 })
 

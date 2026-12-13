@@ -2,6 +2,8 @@
 // /departments). Every call carries the access token from memory; the
 // backend takes the tenant from that token.
 
+import type { Locale } from '@/i18n'
+
 export interface Company {
   id: string
   code: string
@@ -114,22 +116,30 @@ export const orgApi = {
   deleteDepartment: (t: string, d: Department) => call<void>(t, 'DELETE', `/api/v1/departments/${q(d.id)}`),
 }
 
-const fieldText: Record<string, string> = {
-  required: 'Wajib diisi.',
-  invalid_format: 'Hanya huruf, angka, titik, minus, dan garis bawah (maks. 50), diawali huruf atau angka.',
-  too_long: 'Maksimal 200 karakter.',
-  invalid_characters: 'Mengandung karakter yang tidak diizinkan.',
-  taken: 'Kode ini sudah dipakai.',
-  not_found: 'Tidak ditemukan.',
-  cycle: 'Induk tidak valid: tidak bisa dipindah ke bawah dirinya sendiri atau bawahannya.',
-  too_deep: 'Pohon lokasi maksimal 16 tingkat.',
-  invalid: 'Isian tidak valid.',
+const fieldText: Record<string, { id: string; en: string }> = {
+  required: { id: 'Wajib diisi.', en: 'Required.' },
+  invalid_format: {
+    id: 'Hanya huruf, angka, titik, minus, dan garis bawah (maks. 50), diawali huruf atau angka.',
+    en: 'Letters, numbers, dots, hyphens, and underscores only (max 50), starting with a letter or number.',
+  },
+  too_long: { id: 'Maksimal 200 karakter.', en: 'Maximum 200 characters.' },
+  invalid_characters: { id: 'Mengandung karakter yang tidak diizinkan.', en: 'Contains disallowed characters.' },
+  taken: { id: 'Kode ini sudah dipakai.', en: 'This code is already in use.' },
+  not_found: { id: 'Tidak ditemukan.', en: 'Not found.' },
+  cycle: {
+    id: 'Induk tidak valid: tidak bisa dipindah ke bawah dirinya sendiri atau bawahannya.',
+    en: 'Invalid parent: cannot move under itself or its descendants.',
+  },
+  too_deep: { id: 'Pohon lokasi maksimal 16 tingkat.', en: 'Location tree cannot exceed 16 levels.' },
+  invalid: { id: 'Isian tidak valid.', en: 'Invalid value.' },
 }
 
-/** Indonesian text for a field error code from the API. */
-export function fieldMessage(code: string | undefined): string | undefined {
+/** Localized text for a field error code from the API or client validation. */
+export function fieldMessage(code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
-  return fieldText[code] ?? 'Isian tidak valid.'
+  const entry = fieldText[code]
+  if (entry) return locale === 'en' ? entry.en : entry.id
+  return locale === 'en' ? 'Invalid value.' : 'Isian tidak valid.'
 }
 
 /** Indonesian text for an error that is not about one field. */

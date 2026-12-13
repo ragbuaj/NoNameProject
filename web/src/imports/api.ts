@@ -2,6 +2,7 @@
 // be personal data: the browser sends the file straight to storage and keeps
 // only counts and row numbers; nothing of the file is kept in memory here.
 
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage } from '@/org/api'
 
 export type ImportKind = 'ASSET' | 'LOCATION' | 'EMPLOYEE' | 'VENDOR'
@@ -11,6 +12,17 @@ export const kindLabels: Record<ImportKind, string> = {
   LOCATION: 'Lokasi',
   EMPLOYEE: 'Pegawai',
   VENDOR: 'Vendor',
+}
+
+const kindLabelsEn: Record<ImportKind, string> = {
+  ASSET: 'Assets',
+  LOCATION: 'Locations',
+  EMPLOYEE: 'Employees',
+  VENDOR: 'Vendors',
+}
+
+export function kindLabel(kind: ImportKind, locale: Locale = 'id'): string {
+  return locale === 'en' ? kindLabelsEn[kind] : kindLabels[kind]
 }
 
 /** The permission that lets someone import a kind, as the server decides it. */
@@ -30,6 +42,19 @@ export const statusLabels: Record<ImportStatus, string> = {
   APPLYING: 'Menerapkan…',
   APPLIED: 'Selesai',
   FAILED: 'Gagal',
+}
+
+const statusLabelsEn: Record<ImportStatus, string> = {
+  UPLOADING: 'Waiting for file',
+  VALIDATING: 'Validating…',
+  VALIDATED: 'Ready to apply',
+  APPLYING: 'Applying…',
+  APPLIED: 'Completed',
+  FAILED: 'Failed',
+}
+
+export function statusLabel(status: ImportStatus, locale: Locale = 'id'): string {
+  return locale === 'en' ? statusLabelsEn[status] : statusLabels[status]
 }
 
 export interface ImportJob {
@@ -154,26 +179,54 @@ const fileProblems: Record<string, string> = {
   extension_mismatch: 'Pakai file .csv atau .xlsx.',
 }
 
-export function importErrorMessage(err: unknown): string {
+const fileProblemsEn: Record<string, string> = {
+  too_large: 'File is too large (maximum 5 MB).',
+  too_many_rows: 'Too many rows (maximum 2,000).',
+  extension_mismatch: 'Use a .csv or .xlsx file.',
+}
+
+export function importErrorMessage(err: unknown, locale: Locale = 'id'): string {
   if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'upload_failed':
-        return 'Penyimpanan menolak file ini. Coba unggah ulang.'
-      case 'wrong_state':
-        return 'Status impor sudah berubah. Muat ulang halaman ini.'
-      case 'has_errors':
-        return 'Masih ada baris yang salah. Perbaiki file, atau pilih untuk melewati baris yang salah.'
-      case 'nothing_to_apply':
-        return 'Tidak ada baris yang benar untuk diterapkan.'
-      case 'busy':
-        return 'Server sedang sibuk. Coba lagi sebentar.'
-      case 'file_invalid':
-        return fileProblems[err.fields.file ?? ''] ?? 'File tidak bisa dibaca. Pakai template dan format .csv atau .xlsx.'
-      case 'validation_failed':
-        if (err.fields.kind === 'not_available_yet') return 'Impor stok menunggu modul stok.'
-        if (err.fields.size) return 'File kosong atau lebih dari 5 MB.'
-        if (err.fields.file_name || err.fields.content_type) return fileProblems.extension_mismatch
-        return 'Periksa kembali file yang dipilih.'
+    if (locale === 'en') {
+      switch (err.code) {
+        case 'upload_failed':
+          return 'Storage rejected this file. Please try uploading again.'
+        case 'wrong_state':
+          return 'Import status has changed. Please reload this page.'
+        case 'has_errors':
+          return 'There are still invalid rows. Fix the file, or choose to skip invalid rows.'
+        case 'nothing_to_apply':
+          return 'There are no valid rows to apply.'
+        case 'busy':
+          return 'Server is busy. Please try again shortly.'
+        case 'file_invalid':
+          return fileProblemsEn[err.fields.file ?? ''] ?? 'File could not be read. Use the template in .csv or .xlsx format.'
+        case 'validation_failed':
+          if (err.fields.kind === 'not_available_yet') return 'Stock import is awaiting the stock module.'
+          if (err.fields.size) return 'File is empty or exceeds 5 MB.'
+          if (err.fields.file_name || err.fields.content_type) return fileProblemsEn.extension_mismatch
+          return 'Please review the selected file.'
+      }
+    } else {
+      switch (err.code) {
+        case 'upload_failed':
+          return 'Penyimpanan menolak file ini. Coba unggah ulang.'
+        case 'wrong_state':
+          return 'Status impor sudah berubah. Muat ulang halaman ini.'
+        case 'has_errors':
+          return 'Masih ada baris yang salah. Perbaiki file, atau pilih untuk melewati baris yang salah.'
+        case 'nothing_to_apply':
+          return 'Tidak ada baris yang benar untuk diterapkan.'
+        case 'busy':
+          return 'Server sedang sibuk. Coba lagi sebentar.'
+        case 'file_invalid':
+          return fileProblems[err.fields.file ?? ''] ?? 'File tidak bisa dibaca. Pakai template dan format .csv atau .xlsx.'
+        case 'validation_failed':
+          if (err.fields.kind === 'not_available_yet') return 'Impor stok menunggu modul stok.'
+          if (err.fields.size) return 'File kosong atau lebih dari 5 MB.'
+          if (err.fields.file_name || err.fields.content_type) return fileProblems.extension_mismatch
+          return 'Periksa kembali file yang dipilih.'
+      }
     }
   }
   return errorMessage(err)

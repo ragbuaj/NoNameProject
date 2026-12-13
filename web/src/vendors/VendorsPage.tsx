@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 
+import { ActiveFilterChip, DataTable, FacetedFilter, type Column } from '@/components/DataTable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { RowActionsMenu } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { formatStatusLabel, statusBadgeVariant } from '@/components/ui/status'
+import { useToast } from '@/components/ui/toast'
 import { employeeApi } from '@/employees/api'
+import { useT } from '@/i18n'
 import { ApiError } from '@/org/api'
-import { inputClass } from '@/org/form'
 
-import { DataTable, type Column } from '@/components/DataTable'
-import { FilterBar, FilterField, type FilterChip } from '@/components/FilterBar'
-import { FormDialog } from '@/components/Overlay'
-import { roleLabels, vendorApi, vendorErrorMessage, type Vendor, type VendorFilter, type VendorInput } from './api'
+import { vendorApi, vendorErrorMessage, type Vendor, type VendorFilter, type VendorInput, type VendorRole } from './api'
 import { VendorForm } from './VendorForm'
 
 const SEARCH_DELAY_MS = 300
@@ -24,8 +28,11 @@ interface ListState {
   error: string | null
 }
 
+type RoleFacetValue = VendorRole | 'BOTH'
+
 /** Master data → Vendor: the list, and the form for whoever may change it. */
 export function VendorsPage({ token }: { token: string }) {
+  const { locale, t, l } = useT()
   // Calls read the latest access token through getToken, which never changes
   // identity, so a token renewal does not refetch or reset the open form.
   const tokenRef = useRef(token)
@@ -34,9 +41,38 @@ export function VendorsPage({ token }: { token: string }) {
   }, [token])
   const getToken = useCallback(() => tokenRef.current, [])
 
+  const roleFacetLabel: Record<RoleFacetValue, string> = useMemo(
+    () => ({
+      SUPPLIER: t('master.vendor.role.SUPPLIER'),
+      SERVICE: t('master.vendor.role.SERVICE'),
+      BOTH: t('master.vendor.role.BOTH'),
+    }),
+    [t],
+  )
+
+  const roleFacetOptions = useMemo(
+    () => [
+      { value: 'SUPPLIER', label: roleFacetLabel.SUPPLIER },
+      { value: 'SERVICE', label: roleFacetLabel.SERVICE },
+      { value: 'BOTH', label: roleFacetLabel.BOTH },
+    ],
+    [roleFacetLabel],
+  )
+
+  const statusOptions = useMemo(
+    () => [
+      { value: 'true', label: formatStatusLabel('AKTIF', locale) },
+      { value: 'false', label: formatStatusLabel('NONAKTIF', locale) },
+    ],
+    [locale],
+  )
+
+  const { toast } = useToast()
   const [canManage, setCanManage] = useState(false)
   const [permError, setPermError] = useState<string | null>(null)
   const [filter, setFilter] = useState<VendorFilter>({ role: '', active: 'true', query: '' })
+  const [roleFacet, setRoleFacet] = useState<RoleFacetValue[]>([])
+  const [statusFacet, setStatusFacet] = useState<string[]>(['true'])
   const [search, setSearch] = useState('')
   const [reload, setReload] = useState(0)
   const [list, setList] = useState<ListState | null>(null)
@@ -46,9 +82,9 @@ export function VendorsPage({ token }: { token: string }) {
   // response cannot take over a form opened after the request was sent.
   const [open, setOpen] = useState<{ seq: number; target: Vendor | 'new' } | null>(null)
   const [notice, setNotice] = useState('')
+  const [modalNotice, setModalNotice] = useState('')
   const seqRef = useRef(0)
-  const addRef = useRef<HTMLButtonElement>(null)
-  const openerRef = useRef<HTMLElement | null>(null)
+  const searchId = useId()
   const key = JSON.stringify([filter, reload])
 
   // Only decides what to show; the server checks every write.
@@ -82,6 +118,27 @@ export function VendorsPage({ token }: { token: string }) {
     return () => ctrl.abort()
   }, [getToken, filter, key])
 
+  const handleRoleChange = (next: string[]) => {
+    const typed = next as RoleFacetValue[]
+    setRoleFacet(typed)
+    const serverRole: VendorFilter['role'] =
+      typed.length === 1 && (typed[0] === 'SUPPLIER' || typed[0] === 'SERVICE') ? typed[0] : ''
+    setFilter((f) => (f.role === serverRole ? f : { ...f, role: serverRole }))
+  }
+
+  const handleStatusChange = (next: string[]) => {
+    setStatusFacet(next)
+    const active: VendorFilter['active'] = next.length === 1 ? (next[0] as 'true' | 'false') : ''
+    setFilter((f) => (f.active === active ? f : { ...f, active }))
+  }
+
+  const resetAllFilters = () => {
+    setSearch('')
+    setRoleFacet([])
+    setStatusFacet(['true'])
+    setFilter({ role: '', active: 'true', query: '' })
+  }
+
   const loadMore = async () => {
     if (!list?.next) return
     const from = list
@@ -101,28 +158,22 @@ export function VendorsPage({ token }: { token: string }) {
   const show = (target: Vendor | 'new' | null) => {
     seqRef.current += 1
     setNotice('')
+    setModalNotice('')
     setOpen(target === null ? null : { seq: seqRef.current, target })
   }
 
-  /** Opens a form from a click, remembering where to put the focus back. */
   const openForm = (target: Vendor | 'new') => {
-    openerRef.current = document.activeElement as HTMLElement | null
     show(target)
   }
 
   const close = () => {
     show(null)
-    // The row may be gone after a reload.
-    const opener = openerRef.current
-    const target = opener?.isConnected ? opener : addRef.current
-    target?.focus()
   }
 
-  /** After a write: update the form that asked for it, and reload the list. */
-  const finish = (seq: number, saved: Vendor | null, text: string) => {
+  /** After a write: close the dialog that asked for it, and reload the list. */
+  const finish = (seq: number, text: string) => {
     if (seqRef.current === seq) {
-      show(saved)
-      if (!saved) addRef.current?.focus()
+      show(null)
     }
     setNotice(text)
     setReload((n) => n + 1)
@@ -130,164 +181,323 @@ export function VendorsPage({ token }: { token: string }) {
 
   // The form shows its own errors. A stale record is refetched, and a failure
   // of a form that is no longer open is reported on the page.
-  const attemptWrite = async (seq: number, name: string, target: Vendor | null, write: () => Promise<void>) => {
+  const attemptWrite = async (
+    seq: number,
+    name: string,
+    target: Vendor | null,
+    errorTitle: string,
+    write: () => Promise<void>,
+  ) => {
     try {
       await write()
     } catch (err) {
+      const msg = vendorErrorMessage(err)
+      toast({ title: errorTitle, description: msg, variant: 'danger' })
       if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) {
         setReload((n) => n + 1)
         if (target && err.code === 'version_conflict') {
           const fresh = await vendorApi.get(getToken(), target.id).catch(() => null)
           if (fresh && seqRef.current === seq) {
             show(fresh)
-            setNotice('Data sudah diubah orang lain; isian dimuat ulang.')
+            setModalNotice(t('master.staleReloaded'))
             return
           }
         }
       }
-      if (seqRef.current !== seq) setNotice(`Vendor "${name}" gagal disimpan. ${vendorErrorMessage(err)}`)
+      if (seqRef.current !== seq) {
+        setNotice(l(`Vendor "${name}" gagal disimpan. ${msg}`, `Failed to save vendor "${name}". ${msg}`))
+      }
       throw err
     }
   }
 
   const submit = (seq: number, target: Vendor | null, input: VendorInput) =>
-    attemptWrite(seq, input.name, target, async () => {
-      const saved = target ? await vendorApi.update(getToken(), target, input) : await vendorApi.create(getToken(), input)
-      finish(seq, saved, `Vendor "${saved.name}" disimpan.`)
-    })
+    attemptWrite(
+      seq,
+      input.name,
+      target,
+      target ? l('Gagal memperbarui vendor', 'Failed to update vendor') : l('Gagal menambahkan vendor', 'Failed to add vendor'),
+      async () => {
+        const saved = target ? await vendorApi.update(getToken(), target, input) : await vendorApi.create(getToken(), input)
+        finish(seq, l(`Vendor "${saved.name}" disimpan.`, `Vendor "${saved.name}" saved.`))
+        const title = !target
+          ? l('Vendor ditambahkan', 'Vendor added')
+          : target.is_active && !input.is_active
+            ? l('Vendor dinonaktifkan', 'Vendor deactivated')
+            : l('Vendor diperbarui', 'Vendor updated')
+        toast({ title, description: saved.name, variant: 'success' })
+      },
+    )
 
   const remove = (seq: number, target: Vendor) =>
-    attemptWrite(seq, target.name, target, async () => {
+    attemptWrite(seq, target.name, target, l('Gagal menghapus vendor', 'Failed to delete vendor'), async () => {
       await vendorApi.delete(getToken(), target)
-      finish(seq, null, `Vendor "${target.name}" dihapus.`)
+      finish(seq, l(`Vendor "${target.name}" dihapus.`, `Vendor "${target.name}" deleted.`))
+      toast({ title: l('Vendor dihapus', 'Vendor deleted'), description: target.name, variant: 'success' })
     })
 
+  const removeFromRow = (target: Vendor) => {
+    if (!window.confirm(t('master.confirmDelete', { action: l('Hapus vendor', 'Delete vendor'), name: target.name }))) return
+    const seq = seqRef.current + 1
+    seqRef.current = seq
+    void remove(seq, target).catch((err: unknown) => {
+      const msg = vendorErrorMessage(err)
+      setNotice(l(`Vendor "${target.name}" gagal dihapus. ${msg}`, `Failed to delete vendor "${target.name}". ${msg}`))
+    })
+  }
+
   const loading = !list || list.key !== key
-  // The default (only active vendors) is not a chip; anything else is.
-  const chips: FilterChip[] = [
-    filter.role && { id: 'role', label: `Peran: ${roleLabels[filter.role]}`, onRemove: () => setFilter({ ...filter, role: '' }) },
-    filter.active !== 'true' && { id: 'active', label: `Status: ${filter.active === 'false' ? 'Nonaktif' : 'Semua'}`, onRemove: () => setFilter({ ...filter, active: 'true' }) },
-  ].filter((c): c is FilterChip => Boolean(c))
+  const visibleRows = useMemo(() => {
+    if (!list) return undefined
+    if (
+      roleFacet.length === 0 ||
+      (roleFacet.length === 1 && (roleFacet[0] === 'SUPPLIER' || roleFacet[0] === 'SERVICE'))
+    ) {
+      return list.items
+    }
+    return list.items.filter((v) =>
+      roleFacet.some((r) => {
+        if (r === 'BOTH') return v.roles.includes('SUPPLIER') && v.roles.includes('SERVICE')
+        return v.roles.includes(r)
+      }),
+    )
+  }, [list, roleFacet])
+
   const showContact = list?.items.some((v) => v.contact) ?? false
   const columns: Column<Vendor>[] = [
     {
       id: 'name',
-      header: 'Nama',
-      primary: true,
+      header: t('master.name'),
       cell: (v) => (
-        <>
+        <div className="flex flex-wrap items-center gap-2">
           {canManage ? (
-            <button type="button" className="text-left underline underline-offset-2" onClick={() => openForm(v)}>
+            <button
+              type="button"
+              className="cursor-pointer text-left font-medium text-foreground underline-offset-2 hover:text-primary hover:underline"
+              onClick={() => openForm(v)}
+            >
               {v.name}
             </button>
           ) : (
             v.name
           )}
           {!v.is_active && (
-            <Badge variant="neutral" className="ml-2">
-              Nonaktif
-            </Badge>
+            <Badge variant={statusBadgeVariant('NONAKTIF')}>{formatStatusLabel('NONAKTIF', locale)}</Badge>
           )}
-        </>
+        </div>
       ),
     },
-    { id: 'roles', header: 'Peran', cell: (v) => v.roles.map((r) => roleLabels[r]).join(', ') },
+    {
+      id: 'roles',
+      header: l('Peran', 'Roles'),
+      cell: (v) => (
+        <div className="flex flex-wrap gap-1">
+          {v.roles.map((r) => (
+            <Badge key={r} variant={r === 'SUPPLIER' ? 'accent' : 'info'}>
+              {roleFacetLabel[r]}
+            </Badge>
+          ))}
+        </div>
+      ),
+    },
     ...(showContact
-      ? [{ id: 'contact', header: 'Kontak', cell: (v: Vendor) => [v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—' }]
+      ? [
+          {
+            id: 'contact',
+            header: l('Kontak', 'Contact'),
+            cell: (v: Vendor) => [v.contact?.name, v.contact?.phone, v.contact?.email].filter(Boolean).join(' · ') || '—',
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          {
+            id: 'actions',
+            header: '',
+            align: 'right' as const,
+            cell: (v: Vendor) => (
+              <RowActionsMenu
+                ariaLabel={t('master.rowActions', { name: v.name })}
+                items={[
+                  {
+                    id: 'edit',
+                    label: l('Ubah vendor', 'Edit vendor'),
+                    icon: <Pencil className="size-3.5" aria-hidden="true" />,
+                    onSelect: () => openForm(v),
+                  },
+                  {
+                    id: 'delete',
+                    label: l('Hapus vendor', 'Delete vendor'),
+                    icon: <Trash2 className="size-3.5" aria-hidden="true" />,
+                    variant: 'destructive',
+                    separatorBefore: true,
+                    onSelect: () => removeFromRow(v),
+                  },
+                ]}
+              />
+            ),
+          },
+        ]
       : []),
   ]
 
-  return (
-    <div className="space-y-3">
-      <div className="space-y-3">
-        <FilterBar
-          searchLabel="Cari nama"
-          search={search}
-          onSearch={setSearch}
-          chips={chips}
-          onReset={() => setFilter((f) => ({ ...f, role: '', active: 'true' }))}
-          actions={
-            canManage && (
-              <Button ref={addRef} onClick={() => openForm('new')}>
-                <Plus aria-hidden="true" /> Tambah vendor
-              </Button>
-            )
-          }
-        >
-          <FilterField label="Peran">
-            {(id) => (
-              <select id={id} className={inputClass} value={filter.role} onChange={(e) => setFilter({ ...filter, role: e.target.value as VendorFilter['role'] })}>
-                <option value="">Semua</option>
-                {Object.entries(roleLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FilterField>
-          <FilterField label="Status">
-            {(id) => (
-              <select id={id} className={inputClass} value={filter.active} onChange={(e) => setFilter({ ...filter, active: e.target.value as VendorFilter['active'] })}>
-                <option value="true">Aktif</option>
-                <option value="false">Nonaktif</option>
-                <option value="">Semua</option>
-              </select>
-            )}
-          </FilterField>
-        </FilterBar>
+  const hasCustomFilters = roleFacet.length > 0 || !(statusFacet.length === 1 && statusFacet[0] === 'true')
 
-        <p role="status" className="text-sm text-muted-foreground">
+  const toolbar = (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="space-y-1">
+          <Label htmlFor={searchId} className="text-xs text-muted-foreground">
+            {l('Cari nama', 'Search name')}
+          </Label>
+          <div className="relative w-56">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              id={searchId}
+              type="search"
+              placeholder={l('Cari vendor…', 'Search vendors…')}
+              className="h-[34px] pl-8 text-[13px]"
+              value={search}
+              maxLength={100}
+              autoComplete="off"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+        <FacetedFilter
+          title={l('Peran', 'Role')}
+          options={roleFacetOptions}
+          selected={roleFacet}
+          onChange={handleRoleChange}
+        />
+        <FacetedFilter
+          title={t('master.status')}
+          options={statusOptions}
+          selected={statusFacet}
+          onChange={handleStatusChange}
+        />
+      </div>
+      {canManage && (
+        <Button size="sm" onClick={() => openForm('new')}>
+          <Plus aria-hidden="true" /> {l('Tambah vendor', 'Add vendor')}
+        </Button>
+      )}
+    </>
+  )
+
+  const activeFilters = hasCustomFilters ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {roleFacet.map((r) => (
+        <ActiveFilterChip
+          key={`role-${r}`}
+          label={l('Peran', 'Role')}
+          value={roleFacetLabel[r]}
+          onRemove={() => handleRoleChange(roleFacet.filter((v) => v !== r))}
+        />
+      ))}
+      {statusFacet.map((s) => (
+        <ActiveFilterChip
+          key={`status-${s}`}
+          label={t('master.status')}
+          value={s === 'true' ? formatStatusLabel('AKTIF', locale) : formatStatusLabel('NONAKTIF', locale)}
+          onRemove={() => handleStatusChange(statusFacet.filter((v) => v !== s))}
+        />
+      ))}
+      <Button type="button" variant="ghost" size="xs" onClick={resetAllFilters}>
+        <X className="size-3" aria-hidden="true" /> {t('common.reset')}
+      </Button>
+    </div>
+  ) : undefined
+
+  return (
+    <div className="min-w-0 space-y-3">
+      {notice && (
+        <p
+          role="status"
+          className="rounded-md border border-[var(--accent-border)] bg-accent px-3 py-2 text-xs font-medium text-[#153E70]"
+        >
           {notice}
         </p>
-        {permError && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
-              Gagal memeriksa izin. {permError}
-            </p>
-            <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
-              Periksa izin lagi
-            </Button>
-          </div>
-        )}
-        {list?.error && (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">
-              {list.error}
-            </p>
-            <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
-              Coba lagi
-            </Button>
-          </div>
-        )}
-        <DataTable
-          caption="Daftar vendor"
-          columns={columns}
-          rows={list?.items}
-          rowKey={(v) => v.id}
-          loading={loading}
-        />
-        <p role="status" className="text-sm text-muted-foreground">
-          {loading ? 'Memuat…' : list.items.length === 0 && !list.error ? 'Tidak ada vendor yang cocok.' : ''}
-        </p>
-        {!loading && list.next && (
-          <Button variant="outline" disabled={loadingFor === list} onClick={() => void loadMore()}>
-            {loadingFor === list ? 'Memuat…' : 'Muat lagi'}
+      )}
+      {permError && (
+        <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <p role="alert" className="text-sm text-destructive">
+            {l('Gagal memeriksa izin.', 'Failed to check permissions.')} {permError}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
+            {l('Periksa izin lagi', 'Recheck permissions')}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
+      {list?.error && (
+        <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <p role="alert" className="text-sm text-destructive">
+            {list.error}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+      <DataTable
+        caption={l('Daftar vendor', 'Vendor list')}
+        columns={columns}
+        rows={visibleRows}
+        rowKey={(v) => v.id}
+        loading={loading}
+        toolbar={toolbar}
+        activeFilters={activeFilters}
+      />
+      <p role="status" className="text-sm text-muted-foreground">
+        {loading
+          ? t('common.loading')
+          : (visibleRows?.length ?? 0) === 0 && !list.error
+            ? l('Tidak ada vendor yang cocok.', 'No matching vendors.')
+            : ''}
+      </p>
+      {!loading && list.next && (
+        <Button variant="outline" size="sm" disabled={loadingFor === list} onClick={() => void loadMore()}>
+          {loadingFor === list ? t('common.loading') : t('master.loadMore')}
+        </Button>
+      )}
 
-      <FormDialog open={open !== null} title={open?.target === 'new' ? 'Vendor baru' : 'Ubah vendor'} onClose={close}>
-        {open && (
-          <VendorForm
-            key={open.seq}
-            initial={open.target === 'new' ? null : open.target}
-            onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
-            onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
-            onCancel={close}
-          />
-        )}
-      </FormDialog>
+      <Dialog open={open !== null} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
+        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{open?.target === 'new' ? l('Vendor baru', 'New vendor') : l('Ubah vendor', 'Edit vendor')}</DialogTitle>
+            <DialogDescription>
+              {open?.target === 'new'
+                ? l('Tambahkan data vendor, peran, dan kontak kerja.', 'Add vendor details, roles, and work contact.')
+                : open
+                  ? l(`Perbarui informasi untuk ${open.target.name}.`, `Update details for ${open.target.name}.`)
+                  : l('Perbarui informasi vendor.', 'Update vendor details.')}
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <div className="space-y-4">
+              {modalNotice && (
+                <p
+                  role="status"
+                  className="rounded-md border border-[var(--accent-border)] bg-accent px-3 py-2 text-xs font-medium text-[#153E70]"
+                >
+                  {modalNotice}
+                </p>
+              )}
+              <VendorForm
+                key={open.seq}
+                initial={open.target === 'new' ? null : open.target}
+                hideTitle
+                onSubmit={(input) => submit(open.seq, open.target === 'new' ? null : open.target, input)}
+                onDelete={open.target === 'new' ? undefined : () => remove(open.seq, open.target as Vendor)}
+                onCancel={close}
+              />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

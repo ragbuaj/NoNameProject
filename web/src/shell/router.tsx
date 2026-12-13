@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 
 import { RouterContext, useRouter, type Location, type Router } from './routerContext'
 
@@ -25,26 +25,30 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>
 }
 
-interface LinkProps {
+interface LinkProps extends Omit<ComponentProps<'a'>, 'href'> {
   to: string
-  children: ReactNode
-  className?: string
   current?: boolean
   onNavigate?: () => void
-  'aria-label'?: string
 }
 
 /** An anchor that navigates without a page load (plain clicks only). */
-export function Link({ to, children, className, current, onNavigate, ...rest }: LinkProps) {
+export function Link({ to, children, className, current, onNavigate, onClick, ...rest }: LinkProps) {
   const { go } = useRouter()
-  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(e)
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
     go(to)
     onNavigate?.()
   }
   return (
-    <a href={to} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={rest['aria-label']}>
+    <a
+      {...rest}
+      href={to}
+      onClick={handleClick}
+      aria-current={current ? 'page' : undefined}
+      className={className}
+    >
       {children}
     </a>
   )

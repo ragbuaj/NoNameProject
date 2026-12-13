@@ -1,6 +1,7 @@
 // Client for /api/v1/vendors. Contact details and tax ids may be personal
 // data: keep them in memory only (no localStorage, no logging).
 
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
 
 export type VendorRole = 'SUPPLIER' | 'SERVICE'
@@ -62,18 +63,34 @@ export const vendorApi = {
   delete: (t: string, v: Vendor) => call<void>(t, 'DELETE', one(v.id)),
 }
 
-/** Text for a field error where the default (about codes) does not fit. */
-export function vendorFieldMessage(field: string, code: string | undefined): string | undefined {
+/** Localized text for a field error where the default (about codes) does not fit. */
+export function vendorFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
-  if (field === 'name' && code === 'taken') return 'Nama ini sudah dipakai vendor lain.'
-  if (field === 'roles' && code === 'required') return 'Pilih minimal satu peran.'
-  if (code === 'invalid_format') {
-    if (field === 'tax_id') return 'Hanya huruf, angka, spasi, titik, minus, dan garis miring (maks. 40).'
-    if (field === 'contact_phone') return 'Hanya angka, spasi, + ( ) . dan minus (maks. 30).'
-    if (field === 'contact_email') return 'Alamat email tidak valid.'
+  if (field === 'name' && code === 'taken') {
+    return locale === 'en' ? 'This name is already used by another vendor.' : 'Nama ini sudah dipakai vendor lain.'
   }
-  if (field === 'contact_name' && code === 'too_long') return 'Maksimal 100 karakter.'
-  return fieldMessage(code)
+  if (field === 'roles' && code === 'required') {
+    return locale === 'en' ? 'Select at least one role.' : 'Pilih minimal satu peran.'
+  }
+  if (code === 'invalid_format') {
+    if (field === 'tax_id') {
+      return locale === 'en'
+        ? 'Letters, numbers, spaces, dots, hyphens, and slashes only (max 40).'
+        : 'Hanya huruf, angka, spasi, titik, minus, dan garis miring (maks. 40).'
+    }
+    if (field === 'contact_phone') {
+      return locale === 'en'
+        ? 'Numbers, spaces, + ( ) . and hyphens only (max 30).'
+        : 'Hanya angka, spasi, + ( ) . dan minus (maks. 30).'
+    }
+    if (field === 'contact_email') {
+      return locale === 'en' ? 'Invalid email address.' : 'Alamat email tidak valid.'
+    }
+  }
+  if (field === 'contact_name' && code === 'too_long') {
+    return locale === 'en' ? 'Maximum 100 characters.' : 'Maksimal 100 karakter.'
+  }
+  return fieldMessage(code, locale)
 }
 
 export function vendorErrorMessage(err: unknown): string {

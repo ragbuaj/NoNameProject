@@ -2,6 +2,7 @@
 // /permissions, /users). Every route needs role.manage over the whole
 // tenant; the backend checks it, this file only talks to it.
 
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage } from '@/org/api'
 
 export type DataScope = 'ALL' | 'OWN'
@@ -93,21 +94,32 @@ export const accessApi = {
     call<{ items: User[] }>(t, 'GET', '/api/v1/users', undefined, signal).then((r) => r.items),
 }
 
-const accessFieldText: Record<string, string> = {
-  required: 'Wajib diisi.',
-  not_found: 'Tidak ditemukan.',
-  own_not_allowed: 'Hak ini tidak bisa dibatasi "hanya miliknya".',
-  needs_company_scope: 'Departemen tertentu butuh cakupan perusahaan atau site.',
-  not_allowed: 'Tidak boleh diisi untuk pilihan ini.',
-  taken: 'Nama role ini sudah dipakai.',
-  too_long: 'Terlalu panjang.',
-  invalid_characters: 'Mengandung karakter yang tidak diizinkan.',
+const accessFieldText: Record<string, { id: string; en: string }> = {
+  required: { id: 'Wajib diisi.', en: 'Required.' },
+  not_found: { id: 'Tidak ditemukan.', en: 'Not found.' },
+  own_not_allowed: {
+    id: 'Hak ini tidak bisa dibatasi "hanya miliknya".',
+    en: 'This permission cannot be limited to "own only".',
+  },
+  needs_company_scope: {
+    id: 'Departemen tertentu butuh cakupan perusahaan atau site.',
+    en: 'A specific department requires a company or site scope.',
+  },
+  not_allowed: { id: 'Tidak boleh diisi untuk pilihan ini.', en: 'Not allowed for this selection.' },
+  taken: { id: 'Nama role ini sudah dipakai.', en: 'This role name is already in use.' },
+  too_long: { id: 'Terlalu panjang.', en: 'Too long.' },
+  invalid_characters: { id: 'Mengandung karakter yang tidak diizinkan.', en: 'Contains disallowed characters.' },
 }
 
-/** Indonesian text for a field error code of the role API. */
-export function accessFieldMessage(code: string | undefined): string | undefined {
+/** Localized text for a field error code of the role API. */
+export function accessFieldMessage(code: string | undefined, locale: Locale = 'id', field?: string): string | undefined {
   if (!code) return undefined
-  return accessFieldText[code] ?? 'Isian tidak valid.'
+  if (field === 'permissions' && code === 'required') {
+    return locale === 'en' ? 'Select at least one permission.' : 'Pilih minimal satu hak akses.'
+  }
+  const entry = accessFieldText[code]
+  if (entry) return locale === 'en' ? entry.en : entry.id
+  return locale === 'en' ? 'Invalid value.' : 'Isian tidak valid.'
 }
 
 /** Indonesian text for an error of the role API that is not about one field. */

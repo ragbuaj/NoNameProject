@@ -1,7 +1,9 @@
 // Client for /api/v1/assets. Acquisition cost is sensitive: it is absent from
 // the answer when the caller may not see it, so keep it in memory only.
 
+import { formatStatusLabel } from '@/components/ui/status'
 import type { StoredValues } from '@/fields/values'
+import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
 
 export const statusLabels: Record<string, string> = {
@@ -203,20 +205,76 @@ const fieldTexts: Record<string, Record<string, string>> = {
   name: { too_long: 'Maksimal 200 karakter.', invalid_characters: 'Mengandung karakter yang tidak diizinkan.' },
 }
 
+const fieldTextsEn: Record<string, Record<string, string>> = {
+  location_id: {
+    inactive: 'This location is inactive.',
+    not_found: 'Location not found.',
+    site_locked: 'Assets with a parent or components cannot move sites. Detach them first.',
+  },
+  department_id: { inactive: 'This department is inactive.', not_found: 'Department not found.' },
+  category_id: { inactive: 'This category is inactive.', not_found: 'Category not found.' },
+  custodian_employee_id: { inactive: 'This employee is inactive.', not_found: 'Employee not found.' },
+  supplier_vendor_id: {
+    inactive: 'This vendor is inactive.',
+    not_found: 'Vendor not found.',
+    wrong_role: 'This vendor is not a supplier.',
+  },
+  service_vendor_id: {
+    inactive: 'This vendor is inactive.',
+    not_found: 'Vendor not found.',
+    wrong_role: 'This vendor is not a service provider.',
+  },
+  condition_id: { inactive: 'This condition is inactive.', not_found: 'Condition not found.' },
+  parent_asset_id: {
+    cycle: 'An asset cannot be installed under itself or its components.',
+    too_deep: 'Component hierarchy can be at most 8 levels deep.',
+    different_site: 'Parent must be at the same site.',
+    not_found: 'Parent asset not found.',
+    written_off: 'A disposed asset cannot be a parent.',
+  },
+  status: { not_allowed: 'This status is managed by another workflow, not via this form.', invalid: 'Invalid status.' },
+  acquisition_cost: {
+    invalid_format: 'Numbers only, up to two decimals. Example: 1500000 or 1500000.50',
+    not_allowed: 'You do not have permission to change the acquisition cost.',
+  },
+  acquired_at: { invalid_format: 'Use year-month-day format, e.g. 2026-03-15.' },
+  name: { too_long: 'Maximum 200 characters.', invalid_characters: 'Contains disallowed characters.' },
+}
+
+const genericFieldTextsEn: Record<string, string> = {
+  required: 'Required.',
+  too_short: 'Too short.',
+  too_long: 'Too long.',
+  invalid: 'Invalid value.',
+  invalid_format: 'Invalid format.',
+}
+
 /** Text for a field error where the default (about codes) does not fit. */
-export function assetFieldMessage(field: string, code: string | undefined): string | undefined {
+export function assetFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
+  if (locale === 'en') {
+    return fieldTextsEn[field]?.[code] ?? genericFieldTextsEn[code] ?? fieldMessage(code)
+  }
   return fieldTexts[field]?.[code] ?? fieldMessage(code)
 }
 
-export function assetErrorMessage(err: unknown): string {
+export function assetErrorMessage(err: unknown, locale: Locale = 'id'): string {
   if (err instanceof ApiError) {
-    if (err.code === 'validation_failed') return 'Periksa kembali isian yang ditandai.'
-    if (err.code === 'locked') return 'Aset yang sudah dihapuskan tidak bisa diubah.'
-    if (err.code === 'code_taken') return 'Kode aset bentrok. Coba simpan lagi.'
-    if (err.code === 'already_installed') return 'Aset ini sudah terpasang di induk lain. Lepas dulu.'
-    if (err.code === 'not_installed') return 'Aset ini tidak sedang terpasang.'
-    if (err.code === 'busy') return 'Aset sedang dipakai proses lain. Coba lagi sebentar.'
+    if (locale === 'en') {
+      if (err.code === 'validation_failed') return 'Please review the highlighted fields.'
+      if (err.code === 'locked') return 'Disposed assets cannot be modified.'
+      if (err.code === 'code_taken') return 'Asset code conflict. Please try saving again.'
+      if (err.code === 'already_installed') return 'This asset is already installed on another parent. Detach it first.'
+      if (err.code === 'not_installed') return 'This asset is not currently installed.'
+      if (err.code === 'busy') return 'Asset is currently being used by another process. Please try again shortly.'
+    } else {
+      if (err.code === 'validation_failed') return 'Periksa kembali isian yang ditandai.'
+      if (err.code === 'locked') return 'Aset yang sudah dihapuskan tidak bisa diubah.'
+      if (err.code === 'code_taken') return 'Kode aset bentrok. Coba simpan lagi.'
+      if (err.code === 'already_installed') return 'Aset ini sudah terpasang di induk lain. Lepas dulu.'
+      if (err.code === 'not_installed') return 'Aset ini tidak sedang terpasang.'
+      if (err.code === 'busy') return 'Aset sedang dipakai proses lain. Coba lagi sebentar.'
+    }
   }
   return errorMessage(err)
 }
@@ -236,6 +294,25 @@ export const eventLabels: Record<string, string> = {
   METER_RESET: 'Meter direset',
 }
 
+const eventLabelsEn: Record<string, string> = {
+  CREATED: 'Created',
+  UPDATED: 'Updated',
+  MOVED: 'Location moved',
+  INSTALLED: 'Installed as component',
+  REMOVED: 'Detached from parent',
+  CONDITION_CHANGED: 'Condition changed',
+  STATUS_CHANGED: 'Status changed',
+  CUSTODIAN_CHANGED: 'Custodian changed',
+  ATTACHMENT_ADDED: 'Attachment added',
+  ATTACHMENT_REMOVED: 'Attachment removed',
+  METER_ADDED: 'Meter added',
+  METER_RESET: 'Meter reset',
+}
+
+export function eventLabel(type: string, locale: Locale = 'id'): string {
+  return (locale === 'en' ? eventLabelsEn[type] : eventLabels[type]) ?? type
+}
+
 const fieldLabels: Record<string, string> = {
   name: 'nama',
   department_id: 'departemen',
@@ -246,6 +323,16 @@ const fieldLabels: Record<string, string> = {
   custom_fields: 'field kustom',
 }
 
+const fieldLabelsEn: Record<string, string> = {
+  name: 'name',
+  department_id: 'department',
+  supplier_vendor_id: 'supplier',
+  service_vendor_id: 'service vendor',
+  is_tool: 'work tool',
+  acquired_at: 'acquisition date',
+  custom_fields: 'custom fields',
+}
+
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 
 /**
@@ -253,22 +340,27 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? 
  * only; the server never puts the cost or personal data there). Null when
  * the payload says nothing worth showing.
  */
-export function eventDetail(e: AssetEvent): string | null {
+export function eventDetail(e: AssetEvent, locale: Locale = 'id'): string | null {
   const d = e.data ?? {}
   switch (e.type) {
     case 'CREATED': {
       const code = str(d.asset_code)
-      return code && `Kode ${code}`
+      return code && (locale === 'en' ? `Code ${code}` : `Kode ${code}`)
     }
     case 'INSTALLED':
     case 'REMOVED': {
-      const verb = e.type === 'INSTALLED' ? 'dipasang di' : 'dilepas dari'
       if (d.role === 'parent') {
         const part = str(d.component_code)
-        return part && `Komponen ${part} ${verb} aset ini`
+        if (!part) return null
+        if (locale === 'en') {
+          const verb = e.type === 'INSTALLED' ? 'installed on' : 'detached from'
+          return `Component ${part} ${verb} this asset`
+        }
+        const verb = e.type === 'INSTALLED' ? 'dipasang di' : 'dilepas dari'
+        return `Komponen ${part} ${verb} aset ini`
       }
       const parent = str(d.parent_code)
-      return parent && `Induk ${parent}`
+      return parent && (locale === 'en' ? `Parent ${parent}` : `Induk ${parent}`)
     }
     case 'METER_ADDED':
     case 'METER_RESET': {
@@ -278,11 +370,17 @@ export function eventDetail(e: AssetEvent): string | null {
     case 'STATUS_CHANGED': {
       const from = str(d.from)
       const to = str(d.to)
-      return from && to && `${statusLabels[from] ?? from} → ${statusLabels[to] ?? to}`
+      if (!from || !to) return null
+      const fromLabel = locale === 'en' ? formatStatusLabel(from, 'en') : (statusLabels[from] ?? from)
+      const toLabel = locale === 'en' ? formatStatusLabel(to, 'en') : (statusLabels[to] ?? to)
+      return `${fromLabel} → ${toLabel}`
     }
     case 'UPDATED': {
       const fields = Array.isArray(d.fields) ? d.fields.filter((f): f is string => typeof f === 'string') : []
-      return fields.length > 0 ? `Yang diubah: ${fields.map((f) => fieldLabels[f] ?? f).join(', ')}` : null
+      if (fields.length === 0) return null
+      const labels = locale === 'en' ? fieldLabelsEn : fieldLabels
+      const prefix = locale === 'en' ? 'Updated: ' : 'Yang diubah: '
+      return `${prefix}${fields.map((f) => labels[f] ?? f).join(', ')}`
     }
     default:
       return null
@@ -381,6 +479,15 @@ export const attachmentErrorTexts: Record<string, string> = {
   upload_failed: 'Penyimpanan menolak file ini.',
 }
 
+const attachmentErrorTextsEn: Record<string, string> = {
+  too_many_attachments: 'This asset has reached the maximum of 50 attachments.',
+  upload_failed: 'Storage rejected this file.',
+}
+
+export function attachmentErrorText(code: string, locale: Locale = 'id'): string | undefined {
+  return locale === 'en' ? attachmentErrorTextsEn[code] : attachmentErrorTexts[code]
+}
+
 /** One entry of a meter's log. Values are decimal strings, never numbers. */
 export interface MeterReading {
   id: string
@@ -429,12 +536,14 @@ export const meterApi = {
 /** A meter value as the user typed it: plain decimal, at most 2 decimals. */
 export const meterValuePattern = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
 
-/** "1250.50" shown the Indonesian way ("1.250,5"); the string is never parsed as a float. */
-export function formatMeterValue(value: string): string {
+/** "1250.50" formatted by locale ("1.250,5" in ID, "1,250.5" in EN); never parsed as a float. */
+export function formatMeterValue(value: string, locale: Locale = 'id'): string {
   const [whole, fraction] = value.split('.')
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  const thousandSep = locale === 'en' ? ',' : '.'
+  const decimalSep = locale === 'en' ? '.' : ','
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, thousandSep)
   const frac = (fraction ?? '').replace(/0+$/, '')
-  return frac ? `${grouped},${frac}` : grouped
+  return frac ? `${grouped}${decimalSep}${frac}` : grouped
 }
 
 export const meterErrorTexts: Record<string, string> = {
@@ -443,9 +552,29 @@ export const meterErrorTexts: Record<string, string> = {
   meter_changed: 'Meter baru saja berubah. Muat ulang lalu coba lagi.',
 }
 
+const meterErrorTextsEn: Record<string, string> = {
+  too_many_meters: 'This asset already has the maximum of 10 meters.',
+  meter_name_taken: 'This meter name is already used on this asset.',
+  meter_changed: 'This meter was just updated. Refresh and try again.',
+}
+
+export function meterErrorText(code: string, locale: Locale = 'id'): string | undefined {
+  return locale === 'en' ? meterErrorTextsEn[code] : meterErrorTexts[code]
+}
+
 /** What a rejected meter form field means, in words. */
-export function meterFieldMessage(field: string, code: string | undefined): string | undefined {
+export function meterFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
+  if (locale === 'en') {
+    if (code === 'backwards') return 'Value is lower than the last reading. If the meter was replaced or rolled over, use Reset.'
+    if (code === 'no_baseline') return 'This meter has no readings yet, so there is nothing to reset.'
+    if (field === 'read_at') return 'Invalid reading timestamp.'
+    if (code === 'required') return 'Required.'
+    if (code === 'too_short') return 'Too short.'
+    if (code === 'too_long') return 'Too long.'
+    if (field === 'value' || field === 'initial_value') return 'Enter a non-negative number with up to 2 decimals (e.g. 1250.5).'
+    return 'Invalid value.'
+  }
   if (code === 'backwards') return 'Nilai lebih kecil dari pembacaan terakhir. Kalau meternya diganti atau kembali ke nol, pakai Reset.'
   if (code === 'no_baseline') return 'Meter belum punya pembacaan, belum ada yang bisa direset.'
   if (field === 'read_at') return 'Waktu pembacaan tidak valid.'

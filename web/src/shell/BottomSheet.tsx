@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
+import { useT } from '@/i18n'
+
 interface Props {
   open: boolean
   title: string
@@ -17,6 +19,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * caller keeps `open` in the address so the back button closes it.
  */
 export function BottomSheet({ open, title, onClose, children }: Props) {
+  const { t } = useT()
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef<Element | null>(null)
@@ -57,29 +60,30 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end" onKeyDown={onKeyDown}>
-      <div className="absolute inset-0 bg-black/40" aria-hidden="true" onClick={onClose} />
+      <div className="absolute inset-0 bg-[#111827]/42" aria-hidden="true" onClick={onClose} />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-card pb-[env(safe-area-inset-bottom)] shadow-lg outline-none"
+        className="relative flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(17,24,39,0.14)] outline-none"
       >
-        <div className="sticky top-0 flex items-center justify-between border-b bg-card px-4 py-2">
-          <h2 id={titleId} className="font-medium">
+        <div aria-hidden="true" className="mx-auto mt-2.5 mb-1 h-1 w-9 shrink-0 rounded-full bg-[#B8C2CE]" />
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-card px-4 py-2">
+          <h2 id={titleId} className="truncate text-base font-semibold text-foreground">
             {title}
           </h2>
           <button
             type="button"
-            aria-label="Tutup"
+            aria-label={t('common.close')}
             onClick={onClose}
-            className="flex size-11 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <X className="size-5" aria-hidden="true" />
           </button>
         </div>
-        <div className="p-3">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">{children}</div>
       </div>
     </div>
   )
