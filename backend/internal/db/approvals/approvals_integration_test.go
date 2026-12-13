@@ -218,13 +218,13 @@ func seedOrg(t *testing.T, tid tenant.ID) testOrg {
 		if err = tx.QueryRow(ctx, `INSERT INTO public.asset_categories (code, name) VALUES ($1, 'Heavy') RETURNING id`, "CAT-"+uuid.NewString()[:6]).Scan(&o.catID); err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE builtin_key = 'tenant_admin'`).Scan(&o.adminRole); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE tenant_id = $1::uuid AND builtin_key = 'tenant_admin'`, tid.String()).Scan(&o.adminRole); err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE builtin_key = 'site_manager'`).Scan(&o.mgrRole); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE tenant_id = $1::uuid AND builtin_key = 'site_manager'`, tid.String()).Scan(&o.mgrRole); err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE builtin_key = 'supervisor'`).Scan(&o.supRole); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT id FROM public.roles WHERE tenant_id = $1::uuid AND builtin_key = 'supervisor'`, tid.String()).Scan(&o.supRole); err != nil {
 			return err
 		}
 

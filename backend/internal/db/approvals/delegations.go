@@ -59,9 +59,10 @@ func (s *Store) CreateDelegation(ctx context.Context, actor uuid.UUID, in Delega
 	if actor == uuid.Nil {
 		errs["actor"] = "required"
 	}
-	if in.DelegateUserID == uuid.Nil {
+	switch in.DelegateUserID {
+	case uuid.Nil:
 		errs["delegate_user_id"] = "required"
-	} else if in.DelegateUserID == actor {
+	case actor:
 		errs["delegate_user_id"] = "cannot_delegate_to_self"
 	}
 	if in.DocumentType != nil && !in.DocumentType.Valid() {
