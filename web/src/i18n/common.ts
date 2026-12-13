@@ -87,7 +87,9 @@ export const common = {
     'table.previous': 'Sebelumnya',
     'table.next': 'Berikutnya',
 
-    // TreeSelect & Stepper
+    // TreeView, TreeSelect & Stepper
+    'tree.collapse': 'Tutup {name}',
+    'tree.expand': 'Buka {name}',
     'treeSelect.outOfScope': 'Induk di luar cakupan Anda',
     'treeSelect.inactiveSuffix': ' · nonaktif',
     'stepper.ariaLabel': 'Tahapan formulir',
@@ -180,7 +182,9 @@ export const common = {
     'table.previous': 'Previous',
     'table.next': 'Next',
 
-    // TreeSelect & Stepper
+    // TreeView, TreeSelect & Stepper
+    'tree.collapse': 'Collapse {name}',
+    'tree.expand': 'Expand {name}',
     'treeSelect.outOfScope': 'Parent outside your scope',
     'treeSelect.inactiveSuffix': ' · inactive',
     'stepper.ariaLabel': 'Form steps',

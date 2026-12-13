@@ -2,6 +2,8 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'r
 import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { formatStatusLabel } from '@/components/ui/status'
+import { useT } from '@/i18n'
 
 import type { TreeItem, TreeNode } from './tree'
 
@@ -20,6 +22,7 @@ interface Props<T extends TreeItem> {
  * Enter or Space selects.
  */
 export function TreeView<T extends TreeItem>({ roots, selectedId, onSelect, label, meta }: Props<T>) {
+  const { locale, t } = useT()
   // Everything starts expanded; admins mostly want the whole tree.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -131,7 +134,7 @@ export function TreeView<T extends TreeItem>({ roots, selectedId, onSelect, labe
               <button
                 type="button"
                 tabIndex={-1}
-                aria-label={`${open ? 'Tutup' : 'Buka'} ${n.item.name}`}
+                aria-label={t(open ? 'tree.collapse' : 'tree.expand', { name: n.item.name })}
                 className="grid size-6 place-items-center rounded hover:bg-muted-foreground/10"
                 onClick={() => {
                   // Closing a branch that holds the focus would drop it on
@@ -141,7 +144,7 @@ export function TreeView<T extends TreeItem>({ roots, selectedId, onSelect, labe
                   toggle(id)
                 }}
               >
-                {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
               </button>
             ) : (
               <span className="size-6" />
@@ -160,7 +163,7 @@ export function TreeView<T extends TreeItem>({ roots, selectedId, onSelect, labe
               {meta?.(n.item)}
               {!n.item.is_active && (
                 <Badge variant="secondary" className="shrink-0">
-                  Nonaktif
+                  {formatStatusLabel('NONAKTIF', locale)}
                 </Badge>
               )}
             </button>

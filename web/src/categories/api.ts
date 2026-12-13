@@ -19,6 +19,8 @@ const base = '/api/v1/asset-categories'
 
 export const categoryApi = {
   list: (t: string, signal?: AbortSignal) => call<{ items: Category[] }>(t, 'GET', base, undefined, signal).then((r) => r.items),
+  get: (t: string, id: string, signal?: AbortSignal) =>
+    call<Category>(t, 'GET', `${base}/${encodeURIComponent(id)}`, undefined, signal),
   create: (t: string, input: CategoryInput) => call<Category>(t, 'POST', base, input),
   update: (t: string, c: Category, input: CategoryInput) =>
     call<Category>(t, 'PUT', `${base}/${encodeURIComponent(c.id)}`, { ...input, version: c.version }),

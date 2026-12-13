@@ -187,6 +187,7 @@ export function VendorsPage({ token }: { token: string }) {
     target: Vendor | null,
     errorTitle: string,
     write: () => Promise<void>,
+    refreshOnConflict = true,
   ) => {
     try {
       await write()
@@ -195,7 +196,7 @@ export function VendorsPage({ token }: { token: string }) {
       toast({ title: errorTitle, description: msg, variant: 'danger' })
       if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) {
         setReload((n) => n + 1)
-        if (target && err.code === 'version_conflict') {
+        if (refreshOnConflict && target && err.code === 'version_conflict') {
           const fresh = await vendorApi.get(getToken(), target.id).catch(() => null)
           if (fresh && seqRef.current === seq) {
             show(fresh)
@@ -229,30 +230,38 @@ export function VendorsPage({ token }: { token: string }) {
       },
     )
 
-  const remove = (seq: number, target: Vendor) =>
-    attemptWrite(seq, target.name, target, l('Gagal menghapus vendor', 'Failed to delete vendor'), async () => {
-      await vendorApi.delete(getToken(), target)
-      finish(seq, l(`Vendor "${target.name}" dihapus.`, `Vendor "${target.name}" deleted.`))
-      toast({ title: l('Vendor dihapus', 'Vendor deleted'), description: target.name, variant: 'success' })
-    })
+  const remove = (seq: number, target: Vendor, refreshOnConflict = true) =>
+    attemptWrite(
+      seq,
+      target.name,
+      target,
+      l('Gagal menghapus vendor', 'Failed to delete vendor'),
+      async () => {
+        await vendorApi.delete(getToken(), target)
+        finish(seq, l(`Vendor "${target.name}" dihapus.`, `Vendor "${target.name}" deleted.`))
+        toast({ title: l('Vendor dihapus', 'Vendor deleted'), description: target.name, variant: 'success' })
+      },
+      refreshOnConflict,
+    )
 
   const removeFromRow = (target: Vendor) => {
     if (!window.confirm(t('master.confirmDelete', { action: l('Hapus vendor', 'Delete vendor'), name: target.name }))) return
     const seq = seqRef.current + 1
     seqRef.current = seq
-    void remove(seq, target).catch((err: unknown) => {
+    void remove(seq, target, false).catch((err: unknown) => {
       const msg = vendorErrorMessage(err, locale)
       setNotice(l(`Vendor "${target.name}" gagal dihapus. ${msg}`, `Failed to delete vendor "${target.name}". ${msg}`))
     })
   }
 
   const loading = !list || list.key !== key
+  const hasLocalRoleFilter =
+    roleFacet.length > 0 &&
+    !(roleFacet.length === 1 && (roleFacet[0] === 'SUPPLIER' || roleFacet[0] === 'SERVICE'))
+
   const visibleRows = useMemo(() => {
     if (!list) return undefined
-    if (
-      roleFacet.length === 0 ||
-      (roleFacet.length === 1 && (roleFacet[0] === 'SUPPLIER' || roleFacet[0] === 'SERVICE'))
-    ) {
+    if (!hasLocalRoleFilter) {
       return list.items
     }
     return list.items.filter((v) =>
@@ -261,7 +270,34 @@ export function VendorsPage({ token }: { token: string }) {
         return v.roles.includes(r)
       }),
     )
-  }, [list, roleFacet])
+  }, [list, roleFacet, hasLocalRoleFilter])
+
+  const shouldAutoLoadNext =
+    !loading &&
+    hasLocalRoleFilter &&
+    Boolean(list?.next) &&
+    !list?.error &&
+    loadingFor !== list &&
+    (visibleRows?.length ?? 0) === 0
+
+  useEffect(() => {
+    if (!shouldAutoLoadNext || !list?.next) return
+    const from = list
+    const ctrl = new AbortController()
+    vendorApi
+      .list(getToken(), filter, from.next, ctrl.signal)
+      .then((p) => {
+        setList((cur) =>
+          cur === from ? { key: from.key, items: [...from.items, ...p.items], next: p.next_cursor, error: null } : cur,
+        )
+      })
+      .catch((err: unknown) => {
+        if (!isAbort(err)) {
+          setList((cur) => (cur === from ? { ...from, error: err } : cur))
+        }
+      })
+    return () => ctrl.abort()
+  }, [shouldAutoLoadNext, list, filter, getToken])
 
   const showContact = list?.items.some((v) => v.contact) ?? false
   const columns: Column<Vendor>[] = [
@@ -447,18 +483,18 @@ export function VendorsPage({ token }: { token: string }) {
         columns={columns}
         rows={visibleRows}
         rowKey={(v) => v.id}
-        loading={loading}
+        loading={loading || shouldAutoLoadNext}
         toolbar={toolbar}
         activeFilters={activeFilters}
       />
       <p role="status" className="text-sm text-muted-foreground">
-        {loading
+        {loading || shouldAutoLoadNext
           ? t('common.loading')
           : (visibleRows?.length ?? 0) === 0 && !list.error
             ? l('Tidak ada vendor yang cocok.', 'No matching vendors.')
             : ''}
       </p>
-      {!loading && list.next && (
+      {!loading && !shouldAutoLoadNext && list.next && (
         <Button variant="outline" size="sm" disabled={loadingFor === list} onClick={() => void loadMore()}>
           {loadingFor === list ? t('common.loading') : t('master.loadMore')}
         </Button>

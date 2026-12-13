@@ -253,7 +253,7 @@ const genericFieldTextsEn: Record<string, string> = {
 export function assetFieldMessage(field: string, code: string | undefined, locale: Locale = 'id'): string | undefined {
   if (!code) return undefined
   if (locale === 'en') {
-    return fieldTextsEn[field]?.[code] ?? genericFieldTextsEn[code] ?? fieldMessage(code)
+    return fieldTextsEn[field]?.[code] ?? genericFieldTextsEn[code] ?? fieldMessage(code, 'en')
   }
   return fieldTexts[field]?.[code] ?? fieldMessage(code)
 }

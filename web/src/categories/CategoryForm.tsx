@@ -83,6 +83,7 @@ const fieldTextsId: Record<string, string> = {
   too_long: 'Terlalu panjang.',
   too_many: 'Terlalu banyak (maksimal 50 field, 100 pilihan).',
   immutable: 'Tipe field yang sudah disimpan tidak bisa diganti.',
+  removed: 'Field yang sudah disimpan tidak bisa dihapus. Arsipkan saja.',
   required: 'Wajib diisi.',
   reserved: 'Kunci ini tidak boleh dipakai.',
   too_large: 'Definisi field terlalu besar.',
@@ -94,6 +95,7 @@ const fieldTextsEn: Record<string, string> = {
   too_long: 'Too long.',
   too_many: 'Too many (maximum 50 fields, 100 options).',
   immutable: 'The type of a saved field cannot be changed.',
+  removed: 'Saved fields cannot be deleted. Archive them instead.',
   required: 'Required.',
   reserved: 'This key is reserved and cannot be used.',
   too_large: 'Field definitions are too large.',
@@ -390,7 +392,11 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
             {rows.length} / 50
           </Badge>
         </div>
-        {errors.fields && <p className="text-sm text-destructive">{message(errors.fields)}</p>}
+        {errors.fields && (
+          <p role="alert" className="text-sm text-destructive">
+            {message(errors.fields)}
+          </p>
+        )}
         {rows.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {l('Belum ada. Contoh: No. Rangka, MAC Address.', 'None yet. Example: VIN, MAC Address.')}
@@ -398,6 +404,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
         )}
         {rows.map((row, i) => {
           const err = (property: string) => errors[`fields.${i}.${property}`]
+          const archived = Boolean(row.def.archived)
           const title = row.def.label || `Field ${i + 1}`
           const reqId = `${headingId}-req-${row.id}`
           const archId = `${headingId}-arch-${row.id}`
@@ -405,7 +412,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
             <fieldset key={row.id} className="space-y-3 rounded-lg border border-border bg-card p-3.5">
               <legend className="px-1 text-sm font-semibold text-foreground">
                 {title}
-                {row.def.archived && l(' (diarsipkan)', ' (archived)')}
+                {archived && l(' (diarsipkan)', ' (archived)')}
               </legend>
               <div className="grid gap-3 md:grid-cols-3">
                 <Field label={l('Label', 'Label')} required error={err('label')} errorText={message(err('label'))}>
@@ -416,6 +423,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
                       value={row.def.label}
                       maxLength={100}
                       autoComplete="off"
+                      disabled={archived}
                       onChange={(e) => {
                         patch(row.id, (r) => ({
                           ...r,
@@ -487,6 +495,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
                       {...p}
                       className="h-24 bg-card"
                       value={row.options}
+                      disabled={archived}
                       onChange={(e) => {
                         patch(row.id, (r) => ({ ...r, options: e.target.value }))
                         clearError(`fields.${i}.options`)
@@ -501,6 +510,7 @@ export function CategoryForm({ initial, onSubmit, onDelete, onCancel, focusHeadi
                     id={reqId}
                     size="sm"
                     checked={row.def.required}
+                    disabled={archived}
                     onCheckedChange={(checked) => patchDef(row.id, { required: checked })}
                   />
                   <Label htmlFor={reqId} className="cursor-pointer font-normal">

@@ -143,7 +143,68 @@ describe('CategoriesPage', () => {
     await user.click(screen.getByRole('button', { name: 'Ubah' }))
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('sudah diubah orang lain')
-    await vi.waitFor(() => expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(2))
+    await vi.waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/v1/asset-categories')).toHaveLength(2))
+  })
+
+  it('refreshes the open dialog with fresh version on version_conflict so retry succeeds', async () => {
+    const user = userEvent.setup()
+    let puts = 0
+    routes['GET /api/v1/asset-categories/cat-1'] = () => ({
+      status: 200,
+      body: { ...vehicle, name: 'Kendaraan Operasional', version: 5 },
+    })
+    routes['PUT /api/v1/asset-categories/cat-1'] = (body) => {
+      puts++
+      if (puts === 1) return { status: 409, body: { error: 'version_conflict' } }
+      return { status: 200, body: { ...(body as object), id: 'cat-1', version: 6 } }
+    }
+
+    renderCategories()
+    await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan' }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('status')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^Nama/)).toHaveValue('Kendaraan Operasional')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+    expect(await screen.findByText('Kategori "Kendaraan Operasional" disimpan.')).toBeInTheDocument()
+    const putCalls = calls.filter((c) => c.key === 'PUT /api/v1/asset-categories/cat-1')
+    expect(putCalls).toHaveLength(2)
+    expect(putCalls[0]?.body).toMatchObject({ version: 4 })
+    expect(putCalls[1]?.body).toMatchObject({ version: 5 })
+  })
+
+  it('disables label, options, and required controls when a field is archived, and marks fields error with role=alert', async () => {
+    const user = userEvent.setup()
+    const withChoice: Category = {
+      ...vehicle,
+      fields: [{ key: 'fuel', label: 'Bahan Bakar', type: 'choice', required: true, options: ['Bensin', 'Solar'] }],
+    }
+    routes['GET /api/v1/asset-categories'] = () => ({ status: 200, body: { items: [withChoice] } })
+    routes['PUT /api/v1/asset-categories/cat-1'] = () => ({
+      status: 422,
+      body: { error: 'validation_failed', fields: { fields: 'removed' } },
+    })
+
+    renderCategories()
+    await user.click(await screen.findByRole('button', { name: 'Kendaraan' }))
+    await user.click(screen.getByRole('button', { name: 'Ubah' }))
+    const dialog = screen.getByRole('dialog')
+
+    // Archive the saved choice field: label, options, and required controls become disabled.
+    const archiveSwitch = within(dialog).getByLabelText('Arsipkan')
+    await user.click(archiveSwitch)
+    expect(within(dialog).getByLabelText(/^Label/)).toBeDisabled()
+    expect(within(dialog).getByLabelText(/^Pilihan/)).toBeDisabled()
+    expect(within(dialog).getByLabelText('Wajib')).toBeDisabled()
+    expect(archiveSwitch).toBeEnabled()
+
+    // Trigger top-level fields error and verify role="alert".
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+    const alerts = await within(dialog).findAllByRole('alert')
+    expect(alerts.some((el) => el.textContent?.includes('Field yang sudah disimpan tidak bisa dihapus.'))).toBe(true)
   })
 
   it('shows server errors next to the field they are about', async () => {

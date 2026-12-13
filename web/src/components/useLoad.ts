@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { errorMessage } from '@/org/api'
 
-export type Load<T> = { kind: 'loading' } | { kind: 'ok'; data: T } | { kind: 'error'; message: string }
+export type Load<T> = { kind: 'loading' } | { kind: 'ok'; data: T } | { kind: 'error'; error?: unknown; message: string }
 
 /**
  * Loads with fetcher whenever its identity changes; reload() fetches again.
@@ -14,10 +14,14 @@ export function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>) {
   useEffect(() => {
     const ctrl = new AbortController()
     fetcher(ctrl.signal)
-      .then((data) => setResult({ fetcher, attempt, load: { kind: 'ok', data } }))
+      .then((data) => {
+        if (ctrl.signal.aborted) return
+        setResult({ fetcher, attempt, load: { kind: 'ok', data } })
+      })
       .catch((err: unknown) => {
+        if (ctrl.signal.aborted) return
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setResult({ fetcher, attempt, load: { kind: 'error', message: errorMessage(err) } })
+        setResult({ fetcher, attempt, load: { kind: 'error', error: err, message: errorMessage(err) } })
       })
     return () => ctrl.abort()
   }, [fetcher, attempt])

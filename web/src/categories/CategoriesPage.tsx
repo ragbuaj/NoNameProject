@@ -58,6 +58,7 @@ export function CategoriesPage({ token }: { token: string }) {
   const [lastSaved, setLastSaved] = useState<Category | null>(null)
   // Modal dialog state for creating or editing a category.
   const [dialog, setDialog] = useState<{ seq: number; target: Category | 'new' } | null>(null)
+  const [modalNotice, setModalNotice] = useState('')
   const { toast } = useToast()
   const seqRef = useRef(0)
 
@@ -79,11 +80,13 @@ export function CategoriesPage({ token }: { token: string }) {
   const reload = () => setAttempt((n) => n + 1)
 
   const openDialog = (target: Category | 'new') => {
+    setModalNotice('')
     setDialog({ seq: ++seqRef.current, target })
   }
 
   const closeDialog = () => {
     seqRef.current += 1
+    setModalNotice('')
     setDialog(null)
   }
 
@@ -114,20 +117,36 @@ export function CategoriesPage({ token }: { token: string }) {
     (lastSaved && lastSaved.id === selectedId ? lastSaved : null)
   const editingTarget = dialog && dialog.target !== 'new' ? dialog.target : null
 
-  // The form shows its own errors. The page refetches a list that turned out
-  // stale, so picking the category again opens the current version, and it
-  // surfaces failures via toast even if the form was closed.
-  const attemptWrite = async (failTitle: string, write: () => Promise<void>) => {
+  // The form shows its own errors. A stale record is refetched so retrying Save
+  // inside the open dialog uses the fresh version, and failures are surfaced via toast.
+  const attemptWrite = async (
+    seq: number,
+    target: Category | null,
+    failTitle: string,
+    write: () => Promise<void>,
+  ) => {
     try {
       await write()
     } catch (err) {
-      if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) reload()
       toast({ title: failTitle, description: categoryErrorMessage(err, locale), variant: 'danger' })
+      if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) {
+        reload()
+        if (target && err.code === 'version_conflict') {
+          const fresh = await categoryApi.get(getToken(), target.id).catch(() => null)
+          if (fresh && seqRef.current === seq) {
+            setDialog({ seq: ++seqRef.current, target: fresh })
+            setModalNotice(t('master.staleReloaded'))
+            return
+          }
+        }
+      }
       throw err
     }
   }
   const submit = (seq: number, target: Category | null, input: CategoryInput) =>
     attemptWrite(
+      seq,
+      target,
       target ? l('Gagal mengubah kategori', 'Failed to update category') : l('Gagal menambahkan kategori', 'Failed to add category'),
       async () => {
         const saved = target ? await categoryApi.update(getToken(), target, input) : await categoryApi.create(getToken(), input)
@@ -135,7 +154,7 @@ export function CategoriesPage({ token }: { token: string }) {
       },
     )
   const remove = (seq: number, category: Category) =>
-    attemptWrite(l('Gagal menghapus kategori', 'Failed to delete category'), async () => {
+    attemptWrite(seq, category, l('Gagal menghapus kategori', 'Failed to delete category'), async () => {
       await categoryApi.delete(getToken(), category)
       finish(seq, null, l(`Kategori "${category.name}" dihapus.`, `Category "${category.name}" deleted.`))
     })
@@ -302,14 +321,24 @@ export function CategoriesPage({ token }: { token: string }) {
             </DialogDescription>
           </DialogHeader>
           {dialog && (
-            <CategoryForm
-              key={dialog.seq}
-              initial={editingTarget}
-              hideHeading
-              onSubmit={(input) => submit(dialog.seq, editingTarget, input)}
-              onDelete={editingTarget ? () => remove(dialog.seq, editingTarget) : undefined}
-              onCancel={closeDialog}
-            />
+            <div className="space-y-4">
+              {modalNotice && (
+                <p
+                  role="status"
+                  className="rounded-md border border-[var(--accent-border)] bg-accent px-3 py-2 text-xs font-medium text-[#153E70]"
+                >
+                  {modalNotice}
+                </p>
+              )}
+              <CategoryForm
+                key={dialog.seq}
+                initial={editingTarget}
+                hideHeading
+                onSubmit={(input) => submit(dialog.seq, editingTarget, input)}
+                onDelete={editingTarget ? () => remove(dialog.seq, editingTarget) : undefined}
+                onCancel={closeDialog}
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>

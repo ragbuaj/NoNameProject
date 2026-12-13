@@ -252,6 +252,44 @@ describe('ImportsPage', () => {
     expect(fileInput).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes('File terlalu besar (maksimal 5 MB).'))).toBe(true)
   })
+
+  it('keeps polling across unchanged VALIDATING ticks and resumes via Retry after a transient error', async () => {
+    const user = userEvent.setup()
+    let polls = 0
+    routes['POST /api/v1/imports'] = () => ({
+      status: 201,
+      body: {
+        import: job({ status: 'UPLOADING' }),
+        upload: { url: 'https://files.test/put', method: 'PUT', headers: { 'Content-Type': 'text/csv' } },
+      },
+    })
+    routes['PUT https://files.test/put'] = () => ({ status: 200 })
+    routes['POST /api/v1/imports/imp-1/validate'] = json(job({ status: 'VALIDATING', valid_rows: 0 }), 202)
+    routes['GET /api/v1/imports/imp-1'] = () => {
+      polls++
+      if (polls <= 2) {
+        return { status: 200, body: job({ status: 'VALIDATING', valid_rows: 0 }) }
+      }
+      if (polls === 3) {
+        return { status: 500, body: { error: 'internal' } }
+      }
+      return { status: 200, body: job({ status: 'VALIDATED', total_rows: 2, valid_rows: 2, error_rows: 0 }) }
+    }
+
+    renderImports()
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/v1/me/permissions')).toBe(true))
+    await pickAndUpload(user, 'Vendor')
+
+    const retryBtn = await screen.findByRole('button', { name: 'Coba lagi' })
+    expect(polls).toBe(3)
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0)
+
+    await user.click(retryBtn)
+
+    const card = await screen.findByLabelText('Hasil pemeriksaan')
+    expect(await within(card).findByText('Siap diterapkan')).toBeInTheDocument()
+    expect(polls).toBe(4)
+  })
 })
 
 describe('import helpers', () => {
