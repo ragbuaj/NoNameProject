@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 
 import { useLocale, type Locale } from '@/components/ui/language-toggle'
 
+import { approvals } from './approvals'
 import { assets } from './assets'
 import { common } from './common'
 import { master } from './master'
@@ -17,12 +18,14 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...shell.id,
     ...assets.id,
     ...master.id,
+    ...approvals.id,
   },
   en: {
     ...common.en,
     ...shell.en,
     ...assets.en,
     ...master.en,
+    ...approvals.en,
   },
 }
 

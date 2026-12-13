@@ -54,7 +54,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'dashboard', path: '/', label: 'Dashboard', labelKey: 'route.dashboard.label', title: 'Beranda', titleKey: 'route.dashboard.title', section: 'main', icon: LayoutDashboard, access: 'public' },
   { id: 'assets', path: '/aset', prefix: true, label: 'Aset', labelKey: 'route.assets.label', title: 'Daftar aset', titleKey: 'route.assets.title', section: 'main', icon: Package, access: ['asset.read'] },
   { id: 'wo', path: '/wo', label: 'WO', labelKey: 'route.wo.label', title: 'Work order', titleKey: 'route.wo.title', section: 'main', icon: Wrench, access: ['wo.read', 'wo.create', 'wo.execute'], placeholder: true },
-  { id: 'approval', path: '/approval', label: 'Approval', labelKey: 'route.approval.label', title: 'Approval', titleKey: 'route.approval.title', section: 'main', icon: FileCheck2, access: 'signed-in', placeholder: true },
+  { id: 'approval', path: '/approval', label: 'Approval', labelKey: 'route.approval.label', title: 'Approval', titleKey: 'route.approval.title', section: 'main', icon: FileCheck2, access: 'signed-in' },
   { id: 'stocktake', path: '/opname', label: 'Opname', labelKey: 'route.stocktake.label', title: 'Stock opname', titleKey: 'route.stocktake.title', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'], placeholder: true },
   { id: 'stock', path: '/stok', label: 'Stok', labelKey: 'route.stock.label', title: 'Stok spare part', titleKey: 'route.stock.title', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
   { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage'], placeholder: true },
@@ -67,6 +67,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'imports', path: '/impor', label: 'Impor', labelKey: 'route.imports.label', title: 'Impor Excel / CSV', titleKey: 'route.imports.title', section: 'settings', icon: FileSpreadsheet, access: ['asset.manage', 'location.manage', 'masterdata.manage'] },
   { id: 'config', path: '/pengaturan/konfigurasi', label: 'Konfigurasi tenant', labelKey: 'route.config.label', title: 'Konfigurasi tenant', titleKey: 'route.config.title', section: 'settings', icon: Settings, access: ['tenant.settings.manage'] },
   { id: 'roles', path: '/pengaturan/role', label: 'Role & hak akses', labelKey: 'route.roles.label', title: 'Role & hak akses', titleKey: 'route.roles.title', section: 'settings', icon: ShieldCheck, access: ['role.manage'] },
+  { id: 'approvalRules', path: '/pengaturan/approval', label: 'Aturan approval', labelKey: 'route.approvalRules.label', title: 'Aturan approval', titleKey: 'route.approvalRules.title', section: 'settings', icon: FileCheck2, access: ['approval_rule.manage'] },
   { id: 'onboarding', path: '/pengaturan/onboarding', label: 'Onboarding tenant', labelKey: 'route.onboarding.label', title: 'Onboarding tenant', titleKey: 'route.onboarding.title', section: 'settings', icon: Rocket, access: ['tenant.settings.manage', 'user.manage'] },
 
   // Reached from the bottom navigation on phones (ADR-0018).

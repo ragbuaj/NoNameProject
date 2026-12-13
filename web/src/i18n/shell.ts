@@ -32,6 +32,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.config.title': 'Konfigurasi tenant',
     'route.roles.label': 'Role & hak akses',
     'route.roles.title': 'Role & hak akses',
+    'route.approvalRules.label': 'Aturan approval',
+    'route.approvalRules.title': 'Aturan approval',
     'route.onboarding.label': 'Onboarding tenant',
     'route.onboarding.title': 'Onboarding tenant',
     'route.scan.label': 'Scan',
@@ -101,6 +103,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'home.module.imports': 'Impor data master dan aset dari Excel atau CSV.',
     'home.module.config': 'Format kode aset, kondisi, dan pengaturan tenant.',
     'home.module.roles': 'Pengelolaan role dan penugasan hak akses.',
+    'home.module.approvalRules': 'Aturan persetujuan berjenjang berdasarkan dokumen, biaya, site, dan prioritas.',
     'home.module.onboarding': 'Setup perusahaan, site pertama, format kode aset, dan undangan pengguna.',
 
     // Page kickers & signed-out prompts
@@ -176,6 +179,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.config.title': 'Tenant Settings',
     'route.roles.label': 'Roles & Access',
     'route.roles.title': 'Roles & Access',
+    'route.approvalRules.label': 'Approval Rules',
+    'route.approvalRules.title': 'Approval Rules',
     'route.onboarding.label': 'Tenant Onboarding',
     'route.onboarding.title': 'Tenant Onboarding',
     'route.scan.label': 'Scan',
@@ -245,6 +250,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'home.module.imports': 'Import master data and assets from Excel or CSV.',
     'home.module.config': 'Asset code formats, conditions, and tenant settings.',
     'home.module.roles': 'Role management and access permission assignments.',
+    'home.module.approvalRules': 'Multi-level approval rules by document type, cost, site, and priority.',
     'home.module.onboarding': 'Initial company, first site, asset code format, and user invitations.',
 
     // Page kickers & signed-out prompts
