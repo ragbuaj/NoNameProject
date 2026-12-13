@@ -355,6 +355,34 @@ func TestCompleteSetupAndAlreadyOnboarded(t *testing.T) {
 	}
 }
 
+func TestCompleteSetupRejectsPartialTenant(t *testing.T) {
+	tid := tenant.MustParse(uuid.NewString())
+	slug := fmt.Sprintf("partial-t-%d", time.Now().UnixNano())
+	if err := asOwner(context.Background(), tid, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(context.Background(), `INSERT INTO public.tenants (id, slug, name) VALUES ($1, $2, $2)`, tid.String(), slug); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), `INSERT INTO public.companies (code, name, is_active) VALUES ('PRE', 'Pre-existing', true)`)
+		return err
+	}); err != nil {
+		t.Fatalf("seed partial tenant: %v", err)
+	}
+	t.Cleanup(func() { _ = deleteTenant(context.Background(), tid) })
+
+	adminID := createAdminUser(t, tid, "partial-admin@example.test")
+	store := NewStore(appDB, access.NewResolver(appDB), &fakeIDP{}, "https://app.test")
+
+	_, err := store.CompleteSetup(ctxOf(tid), adminID, SetupInput{
+		CompanyCode: "CMP1",
+		CompanyName: "Company One",
+		SiteCode:    "S1",
+		SiteName:    "Site One",
+	})
+	if !errors.Is(err, ErrAlreadyOnboarded) {
+		t.Fatalf("CompleteSetup on partial tenant error = %v, want ErrAlreadyOnboarded", err)
+	}
+}
+
 func TestInviteUserFlowCompensationAndAntiEscalation(t *testing.T) {
 	adminID := createAdminUser(t, tenantA, "invite-admin@example.test")
 	viewerRole := builtinRoleID(t, tenantA, "viewer")

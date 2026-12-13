@@ -241,15 +241,23 @@ func migrateRiver(ctx context.Context, url string, log *slog.Logger) error {
 	}
 
 	// Every river_* table and sequence, whatever the River version added.
+	// river_migration is schema metadata owned by migrations, so app_runtime
+	// receives SELECT only (no INSERT/UPDATE/DELETE).
 	_, err = conn.Exec(ctx, `
 DO $$
 DECLARE
     t text;
 BEGIN
     FOR t IN SELECT tablename FROM pg_catalog.pg_tables
-             WHERE schemaname = 'public' AND tablename LIKE 'river\_%' LOOP
+             WHERE schemaname = 'public' AND tablename LIKE 'river\_%'
+               AND tablename <> 'river_migration' LOOP
         EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO app_runtime', t);
     END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_tables
+                WHERE schemaname = 'public' AND tablename = 'river_migration') THEN
+        REVOKE INSERT, UPDATE, DELETE ON public.river_migration FROM app_runtime;
+        GRANT SELECT ON public.river_migration TO app_runtime;
+    END IF;
     FOR t IN SELECT sequencename FROM pg_catalog.pg_sequences
              WHERE schemaname = 'public' AND sequencename LIKE 'river\_%' LOOP
         EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE public.%I TO app_runtime', t);

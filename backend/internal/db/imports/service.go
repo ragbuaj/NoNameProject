@@ -96,34 +96,51 @@ func (s *Service) StartValidation(ctx context.Context, g authz.Grants, actor, id
 	if !Allowed(job.Kind, g) {
 		return Job{}, ErrForbidden
 	}
-	if code := s.checkObject(ctx, job); code != "" {
-		// The object is not what was announced: discard it, end the import.
-		_ = s.files.Delete(ctx, job.ObjectKey)
-		if err := s.store.fail(ctx, job.ID, code); err != nil {
-			return Job{}, err
-		}
-		return Job{}, &FileError{Code: code}
+	if err := s.verifyObject(ctx, job, s.store.fail); err != nil {
+		return Job{}, err
 	}
 	return s.transition(ctx, job, StatusUploading, StatusValidating, ValidateArgs{ImportID: job.ID}, false)
 }
 
+func (s *Service) verifyObject(ctx context.Context, job Job, fail func(context.Context, uuid.UUID, string) error) error {
+	code, err := s.checkObject(ctx, job)
+	if err != nil {
+		return err
+	}
+	if code == "" {
+		return nil
+	}
+	// The object is not what was announced: discard it, end the import.
+	_ = s.files.Delete(ctx, job.ObjectKey)
+	if err := fail(ctx, job.ID, code); err != nil {
+		return err
+	}
+	return &FileError{Code: code}
+}
+
 // checkObject returns a failure code when the stored object is not the file
 // that was announced (missing, other size or type, not that format).
-func (s *Service) checkObject(ctx context.Context, job Job) string {
+// Transient storage errors are returned as err without failing the import.
+func (s *Service) checkObject(ctx context.Context, job Job) (string, error) {
 	info, err := s.files.Stat(ctx, job.ObjectKey)
 	switch {
 	case errors.Is(err, storage.ErrNotFound):
-		return "file_missing"
+		return "file_missing", nil
 	case err != nil:
-		return "file_missing"
+		return "", err
 	case info.Size != job.SizeBytes || info.ContentType != job.Format.ContentType():
-		return "file_mismatch"
+		return "file_mismatch", nil
 	}
 	head, err := s.files.Head(ctx, job.ObjectKey, 512)
-	if err != nil || !importfile.Sniff(job.Format, head) {
-		return "file_mismatch"
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		return "file_missing", nil
+	case err != nil:
+		return "", err
+	case !importfile.Sniff(job.Format, head):
+		return "file_mismatch", nil
 	}
-	return ""
+	return "", nil
 }
 
 // StartApply queues the apply job for an import whose preview the user saw.

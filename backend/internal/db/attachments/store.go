@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
@@ -32,7 +33,11 @@ var (
 	ErrNotFound = errors.New("attachments: not found")
 	// ErrTooMany: the asset already has MaxPerAsset attachments.
 	ErrTooMany = errors.New("attachments: too many attachments on this asset")
+	// ErrBusy: waited too long for a lock or lost a deadlock. Safe to retry.
+	ErrBusy = errors.New("attachments: busy")
 )
+
+const lockTimeout = "5s"
 
 // Statuses.
 const (
@@ -68,6 +73,15 @@ type Store struct {
 
 // NewStore returns a Store.
 func NewStore(database *db.DB) *Store { return &Store{db: database} }
+
+func (s *Store) inWriteTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx) error) error {
+	return s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_catalog.set_config('lock_timeout', $1, true)`, lockTimeout); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+}
 
 const selectAttachment = `
 SELECT id, asset_id, kind, object_key, file_name, content_type, size_bytes, status, uploaded_by, created_at, ready_at
@@ -165,7 +179,7 @@ func (s *Store) Create(ctx context.Context, actor, assetID uuid.UUID, up Upload)
 	key := storage.AssetObjectKey(tenantID, assetID, id)
 
 	var a Attachment
-	err = s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+	err = s.inWriteTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		// Lock the asset row so two uploads cannot both slip under the cap.
 		if err := lockAsset(ctx, tx, manageScope(ctx), assetID); err != nil {
 			return err
@@ -210,7 +224,7 @@ func lockAsset(ctx context.Context, tx db.Tx, scope authz.Scoped, assetID uuid.U
 // an error and writes nothing. Errors: ErrNotFound.
 func (s *Store) MarkReady(ctx context.Context, actor, assetID, id uuid.UUID) (Attachment, error) {
 	var a Attachment
-	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+	err := s.inWriteTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		if err := assetInScope(ctx, tx, manageScope(ctx), assetID); err != nil {
 			return err
 		}
@@ -241,7 +255,7 @@ func (s *Store) MarkReady(ctx context.Context, actor, assetID, id uuid.UUID) (At
 // Errors: ErrNotFound (when the asset is outside scope).
 func (s *Store) DeletePending(ctx context.Context, _, assetID, id uuid.UUID) (bool, error) {
 	var deleted bool
-	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+	err := s.inWriteTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		if err := assetInScope(ctx, tx, manageScope(ctx), assetID); err != nil {
 			return err
 		}
@@ -264,7 +278,7 @@ func (s *Store) DeletePending(ctx context.Context, _, assetID, id uuid.UUID) (bo
 // Errors: ErrNotFound.
 func (s *Store) Delete(ctx context.Context, actor, assetID, id uuid.UUID) (Attachment, error) {
 	var a Attachment
-	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+	err := s.inWriteTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		if err := assetInScope(ctx, tx, manageScope(ctx), assetID); err != nil {
 			return err
 		}
@@ -311,8 +325,12 @@ func wrap(err error) error {
 	switch {
 	case errors.Is(err, db.ErrNoRows):
 		return ErrNotFound
-	case errors.Is(err, ErrNotFound), errors.Is(err, ErrTooMany):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrTooMany), errors.Is(err, ErrBusy):
 		return err
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (pg.Code == "55P03" || pg.Code == "40P01") {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
 	}
 	return fmt.Errorf("attachments: %w", err)
 }

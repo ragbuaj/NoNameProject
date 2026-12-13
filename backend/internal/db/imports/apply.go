@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/customfields"
@@ -27,9 +28,13 @@ import (
 // could not be taken, a cancelled context): the job retries instead of
 // marking the row.
 func transient(err error) bool {
-	return errors.Is(err, assets.ErrBusy) || errors.Is(err, vendors.ErrBusy) || errors.Is(err, locations.ErrBusy) ||
-		errors.Is(err, employees.ErrBusy) || errors.Is(err, tenantconfig.ErrBusy) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	if errors.Is(err, assets.ErrBusy) || errors.Is(err, vendors.ErrBusy) || errors.Is(err, locations.ErrBusy) ||
+		errors.Is(err, employees.ErrBusy) || errors.Is(err, tenantconfig.ErrBusy) || errors.Is(err, categories.ErrBusy) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "55P03" || pg.Code == "40P01")
 }
 
 // one returns the id a query finds, if any.

@@ -40,15 +40,22 @@ type S3 struct {
 	presign *s3.PresignClient
 }
 
+const s3HTTPTimeout = 30 * time.Second
+
 // NewS3 builds the client. It makes no network call.
 func NewS3(c S3Config) *S3 {
 	creds := credentials.NewStaticCredentialsProvider(c.AccessKey, c.SecretKey, "")
+	httpClient := &http.Client{Timeout: s3HTTPTimeout}
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+		httpClient.Transport = dt.Clone()
+	}
 	client := func(endpoint string) *s3.Client {
 		return s3.New(s3.Options{
 			Region:       c.Region,
 			BaseEndpoint: aws.String(endpoint),
 			UsePathStyle: c.PathStyle,
 			Credentials:  creds,
+			HTTPClient:   httpClient,
 			// Only compute checksums when an operation requires one, so a
 			// presigned PUT needs no extra headers from the client.
 			RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
