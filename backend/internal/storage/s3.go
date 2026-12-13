@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -116,7 +117,11 @@ func (s *S3) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	if err != nil {
 		return ObjectInfo{}, mapErr(err, "stat")
 	}
-	return ObjectInfo{Size: aws.ToInt64(out.ContentLength), ContentType: aws.ToString(out.ContentType)}, nil
+	return ObjectInfo{
+		Size:        aws.ToInt64(out.ContentLength),
+		ContentType: aws.ToString(out.ContentType),
+		ETag:        aws.ToString(out.ETag),
+	}, nil
 }
 
 func (s *S3) Head(ctx context.Context, key string, n int) ([]byte, error) {
@@ -128,6 +133,22 @@ func (s *S3) Head(ctx context.Context, key string, n int) ([]byte, error) {
 	}
 	defer func() { _ = out.Body.Close() }()
 	return io.ReadAll(io.LimitReader(out.Body, int64(n)))
+}
+
+func (s *S3) Copy(ctx context.Context, srcKey, dstKey, ifMatchETag string) error {
+	src := (&url.URL{Path: s.bucket + "/" + srcKey}).EscapedPath()
+	in := &s3.CopyObjectInput{
+		Bucket:     &s.bucket,
+		Key:        &dstKey,
+		CopySource: aws.String(src),
+	}
+	if ifMatchETag != "" {
+		in.CopySourceIfMatch = aws.String(ifMatchETag)
+	}
+	if _, err := s.api.CopyObject(ctx, in); err != nil {
+		return mapErr(err, "copy")
+	}
+	return nil
 }
 
 func (s *S3) Delete(ctx context.Context, key string) error {
@@ -146,10 +167,17 @@ func mapErr(err error, op string) error {
 		return ErrNotFound
 	case errors.As(err, &api) && (api.ErrorCode() == "NotFound" || api.ErrorCode() == "NoSuchKey"):
 		return ErrNotFound
+	case errors.As(err, &api) && api.ErrorCode() == "PreconditionFailed":
+		return ErrPreconditionFailed
 	}
 	var he interface{ HTTPStatusCode() int }
-	if errors.As(err, &he) && he.HTTPStatusCode() == http.StatusNotFound {
-		return ErrNotFound
+	if errors.As(err, &he) {
+		switch he.HTTPStatusCode() {
+		case http.StatusNotFound:
+			return ErrNotFound
+		case http.StatusPreconditionFailed:
+			return ErrPreconditionFailed
+		}
 	}
 	return fmt.Errorf("storage: %s: %w", op, err)
 }

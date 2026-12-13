@@ -86,10 +86,10 @@ func cleanup() {
 	for _, id := range tenants {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
 			for _, sql := range []string{
+				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
 				`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
 				`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
-				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`UPDATE public.users SET employee_id = NULL WHERE tenant_id = public.current_tenant_id()`,
 			} {
 				if _, err := tx.Exec(ctx, sql); err != nil {

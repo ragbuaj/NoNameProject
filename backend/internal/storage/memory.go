@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -19,6 +21,7 @@ type Memory struct {
 type memObject struct {
 	body        []byte
 	contentType string
+	etag        string
 }
 
 // NewMemory returns an empty store.
@@ -30,7 +33,13 @@ func NewMemory() *Memory {
 func (m *Memory) Put(key, contentType string, body []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.objects[key] = memObject{body: body, contentType: contentType}
+	copied := append([]byte(nil), body...)
+	sum := sha256.Sum256(copied)
+	m.objects[key] = memObject{
+		body:        copied,
+		contentType: contentType,
+		etag:        fmt.Sprintf(`"%x"`, sum),
+	}
 }
 
 // Has reports whether key exists.
@@ -63,7 +72,7 @@ func (m *Memory) Stat(_ context.Context, key string) (ObjectInfo, error) {
 	if !ok {
 		return ObjectInfo{}, ErrNotFound
 	}
-	return ObjectInfo{Size: int64(len(o.body)), ContentType: o.contentType}, nil
+	return ObjectInfo{Size: int64(len(o.body)), ContentType: o.contentType, ETag: o.etag}, nil
 }
 
 func (m *Memory) Head(_ context.Context, key string, n int) ([]byte, error) {
@@ -74,6 +83,24 @@ func (m *Memory) Head(_ context.Context, key string, n int) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 	return o.body[:min(n, len(o.body))], nil
+}
+
+func (m *Memory) Copy(_ context.Context, srcKey, dstKey, ifMatchETag string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, ok := m.objects[srcKey]
+	if !ok {
+		return ErrNotFound
+	}
+	if ifMatchETag != "" && o.etag != ifMatchETag {
+		return ErrPreconditionFailed
+	}
+	m.objects[dstKey] = memObject{
+		body:        append([]byte(nil), o.body...),
+		contentType: o.contentType,
+		etag:        o.etag,
+	}
+	return nil
 }
 
 func (m *Memory) Delete(_ context.Context, key string) error {

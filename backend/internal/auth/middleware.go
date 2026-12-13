@@ -22,6 +22,8 @@ var (
 	// ErrUserInactive: the user is disabled, or has no account in this
 	// tenant and automatic sign-up is off (invitations come in issue #4).
 	ErrUserInactive = errors.New("auth: user has no active account")
+	// ErrUnavailable: a transient database failure prevented resolving the user.
+	ErrUnavailable = errors.New("auth: service unavailable")
 )
 
 // User is the application account behind a token (table users).
@@ -97,6 +99,10 @@ func Middleware(v TokenVerifier, r Resolver, log *slog.Logger) func(http.Handler
 				log.InfoContext(ctx, "account not active", slog.String("subject", id.Subject), slog.Any("error", err))
 				writeError(w, http.StatusForbidden, "forbidden")
 				return
+			case isTransientResolveError(err):
+				log.WarnContext(ctx, "resolve user unavailable", slog.Any("error", err))
+				writeError(w, http.StatusServiceUnavailable, "unavailable")
+				return
 			default:
 				log.ErrorContext(ctx, "resolve user", slog.Any("error", err))
 				writeError(w, http.StatusInternalServerError, "internal")
@@ -107,6 +113,10 @@ func Middleware(v TokenVerifier, r Resolver, log *slog.Logger) func(http.Handler
 			next.ServeHTTP(w, req.WithContext(ctx))
 		})
 	}
+}
+
+func isTransientResolveError(err error) bool {
+	return errors.Is(err, ErrUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // bearerToken reads "Authorization: Bearer <token>". Tokens in the query

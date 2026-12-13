@@ -87,3 +87,64 @@ func TestPresignedDownloadForcesDisposition(t *testing.T) {
 		t.Errorf("query = %v", u.Query())
 	}
 }
+
+func TestAssetStagingKey(t *testing.T) {
+	tn, a, id := uuid.New(), uuid.New(), uuid.New()
+	finalKey := AssetObjectKey(tn, a, id)
+	stagingKey := AssetStagingKey(tn, a, id)
+	if stagingKey == finalKey {
+		t.Fatalf("staging key must differ from final key: %q", stagingKey)
+	}
+	if !strings.HasSuffix(stagingKey, ".pending") {
+		t.Fatalf("staging key %q lacks .pending suffix", stagingKey)
+	}
+	if err := CheckKey(tn, stagingKey); err != nil {
+		t.Fatalf("staging key refused by CheckKey: %v", err)
+	}
+}
+
+func TestMemoryCopy(t *testing.T) {
+	m := NewMemory()
+	ctx := t.Context()
+	if err := m.Copy(ctx, "missing", "dst", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Copy(missing) = %v, want ErrNotFound", err)
+	}
+	m.Put("src", "image/png", []byte("original"))
+	srcInfo, err := m.Stat(ctx, "src")
+	if err != nil {
+		t.Fatalf("Stat(src) = %v", err)
+	}
+	if srcInfo.ETag == "" {
+		t.Fatal("Stat(src) returned empty ETag")
+	}
+	// Wrong ETag must fail with ErrPreconditionFailed and not create dst.
+	if err := m.Copy(ctx, "src", "dst", `"wrong-etag"`); !errors.Is(err, ErrPreconditionFailed) {
+		t.Fatalf("Copy(wrong etag) = %v, want ErrPreconditionFailed", err)
+	}
+	if m.Has("dst") {
+		t.Fatal("dst should not exist after ErrPreconditionFailed")
+	}
+	// Matching ETag succeeds.
+	if err := m.Copy(ctx, "src", "dst", srcInfo.ETag); err != nil {
+		t.Fatalf("Copy(src, dst, etag) = %v", err)
+	}
+	// Overwriting src after Copy changes its ETag and must not affect dst.
+	m.Put("src", "text/html", []byte("tampered"))
+	if err := m.Copy(ctx, "src", "dst2", srcInfo.ETag); !errors.Is(err, ErrPreconditionFailed) {
+		t.Fatalf("Copy(after overwrite with old etag) = %v, want ErrPreconditionFailed", err)
+	}
+	info, err := m.Stat(ctx, "dst")
+	if err != nil {
+		t.Fatalf("Stat(dst) = %v", err)
+	}
+	if info.ContentType != "image/png" || info.Size != 8 || info.ETag != srcInfo.ETag {
+		t.Errorf("dst stat = %+v, want image/png size 8 etag %s", info, srcInfo.ETag)
+	}
+	got, err := m.Read(ctx, "dst", 64)
+	if err != nil {
+		t.Fatalf("Read(dst) = %v", err)
+	}
+	if string(got) != "original" {
+		t.Errorf("dst body = %q, want %q", got, "original")
+	}
+}

@@ -660,6 +660,11 @@ func CreateIn(ctx context.Context, tx db.Tx, actor uuid.UUID, in Input) (Asset, 
 func createIn(ctx context.Context, tx db.Tx, actor uuid.UUID, in Input) (Asset, error) {
 	in = in.Normalize()
 	g := authz.GrantsFrom(ctx)
+	if in.ParentID != nil {
+		if _, err := tx.Exec(ctx, `SELECT public.assets_lock_for_change(public.current_tenant_id())`); err != nil {
+			return Asset{}, err
+		}
+	}
 	cat, err := categories.LockForUse(ctx, tx, in.CategoryID)
 	if err = ref("category_id", err); err != nil {
 		return Asset{}, err
@@ -937,6 +942,9 @@ func (s *Store) Install(ctx context.Context, actor, id uuid.UUID, version int32,
 	g := authz.GrantsFrom(ctx)
 	var a Asset
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT public.assets_lock_for_change(public.current_tenant_id())`); err != nil {
+			return err
+		}
 		cur, err := getInScope(ctx, tx, g.Filter(authz.AssetManage, Data("a")), id)
 		if err != nil {
 			return err

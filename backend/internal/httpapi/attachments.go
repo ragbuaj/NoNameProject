@@ -25,6 +25,7 @@ type Attachments interface {
 	Get(ctx context.Context, scope authz.Scoped, assetID, id uuid.UUID) (attachments.Attachment, error)
 	Create(ctx context.Context, actor, assetID uuid.UUID, up attachments.Upload) (attachments.Attachment, error)
 	MarkReady(ctx context.Context, actor, assetID, id uuid.UUID) (attachments.Attachment, error)
+	DeletePending(ctx context.Context, actor, assetID, id uuid.UUID) (bool, error)
 	Delete(ctx context.Context, actor, assetID, id uuid.UUID) (attachments.Attachment, error)
 }
 
@@ -109,6 +110,24 @@ func keyOf(ctx context.Context, a attachments.Attachment) (string, error) {
 	return a.Key, nil
 }
 
+// stagingKeyOf returns the temporary upload key of an attachment after
+// checking it lies inside the caller's tenant.
+func stagingKeyOf(ctx context.Context, a attachments.Attachment) (string, error) {
+	tid, err := tenant.FromContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	tenantID, err := uuid.Parse(tid.String())
+	if err != nil {
+		return "", err
+	}
+	key := storage.AssetStagingKey(tenantID, a.AssetID, a.ID)
+	if err := storage.CheckKey(tenantID, key); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 func (h attachmentHandlers) list(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -176,10 +195,10 @@ func (h attachmentHandlers) create(w http.ResponseWriter, r *http.Request, actor
 		h.fail(w, r, err)
 		return
 	}
-	key, err := keyOf(ctx, a)
+	stagingKey, err := stagingKeyOf(ctx, a)
 	if err == nil {
 		var p storage.Presigned
-		p, err = h.files.PresignUpload(ctx, key, storage.UploadOptions{ContentType: a.ContentType, Size: a.Size})
+		p, err = h.files.PresignUpload(ctx, stagingKey, storage.UploadOptions{ContentType: a.ContentType, Size: a.Size})
 		if err == nil {
 			writeJSON(w, http.StatusCreated, map[string]any{
 				"attachment": attachmentView(a),
@@ -189,7 +208,7 @@ func (h attachmentHandlers) create(w http.ResponseWriter, r *http.Request, actor
 		}
 	}
 	// No URL to give: do not leave a pending record behind.
-	_, _ = h.store.Delete(context.WithoutCancel(ctx), actor, id, a.ID)
+	_, _ = h.store.DeletePending(context.WithoutCancel(ctx), actor, id, a.ID)
 	h.fail(w, r, err)
 }
 
@@ -215,21 +234,39 @@ func (h attachmentHandlers) complete(w http.ResponseWriter, r *http.Request, act
 		writeJSON(w, http.StatusOK, attachmentView(a))
 		return
 	}
-	key, err := keyOf(ctx, a)
+	finalKey, err := keyOf(ctx, a)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	stagingKey, err := stagingKeyOf(ctx, a)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	reject := func(field, code string) {
-		_ = h.files.Delete(context.WithoutCancel(ctx), key)
-		_, _ = h.store.Delete(context.WithoutCancel(ctx), actor, id, aid)
+		_ = h.files.Delete(context.WithoutCancel(ctx), stagingKey)
+		_, _ = h.store.DeletePending(context.WithoutCancel(ctx), actor, id, aid)
 		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: "validation_failed", Fields: map[string]string{field: code}})
 	}
-	info, err := h.files.Stat(ctx, key)
+	handleMissingStaging := func() {
+		cur, gerr := h.store.Get(ctx, assetManageScope(ctx), id, aid)
+		switch {
+		case gerr == nil && cur.Status == attachments.StatusReady:
+			writeJSON(w, http.StatusOK, attachmentView(cur))
+		case errors.Is(gerr, attachments.ErrNotFound):
+			writeErr(w, http.StatusNotFound, "not_found")
+		case gerr != nil:
+			h.fail(w, r, gerr)
+		default:
+			writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: "validation_failed", Fields: map[string]string{"file": "not_uploaded"}})
+		}
+	}
+	info, err := h.files.Stat(ctx, stagingKey)
 	switch {
 	case errors.Is(err, storage.ErrNotFound):
-		// Not uploaded (yet). The record stays pending so the client can retry.
-		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: "validation_failed", Fields: map[string]string{"file": "not_uploaded"}})
+		// Not uploaded (yet), or a concurrent complete just promoted and deleted it.
+		handleMissingStaging()
 		return
 	case err != nil:
 		h.fail(w, r, err)
@@ -241,7 +278,12 @@ func (h attachmentHandlers) complete(w http.ResponseWriter, r *http.Request, act
 		reject("content_type", "mismatch")
 		return
 	}
-	head, err := h.files.Head(ctx, key, 512)
+	etag := info.ETag
+	head, err := h.files.Head(ctx, stagingKey, 512)
+	if errors.Is(err, storage.ErrNotFound) {
+		handleMissingStaging()
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -250,11 +292,60 @@ func (h attachmentHandlers) complete(w http.ResponseWriter, r *http.Request, act
 		reject("content_type", "content_mismatch")
 		return
 	}
+	if attachments.IsOOXML(a.ContentType) {
+		data, err := h.files.Read(ctx, stagingKey, a.Size)
+		if errors.Is(err, storage.ErrNotFound) {
+			handleMissingStaging()
+			return
+		}
+		if errors.Is(err, storage.ErrTooLarge) {
+			reject("size", "mismatch")
+			return
+		}
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if int64(len(data)) != a.Size {
+			reject("size", "mismatch")
+			return
+		}
+		if !attachments.ValidateOOXML(a.ContentType, data) {
+			reject("content_type", "content_mismatch")
+			return
+		}
+	}
+	if err := h.files.Copy(ctx, stagingKey, finalKey, etag); err != nil {
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			handleMissingStaging()
+		case errors.Is(err, storage.ErrPreconditionFailed):
+			cur, gerr := h.store.Get(ctx, assetManageScope(ctx), id, aid)
+			switch {
+			case gerr == nil && cur.Status == attachments.StatusReady:
+				writeJSON(w, http.StatusOK, attachmentView(cur))
+			case errors.Is(gerr, attachments.ErrNotFound):
+				writeErr(w, http.StatusNotFound, "not_found")
+			case gerr != nil:
+				h.fail(w, r, gerr)
+			default:
+				writeErr(w, http.StatusConflict, "file_changed")
+			}
+		default:
+			h.fail(w, r, err)
+		}
+		return
+	}
 	a, err = h.store.MarkReady(ctx, actor, id, aid)
 	if err != nil {
+		cur, gerr := h.store.Get(context.WithoutCancel(ctx), assetManageScope(ctx), id, aid)
+		if errors.Is(gerr, attachments.ErrNotFound) || (gerr == nil && cur.Status == attachments.StatusPending) {
+			_ = h.files.Delete(context.WithoutCancel(ctx), finalKey)
+		}
 		h.fail(w, r, err)
 		return
 	}
+	_ = h.files.Delete(context.WithoutCancel(ctx), stagingKey)
 	writeJSON(w, http.StatusOK, attachmentView(a))
 }
 
@@ -319,6 +410,11 @@ func (h attachmentHandlers) remove(w http.ResponseWriter, r *http.Request, actor
 	if key, kerr := keyOf(ctx, a); kerr == nil {
 		if derr := h.files.Delete(context.WithoutCancel(ctx), key); derr != nil {
 			h.log.WarnContext(ctx, "delete object failed", slog.String("attachment_id", a.ID.String()), slog.Any("error", derr))
+		}
+	}
+	if skey, kerr := stagingKeyOf(ctx, a); kerr == nil {
+		if derr := h.files.Delete(context.WithoutCancel(ctx), skey); derr != nil {
+			h.log.WarnContext(ctx, "delete staging object failed", slog.String("attachment_id", a.ID.String()), slog.Any("error", derr))
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
