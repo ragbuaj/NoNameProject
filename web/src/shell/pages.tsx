@@ -17,6 +17,8 @@ import { Link } from './router'
 import { routeById, type AppRoute } from './routes'
 
 const loadAccessPage = () => import('@/access/AccessPage').then((m) => ({ default: m.AccessPage }))
+const loadApprovalInboxPage = () => import('@/approvals/ApprovalInboxPage').then((m) => ({ default: m.ApprovalInboxPage }))
+const loadApprovalRulesPage = () => import('@/approvals/ApprovalRulesPage').then((m) => ({ default: m.ApprovalRulesPage }))
 const loadAssetsPage = () => import('@/assets/AssetsPage').then((m) => ({ default: m.AssetsPage }))
 const loadCategoriesPage = () => import('@/categories/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
 const loadEmployeesPage = () => import('@/employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
@@ -70,6 +72,7 @@ const moduleDescriptionKey: Record<string, string> = {
   imports: 'home.module.imports',
   config: 'home.module.config',
   roles: 'home.module.roles',
+  approvalRules: 'home.module.approvalRules',
   onboarding: 'home.module.onboarding',
 }
 
@@ -441,6 +444,18 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.roles')}>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadAccessPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'approval':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadApprovalInboxPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'approvalRules':
+      return (
+        <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadApprovalRulesPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'onboarding':
