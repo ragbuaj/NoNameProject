@@ -1677,7 +1677,7 @@ func insertPlanItemsTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_tasks (work_order_id, seq, title, description)
 			SELECT $1, u.seq, u.title, u.description
-			  FROM pg_catalog.unnest($2::integer[], $3::text[], $4::text[])
+			  FROM unnest($2::integer[], $3::text[], $4::text[])
 			    AS u (seq, title, description)`,
 			workOrderID, seqs, titles, descs,
 		); err != nil {
@@ -1710,7 +1710,7 @@ func insertPlanItemsTx(
 			)
 			SELECT $1, u.part_name, u.part_code, u.stock_item_id, u.asset_component_id,
 			       u.planned_qty::numeric, u.unit, u.unit_cost::numeric, u.notes
-			  FROM pg_catalog.unnest(
+			  FROM unnest(
 				$2::text[], $3::text[], $4::uuid[], $5::uuid[],
 				$6::text[], $7::text[], $8::text[], $9::text[]
 			  ) AS u (
@@ -1736,7 +1736,7 @@ func insertPlanItemsTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_tools (work_order_id, tool_name, tool_asset_id, planned_qty, notes)
 			SELECT $1, u.tool_name, u.tool_asset_id, u.planned_qty, u.notes
-			  FROM pg_catalog.unnest($2::text[], $3::uuid[], $4::integer[], $5::text[])
+			  FROM unnest($2::text[], $3::uuid[], $4::integer[], $5::text[])
 			    AS u (tool_name, tool_asset_id, planned_qty, notes)`,
 			workOrderID, names, assetIDs, qtys, notes,
 		); err != nil {
@@ -1759,7 +1759,7 @@ func insertPlanItemsTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_labor (work_order_id, employee_id, role_label, planned_minutes, hourly_rate, notes)
 			SELECT $1, u.employee_id, u.role_label, u.planned_minutes, u.hourly_rate::numeric, u.notes
-			  FROM pg_catalog.unnest($2::uuid[], $3::text[], $4::integer[], $5::text[], $6::text[])
+			  FROM unnest($2::uuid[], $3::text[], $4::integer[], $5::text[], $6::text[])
 			    AS u (employee_id, role_label, planned_minutes, hourly_rate, notes)`,
 			workOrderID, empIDs, roles, mins, rates, notes,
 		); err != nil {

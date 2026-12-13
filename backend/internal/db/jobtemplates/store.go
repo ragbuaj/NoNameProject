@@ -466,7 +466,7 @@ func insertItemsTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.job_template_tasks (template_id, seq, title, description)
 			SELECT $1, u.seq, u.title, u.description
-			  FROM pg_catalog.unnest($2::integer[], $3::text[], $4::text[])
+			  FROM unnest($2::integer[], $3::text[], $4::text[])
 			    AS u (seq, title, description)`,
 			templateID, seqs, titles, descs,
 		); err != nil {
@@ -497,7 +497,7 @@ func insertItemsTx(
 			)
 			SELECT $1, u.part_name, u.part_code, u.stock_item_id,
 			       u.planned_qty::numeric, u.unit, u.unit_cost::numeric, u.notes
-			  FROM pg_catalog.unnest(
+			  FROM unnest(
 				$2::text[], $3::text[], $4::uuid[],
 				$5::text[], $6::text[], $7::text[], $8::text[]
 			  ) AS u (
@@ -521,7 +521,7 @@ func insertItemsTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.job_template_tools (template_id, tool_name, planned_qty, notes)
 			SELECT $1, u.tool_name, u.planned_qty, u.notes
-			  FROM pg_catalog.unnest($2::text[], $3::integer[], $4::text[])
+			  FROM unnest($2::text[], $3::integer[], $4::text[])
 			    AS u (tool_name, planned_qty, notes)`,
 			templateID, names, qtys, notes,
 		); err != nil {
