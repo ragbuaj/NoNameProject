@@ -48,7 +48,7 @@ async function loadBasics(token: string, signal: AbortSignal): Promise<Basics> {
 
 /** Master data → Pegawai: the employee list, its form, and the account link. */
 export function EmployeesPage({ token }: { token: string }) {
-  const { t, l } = useT()
+  const { locale, t, l } = useT()
   // Calls read the latest access token through getToken, which never changes
   // identity, so a token renewal does not refetch or reset open forms.
   const tokenRef = useRef(token)
@@ -58,7 +58,7 @@ export function EmployeesPage({ token }: { token: string }) {
   const getToken = useCallback(() => tokenRef.current, [])
 
   const [basics, setBasics] = useState<Basics | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -66,17 +66,17 @@ export function EmployeesPage({ token }: { token: string }) {
     loadBasics(getToken(), ctrl.signal)
       .then(setBasics)
       .catch((err: unknown) => {
-        if (!isAbort(err)) setError(employeeErrorMessage(err))
+        if (!isAbort(err)) setError(err)
       })
     return () => ctrl.abort()
   }, [getToken, attempt])
 
-  if (error) {
+  if (error !== null) {
     return (
       <Card>
         <CardContent className="space-y-3">
           <p role="alert" className="text-sm text-destructive">
-            {error}
+            {employeeErrorMessage(error, locale)}
           </p>
           <Button
             size="sm"
@@ -115,7 +115,7 @@ interface ListState {
   key: string
   items: Employee[]
   next: string | null
-  error: string | null
+  error: unknown
 }
 
 type EmployeeModal =
@@ -176,7 +176,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       .list(getToken(), filter, null, ctrl.signal)
       .then((p) => setList({ key, items: p.items, next: p.next_cursor, error: null }))
       .catch((err: unknown) => {
-        if (!isAbort(err)) setList({ key, items: [], next: null, error: employeeErrorMessage(err) })
+        if (!isAbort(err)) setList({ key, items: [], next: null, error: err })
       })
     return () => ctrl.abort()
   }, [getToken, filter, key])
@@ -213,7 +213,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       const p = await employeeApi.list(getToken(), filter, list.next)
       apply({ key: from.key, items: [...from.items, ...p.items], next: p.next_cursor, error: null })
     } catch (err) {
-      apply({ ...from, error: employeeErrorMessage(err) })
+      apply({ ...from, error: err })
     } finally {
       setLoadingFor((cur) => (cur === from ? null : cur))
     }
@@ -261,7 +261,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
     try {
       updateModalTarget(seq, await employeeApi.get(getToken(), id), t('master.staleReloaded'))
     } catch (err) {
-      if (seqRef.current === seq) setModalNotice(employeeErrorMessage(err))
+      if (seqRef.current === seq) setModalNotice(employeeErrorMessage(err, locale))
     }
   }
 
@@ -301,7 +301,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       })
       .catch((err: unknown) => {
         if (!isAbort(err)) {
-          setList((cur) => (cur === from ? { ...from, error: employeeErrorMessage(err) } : cur))
+          setList((cur) => (cur === from ? { ...from, error: err } : cur))
         }
       })
     return () => ctrl.abort()
@@ -497,10 +497,10 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
           {pageNotice}
         </p>
       )}
-      {list?.error && (
+      {list?.error != null && (
         <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p role="alert" className="text-sm text-destructive">
-            {list.error}
+            {employeeErrorMessage(list.error, locale)}
           </p>
           <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
             {t('common.retry')}

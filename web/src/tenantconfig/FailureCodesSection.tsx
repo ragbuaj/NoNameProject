@@ -26,7 +26,9 @@ const kindVariant: Record<FailureKind, 'danger' | 'warning' | 'success'> = {
   ACTION: 'success',
 }
 
-type Open = { mode: 'new'; kind: FailureKind; parent: FailureCode | null } | { mode: 'edit'; code: FailureCode }
+type Open =
+  | { seq: number; mode: 'new'; kind: FailureKind; parent: FailureCode | null }
+  | { seq: number; mode: 'edit'; code: FailureCode }
 
 /** Failure codes as a tree: symptom → cause → action. */
 export function FailureCodesSection({ getToken, canManage }: { getToken: () => string; canManage: boolean }) {
@@ -34,7 +36,18 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
   const fetcher = useCallback((signal: AbortSignal) => configApi.listFailureCodes(getToken(), signal), [getToken])
   const [state, reload] = useLoad(fetcher)
   const [open, setOpen] = useState<Open | null>(null)
+  const seqRef = useRef(0)
   const kindLabel = (k: FailureKind) => t(`master.failure.kind.${k}`)
+
+  const openForm = (next: { mode: 'new'; kind: FailureKind; parent: FailureCode | null } | { mode: 'edit'; code: FailureCode }) => {
+    seqRef.current += 1
+    setOpen({ ...next, seq: seqRef.current })
+  }
+
+  const closeForm = () => {
+    seqRef.current += 1
+    setOpen(null)
+  }
 
   const children = useMemo(() => {
     const byParent = new Map<string | null, FailureCode[]>()
@@ -44,8 +57,8 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
     return byParent
   }, [state])
 
-  const done = () => {
-    setOpen(null)
+  const done = (seq: number) => {
+    if (seqRef.current === seq) setOpen(null)
     reload()
   }
 
@@ -68,7 +81,7 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
                   `Tambah ${kindLabel(childKind[c.kind]!).toLowerCase()} untuk ${c.name}`,
                   `Add ${kindLabel(childKind[c.kind]!).toLowerCase()} for ${c.name}`,
                 )}
-                onClick={() => setOpen({ mode: 'new', kind: childKind[c.kind]!, parent: c })}
+                onClick={() => openForm({ mode: 'new', kind: childKind[c.kind]!, parent: c })}
               >
                 <Plus aria-hidden="true" />
                 {kindLabel(childKind[c.kind]!)}
@@ -78,7 +91,7 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
               size="xs"
               variant="outline"
               aria-label={l(`Ubah ${c.name}`, `Edit ${c.name}`)}
-              onClick={() => setOpen({ mode: 'edit', code: c })}
+              onClick={() => openForm({ mode: 'edit', code: c })}
             >
               <Pencil className="size-3" aria-hidden="true" />
               {t('common.edit')}
@@ -99,11 +112,11 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
     if ((at?.id ?? null) !== anchor) return null
     return (
       <FailureCodeForm
-        key={o.mode === 'edit' ? o.code.id : `${o.kind}-${o.parent?.id ?? 'root'}`}
+        key={o.seq}
         getToken={getToken}
         open={o}
-        onDone={done}
-        onCancel={() => setOpen(null)}
+        onDone={() => done(o.seq)}
+        onCancel={closeForm}
       />
     )
   }
@@ -121,7 +134,7 @@ export function FailureCodesSection({ getToken, canManage }: { getToken: () => s
         </CardDescription>
         {canManage && (
           <CardAction>
-            <Button size="sm" onClick={() => setOpen({ mode: 'new', kind: 'SYMPTOM', parent: null })}>
+            <Button size="sm" onClick={() => openForm({ mode: 'new', kind: 'SYMPTOM', parent: null })}>
               <Plus aria-hidden="true" />
               {l('Tambah gejala', 'Add symptom')}
             </Button>
@@ -202,7 +215,7 @@ function FailureCodeForm({
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      const msg = configErrorMessage(err)
+      const msg = configErrorMessage(err, locale)
       setMessage(msg)
       toast({ title: labels.errorTitle, description: msg, variant: 'danger' })
       setBusy(false)
@@ -338,7 +351,7 @@ function FailureCodeForm({
         <Button type="submit" size="sm" disabled={busy}>
           {t('common.save')}
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>
           {t('common.cancel')}
         </Button>
         {initial && (

@@ -49,7 +49,7 @@ interface ListState {
   key: string
   items: Asset[]
   total: number
-  error: string | null
+  error: unknown
 }
 
 function assetColumns(
@@ -159,7 +159,7 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   const getToken = useCallback(() => tokenRef.current, [])
 
   const [canManage, setCanManage] = useState(false)
-  const [permError, setPermError] = useState<string | null>(null)
+  const [permError, setPermError] = useState<unknown>(null)
   const [filter, setFilter] = useState<AssetFilter>(emptyFilter)
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
@@ -211,7 +211,7 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   )
   const sortable = columns.filter((c) => c.sortKey)
 
-  const [categories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(token, s), [token]))
+  const [categories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(getToken(), s), [getToken]))
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -252,10 +252,10 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         setPermError(null)
       })
       .catch((err: unknown) => {
-        if (!isAbort(err)) setPermError(assetErrorMessage(err, locale))
+        if (!isAbort(err)) setPermError(err)
       })
     return () => ctrl.abort()
-  }, [getToken, reload, locale])
+  }, [getToken, reload])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -287,11 +287,11 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
         }
       })
       .catch((err: unknown) => {
-        if (!isAbort(err)) setList({ key, items: [], total: 0, error: assetErrorMessage(err, locale) })
+        if (!isAbort(err)) setList({ key, items: [], total: 0, error: err })
       })
     return () => ctrl.abort()
     // key already holds filter, offset and reload.
-  }, [getToken, filter, offset, key, assetId, locale])
+  }, [getToken, filter, offset, key, assetId])
 
   const change = (patch: Partial<AssetFilter>) => {
     setFilter((f) => ({ ...f, ...patch }))
@@ -587,15 +587,15 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
           <h1 className="text-[22px] leading-tight font-bold tracking-tight text-foreground">{t('assets.title')}</h1>
         </div>
       )}
-      {permError && (
+      {permError !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {t('assets.permError', { error: permError })}
+          {t('assets.permError', { error: assetErrorMessage(permError, locale) })}
         </p>
       )}
-      {list?.error && (
+      {list?.error != null && (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
-            {list.error}
+            {assetErrorMessage(list.error, locale)}
           </p>
           <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
             {t('common.retry')}

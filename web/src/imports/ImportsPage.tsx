@@ -96,7 +96,7 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
   const [skip, setSkip] = useState(false)
   const [recent, setRecent] = useState<ImportJob[]>([])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [fieldErrors, setFieldErrors] = useState<{ kind?: string; file?: string }>({})
   const [focusTick, setFocusTick] = useState(0)
   const { toast } = useToast()
@@ -125,10 +125,10 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
         .recent(getToken(), signal)
         .then(setRecent)
         .catch((err: unknown) => {
-          if (!isAbort(err)) setError(importErrorMessage(err, locale))
+          if (!isAbort(err)) setError(err)
         })
     },
-    [getToken, locale],
+    [getToken],
   )
 
   useEffect(() => {
@@ -137,11 +137,11 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       .myPermissions(getToken(), ctrl.signal)
       .then(setPerms)
       .catch((err: unknown) => {
-        if (!isAbort(err)) setError(importErrorMessage(err, locale))
+        if (!isAbort(err)) setError(err)
       })
     refreshRecent(ctrl.signal)
     return () => ctrl.abort()
-  }, [getToken, refreshRecent, locale])
+  }, [getToken, refreshRecent])
 
   // A running job is looked at again until it is done.
   const jobId = job?.id
@@ -154,14 +154,14 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
         .get(getToken(), jobId, ctrl.signal)
         .then(setJob)
         .catch((err: unknown) => {
-          if (!isAbort(err)) setError(importErrorMessage(err, locale))
+          if (!isAbort(err)) setError(err)
         })
     }, pollMs)
     return () => {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [jobId, running, job?.status, job?.valid_rows, getToken, pollMs, locale])
+  }, [jobId, running, job?.status, job?.valid_rows, getToken, pollMs])
 
   // The rows to fix, from the start, whenever a job shows its verdict.
   const verdict = job && !working(job) && job.status !== 'UPLOADING' ? `${job.id}:${job.status}` : null
@@ -173,10 +173,10 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       .rows(getToken(), jobId, 'ERROR', null, ctrl.signal)
       .then((p) => setRowsOf({ key: verdict, items: p.items, next: p.next_cursor }))
       .catch((err: unknown) => {
-        if (!isAbort(err)) setError(importErrorMessage(err, locale))
+        if (!isAbort(err)) setError(err)
       })
     return () => ctrl.abort()
-  }, [verdict, jobId, errorCount, getToken, locale])
+  }, [verdict, jobId, errorCount, getToken])
 
   useEffect(() => {
     if (job?.status === 'APPLIED' || job?.status === 'FAILED') refreshRecent()
@@ -194,9 +194,8 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
         toast({ title: opts.successTitle, description: opts.successDescription, variant: 'success' })
       }
     } catch (err) {
-      const msg = importErrorMessage(err, locale)
-      setError(msg)
-      toast({ title: opts.failTitle, description: msg, variant: 'danger' })
+      setError(err)
+      toast({ title: opts.failTitle, description: importErrorMessage(err, locale), variant: 'danger' })
     } finally {
       setBusy(false)
     }
@@ -445,9 +444,9 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
             </div>
           </form>
 
-          {error && (
+          {error !== null && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {importErrorMessage(error, locale)}
             </p>
           )}
         </CardContent>

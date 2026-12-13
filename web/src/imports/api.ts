@@ -229,5 +229,5 @@ export function importErrorMessage(err: unknown, locale: Locale = 'id'): string 
       }
     }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

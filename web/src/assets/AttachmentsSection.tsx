@@ -62,8 +62,14 @@ interface Props {
 /** Photos and documents of one asset, and the QR label button. */
 export function AttachmentsSection({ token, assetId, canManage }: Props) {
   const { locale, t, l } = useT()
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
+
   const [items, setItems] = useState<Attachment[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ err: unknown; upload?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const input = useRef<HTMLInputElement>(null)
@@ -73,23 +79,23 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
   useEffect(() => {
     const ctrl = new AbortController()
     attachmentApi
-      .list(token, assetId, ctrl.signal)
+      .list(getToken(), assetId, ctrl.signal)
       .then((list) => {
         setItems(list)
         setError(null)
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err, locale))
+        setError({ err })
       })
     return () => ctrl.abort()
-  }, [token, assetId, reload, locale])
+  }, [getToken, assetId, reload])
 
   const run = useCallback(
     async (
       job: () => Promise<void>,
       fail: (e: unknown) => string,
-      opts: { successTitle?: string; successDescription?: string; failTitle: string },
+      opts: { successTitle?: string; successDescription?: string; failTitle: string; upload?: boolean },
     ) => {
       setBusy(true)
       setError(null)
@@ -100,7 +106,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
         }
       } catch (err) {
         const msg = fail(err)
-        setError(msg)
+        setError({ err, upload: opts.upload })
         toast({ title: opts.failTitle, description: msg, variant: 'danger' })
       } finally {
         setBusy(false)
@@ -114,7 +120,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
     const typed = typeOf(file) === file.type ? file : new File([file], file.name, { type: typeOf(file) })
     void run(
       async () => {
-        await attachmentApi.upload(token, assetId, typed)
+        await attachmentApi.upload(getToken(), assetId, typed)
         setReload((n) => n + 1)
       },
       (err) => uploadMessage(err, locale),
@@ -122,6 +128,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
         successTitle: l('Lampiran berhasil diunggah', 'Attachment uploaded'),
         successDescription: typed.name,
         failTitle: l('Gagal mengunggah lampiran', 'Failed to upload attachment'),
+        upload: true,
       },
     )
     if (input.current) input.current.value = ''
@@ -130,7 +137,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
   const open = (a: Attachment) =>
     void run(
       async () => {
-        const url = await attachmentApi.downloadUrl(token, assetId, a.id)
+        const url = await attachmentApi.downloadUrl(getToken(), assetId, a.id)
         window.open(url, '_blank', 'noopener')
       },
       (err) => assetErrorMessage(err, locale),
@@ -145,7 +152,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
     if (!window.confirm(l(`Hapus lampiran "${a.file_name}"?`, `Delete attachment "${a.file_name}"?`))) return
     void run(
       async () => {
-        await attachmentApi.remove(token, assetId, a.id)
+        await attachmentApi.remove(getToken(), assetId, a.id)
         setReload((n) => n + 1)
       },
       (err) => assetErrorMessage(err, locale),
@@ -159,7 +166,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
 
   const label = () =>
     void run(
-      async () => openLabelSheet(await attachmentApi.labels(token, [assetId])),
+      async () => openLabelSheet(await attachmentApi.labels(getToken(), [assetId])),
       (err) => assetErrorMessage(err, locale),
       {
         successTitle: l('Lembar label QR dibuka', 'QR label sheet opened'),
@@ -196,7 +203,7 @@ export function AttachmentsSection({ token, assetId, canManage }: Props) {
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error.upload ? uploadMessage(error.err, locale) : assetErrorMessage(error.err, locale)}
         </p>
       )}
       {items.length === 0 ? (

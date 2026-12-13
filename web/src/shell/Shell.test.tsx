@@ -256,4 +256,23 @@ describe('mobile shell', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Beranda' }))
     expect(screen.queryByRole('button', { name: 'Kembali' })).not.toBeInTheDocument()
   })
+
+  it('preserves query params when toggling menu sheet and replaces ?sheet=menu on navigation', async () => {
+    stubFetch(['wo.read'])
+    open('/?tab=1')
+    render(<App />)
+    await userEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(window.location.search).toBe('?tab=1&sheet=menu')
+
+    const sheet = screen.getByRole('dialog', { name: 'Menu' })
+    await userEvent.click(await within(sheet).findByRole('link', { name: 'WO' }))
+    expect(window.location.pathname).toBe('/wo')
+    expect(window.location.search).toBe('')
+    expect(screen.queryByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument()
+
+    // Pressing Back should return directly to /?tab=1, not /?tab=1&sheet=menu
+    window.history.back()
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe('/?tab=1'))
+    expect(screen.queryByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument()
+  })
 })

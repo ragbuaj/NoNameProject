@@ -93,11 +93,17 @@ export function vendorFieldMessage(field: string, code: string | undefined, loca
   return fieldMessage(code, locale)
 }
 
-export function vendorErrorMessage(err: unknown): string {
+export function vendorErrorMessage(err: unknown, locale: Locale = 'id'): string {
   if (err instanceof ApiError) {
-    if (err.code === 'name_taken') return 'Periksa kembali isian yang ditandai.'
-    if (err.code === 'in_use') return 'Vendor ini sudah dipakai data lain, jadi tidak bisa dihapus. Nonaktifkan saja.'
-    if (err.code === 'busy') return 'Vendor sedang dipakai proses lain. Coba lagi sebentar.'
+    if (locale === 'en') {
+      if (err.code === 'name_taken') return 'Please review the highlighted fields.'
+      if (err.code === 'in_use') return 'This vendor is already used by other records and cannot be deleted. Deactivate it instead.'
+      if (err.code === 'busy') return 'This vendor is currently being used by another process. Please try again shortly.'
+    } else {
+      if (err.code === 'name_taken') return 'Periksa kembali isian yang ditandai.'
+      if (err.code === 'in_use') return 'Vendor ini sudah dipakai data lain, jadi tidak bisa dihapus. Nonaktifkan saja.'
+      if (err.code === 'busy') return 'Vendor sedang dipakai proses lain. Coba lagi sebentar.'
+    }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

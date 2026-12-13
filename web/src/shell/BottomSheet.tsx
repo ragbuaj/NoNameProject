@@ -26,10 +26,20 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
 
   useEffect(() => {
     if (!open) return
+    const openedPath = window.location.pathname
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     opener.current = document.activeElement
     panel.current?.focus()
     return () => {
-      if (opener.current instanceof HTMLElement) opener.current.focus()
+      document.body.style.overflow = prevOverflow
+      if (
+        window.location.pathname === openedPath &&
+        opener.current instanceof HTMLElement &&
+        opener.current.isConnected
+      ) {
+        opener.current.focus()
+      }
     }
   }, [open])
 

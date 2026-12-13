@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 export interface StepperStep {
@@ -26,8 +27,9 @@ export function Stepper({
   restrictForward = false,
   className,
 }: StepperProps) {
+  const { t } = useT()
   return (
-    <nav aria-label="Tahapan formulir" className={cn('w-full', className)}>
+    <nav aria-label={t('stepper.ariaLabel')} className={cn('w-full', className)}>
       <ol className="m-0 flex w-full list-none flex-col items-stretch gap-2 p-0 sm:flex-row sm:items-center sm:gap-0">
         {steps.map((step, index) => {
           const isDone = index < currentStep

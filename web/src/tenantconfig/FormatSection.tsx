@@ -28,7 +28,7 @@ export function FormatSection({ getToken, canManage }: { getToken: () => string;
   const [focusErrorTick, setFocusErrorTick] = useState(0)
   const [message, setMessage] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const ids = { format: useId(), width: useId(), site: useId(), category: useId(), hint: useId() }
@@ -68,7 +68,7 @@ export function FormatSection({ getToken, canManage }: { getToken: () => string;
         setLoadError(null)
       })
       .catch((err: unknown) => {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) setLoadError(configErrorMessage(err))
+        if (!(err instanceof DOMException && err.name === 'AbortError')) setLoadError(err)
       })
     return () => ctrl.abort()
   }, [getToken])
@@ -134,7 +134,7 @@ export function FormatSection({ getToken, canManage }: { getToken: () => string;
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      const msg = configErrorMessage(err)
+      const msg = configErrorMessage(err, locale)
       setMessage(msg)
       toast({ title: l('Gagal menyimpan format kode aset', 'Failed to save asset code format'), description: msg, variant: 'danger' })
     } finally {
@@ -160,9 +160,9 @@ export function FormatSection({ getToken, canManage }: { getToken: () => string;
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {loadError && (
+        {loadError !== null && (
           <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
-            {loadError}
+            {configErrorMessage(loadError, locale)}
           </p>
         )}
         {saved && (

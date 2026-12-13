@@ -193,53 +193,46 @@ export function DatePicker({
   }
 
   const formatted = formatLocalizedDate(value, locale)
+  const showClear = Boolean(clearable && value && !disabled)
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          aria-label={ariaLabel}
-          aria-invalid={ariaInvalid}
-          aria-describedby={ariaDescribedBy}
-          aria-required={ariaRequired}
-          className={cn(
-            'w-full justify-between px-3 font-normal aria-invalid:border-destructive aria-invalid:ring-destructive/20',
-            !formatted && 'text-muted-foreground',
-            open && 'border-primary ring-[3px] ring-accent',
-            className
-          )}
-        >
-          <span className="inline-flex min-w-0 items-center gap-2">
-            <Calendar className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate">{formatted || resolvedPlaceholder}</span>
-          </span>
-          {clearable && value && !disabled && (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label={t('datePicker.clearDate')}
-              onClick={(e) => {
-                e.stopPropagation()
-                onChange('')
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onChange('')
-                }
-              }}
-              className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-[#F1F4F8] hover:text-foreground"
-            >
-              <X className="size-3.5" aria-hidden="true" />
+      <div className="relative flex w-full items-center">
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            aria-label={ariaLabel}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
+            aria-required={ariaRequired}
+            className={cn(
+              'w-full justify-between px-3 font-normal aria-invalid:border-destructive aria-invalid:ring-destructive/20',
+              showClear && 'pr-9',
+              !formatted && 'text-muted-foreground',
+              open && 'border-primary ring-[3px] ring-accent',
+              className
+            )}
+          >
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <Calendar className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="truncate">{formatted || resolvedPlaceholder}</span>
             </span>
-          )}
-        </Button>
-      </PopoverTrigger>
+          </Button>
+        </PopoverTrigger>
+        {showClear && (
+          <button
+            type="button"
+            aria-label={t('datePicker.clearDate')}
+            onClick={() => onChange('')}
+            className="absolute right-2 inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-[#F1F4F8] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
       <PopoverContent
         align="start"

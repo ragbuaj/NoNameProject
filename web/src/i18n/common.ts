@@ -86,6 +86,11 @@ export const common = {
     'table.removeFilter': 'Hapus filter {label} {value}',
     'table.previous': 'Sebelumnya',
     'table.next': 'Berikutnya',
+
+    // TreeSelect & Stepper
+    'treeSelect.outOfScope': 'Induk di luar cakupan Anda',
+    'treeSelect.inactiveSuffix': ' · nonaktif',
+    'stepper.ariaLabel': 'Tahapan formulir',
   } satisfies Record<string, string>,
   en: {
     // Common actions
@@ -174,5 +179,10 @@ export const common = {
     'table.removeFilter': 'Remove filter {label} {value}',
     'table.previous': 'Previous',
     'table.next': 'Next',
+
+    // TreeSelect & Stepper
+    'treeSelect.outOfScope': 'Parent outside your scope',
+    'treeSelect.inactiveSuffix': ' · inactive',
+    'stepper.ariaLabel': 'Form steps',
   } satisfies Record<string, string>,
 }

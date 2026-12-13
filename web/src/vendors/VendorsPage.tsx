@@ -25,7 +25,7 @@ interface ListState {
   key: string
   items: Vendor[]
   next: string | null
-  error: string | null
+  error: unknown
 }
 
 type RoleFacetValue = VendorRole | 'BOTH'
@@ -69,7 +69,7 @@ export function VendorsPage({ token }: { token: string }) {
 
   const { toast } = useToast()
   const [canManage, setCanManage] = useState(false)
-  const [permError, setPermError] = useState<string | null>(null)
+  const [permError, setPermError] = useState<unknown>(null)
   const [filter, setFilter] = useState<VendorFilter>({ role: '', active: 'true', query: '' })
   const [roleFacet, setRoleFacet] = useState<RoleFacetValue[]>([])
   const [statusFacet, setStatusFacet] = useState<string[]>(['true'])
@@ -97,7 +97,7 @@ export function VendorsPage({ token }: { token: string }) {
         setPermError(null)
       })
       .catch((err: unknown) => {
-        if (!isAbort(err)) setPermError(vendorErrorMessage(err))
+        if (!isAbort(err)) setPermError(err)
       })
     return () => ctrl.abort()
   }, [getToken, reload])
@@ -113,7 +113,7 @@ export function VendorsPage({ token }: { token: string }) {
       .list(getToken(), filter, null, ctrl.signal)
       .then((p) => setList({ key, items: p.items, next: p.next_cursor, error: null }))
       .catch((err: unknown) => {
-        if (!isAbort(err)) setList({ key, items: [], next: null, error: vendorErrorMessage(err) })
+        if (!isAbort(err)) setList({ key, items: [], next: null, error: err })
       })
     return () => ctrl.abort()
   }, [getToken, filter, key])
@@ -149,7 +149,7 @@ export function VendorsPage({ token }: { token: string }) {
       const p = await vendorApi.list(getToken(), filter, list.next)
       apply({ key: from.key, items: [...from.items, ...p.items], next: p.next_cursor, error: null })
     } catch (err) {
-      apply({ ...from, error: vendorErrorMessage(err) })
+      apply({ ...from, error: err })
     } finally {
       setLoadingFor((cur) => (cur === from ? null : cur))
     }
@@ -191,7 +191,7 @@ export function VendorsPage({ token }: { token: string }) {
     try {
       await write()
     } catch (err) {
-      const msg = vendorErrorMessage(err)
+      const msg = vendorErrorMessage(err, locale)
       toast({ title: errorTitle, description: msg, variant: 'danger' })
       if (err instanceof ApiError && (err.code === 'version_conflict' || err.code === 'not_found')) {
         setReload((n) => n + 1)
@@ -241,7 +241,7 @@ export function VendorsPage({ token }: { token: string }) {
     const seq = seqRef.current + 1
     seqRef.current = seq
     void remove(seq, target).catch((err: unknown) => {
-      const msg = vendorErrorMessage(err)
+      const msg = vendorErrorMessage(err, locale)
       setNotice(l(`Vendor "${target.name}" gagal dihapus. ${msg}`, `Failed to delete vendor "${target.name}". ${msg}`))
     })
   }
@@ -422,20 +422,20 @@ export function VendorsPage({ token }: { token: string }) {
           {notice}
         </p>
       )}
-      {permError && (
+      {permError !== null && (
         <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p role="alert" className="text-sm text-destructive">
-            {l('Gagal memeriksa izin.', 'Failed to check permissions.')} {permError}
+            {l('Gagal memeriksa izin.', 'Failed to check permissions.')} {vendorErrorMessage(permError, locale)}
           </p>
           <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
             {l('Periksa izin lagi', 'Recheck permissions')}
           </Button>
         </div>
       )}
-      {list?.error && (
+      {list?.error != null && (
         <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           <p role="alert" className="text-sm text-destructive">
-            {list.error}
+            {vendorErrorMessage(list.error, locale)}
           </p>
           <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>
             {t('common.retry')}

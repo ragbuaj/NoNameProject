@@ -142,9 +142,30 @@ export function fieldMessage(code: string | undefined, locale: Locale = 'id'): s
   return locale === 'en' ? 'Invalid value.' : 'Isian tidak valid.'
 }
 
-/** Indonesian text for an error that is not about one field. */
-export function errorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return 'Backend tidak terhubung. Coba lagi.'
+/** Localized text for an error that is not about one field. */
+export function errorMessage(err: unknown, locale: Locale = 'id'): string {
+  if (!(err instanceof ApiError)) {
+    return locale === 'en' ? 'Could not reach the backend. Please try again.' : 'Backend tidak terhubung. Coba lagi.'
+  }
+  if (locale === 'en') {
+    switch (err.code) {
+      case 'version_conflict':
+        return 'This record was modified by someone else. Reload and try again.'
+      case 'in_use':
+        return 'Still in use by other records (such as sub-items, sites, locations, or departments) and cannot be deleted.'
+      case 'not_found':
+        return 'Record not found. It may have been deleted.'
+      case 'busy':
+        return 'The tree is being modified by someone else. Please try again shortly.'
+      case 'validation_failed':
+      case 'code_taken':
+        return 'Please review the highlighted fields.'
+      default:
+        if (err.status === 401) return 'Your session has expired. Please sign in again.'
+        if (err.status === 403) return 'You do not have permission for this data or action.'
+        return 'A server error occurred. Please try again later.'
+    }
+  }
   switch (err.code) {
     case 'version_conflict':
       return 'Data ini sudah diubah orang lain. Muat ulang lalu coba lagi.'

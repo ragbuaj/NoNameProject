@@ -67,7 +67,7 @@ export function VendorForm({ initial, hideTitle = false, onSubmit, onDelete, onC
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      setMessage(vendorErrorMessage(err))
+      setMessage(vendorErrorMessage(err, locale))
     } finally {
       setBusy(false)
     }

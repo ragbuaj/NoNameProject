@@ -30,6 +30,7 @@ export function useSessionBootstrap() {
   useEffect(() => {
     if (error?.source === 'signinCallback' && hasAuthParams()) {
       window.history.replaceState({}, document.title, '/')
+      window.dispatchEvent(new PopStateEvent('popstate'))
     }
   }, [error])
 }

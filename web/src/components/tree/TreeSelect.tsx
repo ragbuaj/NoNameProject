@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useT } from '@/i18n'
 
 import { buildTree, flatten, type ParentOf, type TreeItem } from './tree'
 
@@ -25,6 +26,7 @@ interface Props<T extends TreeItem> {
   'aria-labelledby'?: string
   'aria-invalid'?: boolean | 'true' | 'false'
   'aria-describedby'?: string
+  'aria-required'?: boolean | 'true' | 'false'
 }
 
 /**
@@ -48,7 +50,9 @@ export function TreeSelect<T extends TreeItem>({
   'aria-labelledby': ariaLabelledBy,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
+  'aria-required': ariaRequired,
 }: Props<T>) {
+  const { t } = useT()
   const ordered = useMemo(() => flatten(buildTree(items, parentOf)), [items, parentOf])
   const resolvedEmptyLabel = emptyLabel ?? blankLabel
   const selectValue = value === null || value === '' ? (resolvedEmptyLabel !== undefined ? EMPTY_VALUE : undefined) : value
@@ -67,18 +71,19 @@ export function TreeSelect<T extends TreeItem>({
         aria-labelledby={ariaLabelledBy}
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
+        aria-required={ariaRequired}
         className="w-full bg-card"
       >
         <SelectValue placeholder={resolvedEmptyLabel} />
       </SelectTrigger>
       <SelectContent>
         {resolvedEmptyLabel && <SelectItem value={EMPTY_VALUE}>{resolvedEmptyLabel}</SelectItem>}
-        {value && !items.some((i) => i.id === value) && <SelectItem value={value}>Induk di luar cakupan Anda</SelectItem>}
+        {value && !items.some((i) => i.id === value) && <SelectItem value={value}>{t('treeSelect.outOfScope')}</SelectItem>}
         {ordered
           .filter((n) => !exclude?.has(n.item.id))
           .map((n) => (
             <SelectItem key={n.item.id} value={n.item.id}>
-              {`${'\u00A0\u00A0'.repeat(n.depth)}${n.item.name} (${n.item.code})${n.item.is_active ? '' : ' · nonaktif'}`}
+              {`${'\u00A0\u00A0'.repeat(n.depth)}${n.item.name} (${n.item.code})${n.item.is_active ? '' : t('treeSelect.inactiveSuffix')}`}
             </SelectItem>
           ))}
       </SelectContent>

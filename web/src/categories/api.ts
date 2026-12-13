@@ -45,5 +45,5 @@ export function categoryErrorMessage(err: unknown, locale: Locale = 'id'): strin
       if (err.fields.fields === 'removed') return 'Field yang sudah disimpan tidak bisa dihapus. Arsipkan saja.'
     }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

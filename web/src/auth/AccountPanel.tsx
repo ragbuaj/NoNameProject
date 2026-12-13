@@ -60,6 +60,15 @@ export function AccountPanel({ embedded = false }: { embedded?: boolean }) {
   useSessionBootstrap()
 
   const token = auth.user?.access_token
+  const hasToken = Boolean(token)
+  const [prevHasToken, setPrevHasToken] = useState(hasToken)
+  if (hasToken !== prevHasToken) {
+    setPrevHasToken(hasToken)
+    if (!hasToken) {
+      setMe({ kind: 'idle' })
+    }
+  }
+
   useEffect(() => {
     if (!token) return
     const ctrl = new AbortController()
@@ -70,8 +79,11 @@ export function AccountPanel({ embedded = false }: { embedded?: boolean }) {
       signal: ctrl.signal,
     })
       .then(async (res) => {
+        if (ctrl.signal.aborted) return
         if (res.ok) {
-          setMe({ kind: 'ok', me: (await res.json()) as Me })
+          const data = (await res.json()) as Me
+          if (ctrl.signal.aborted) return
+          setMe({ kind: 'ok', me: data })
         } else if (res.status === 401) {
           // The backend no longer accepts this token: back to the login button.
           void removeUser()
@@ -82,7 +94,7 @@ export function AccountPanel({ embedded = false }: { embedded?: boolean }) {
         }
       })
       .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
         setMe({ kind: 'error', errorKey: 'auth.error.unreachable' })
       })
     return () => ctrl.abort()

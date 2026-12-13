@@ -273,4 +273,87 @@ describe('AssetsPage detail', () => {
     expect(await screen.findByText('Komponen dilepas dari induknya.')).toBeInTheDocument()
     expect(sent).toEqual({ status: '', version: 3 })
   })
+
+  it('keeps open edit form and custom_fields intact when token renews', async () => {
+    const assetWithCustom: Asset = {
+      ...printer,
+      custom_fields: { serial_no: 'SN-999' },
+    }
+    routes['GET /api/v1/assets/ast-1'] = () => ({ status: 200, body: assetWithCustom })
+    routes['GET /api/v1/asset-categories'] = () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: 'cat-1',
+            code: 'ELK',
+            name: 'Elektronik',
+            is_active: true,
+            version: 1,
+            fields: [{ key: 'serial_no', label: 'Nomor Seri', type: 'text', required: false, archived: false }],
+          },
+        ],
+      },
+    })
+    routes['GET /api/v1/companies'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'co-1', code: 'PT', name: 'PT Maju', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/sites?company_id=co-1'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'site-1', company_id: 'co-1', parent_site_id: null, code: 'JKT', name: 'Jakarta', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/departments?company_id=co-1'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'dep-1', company_id: 'co-1', code: 'IT', name: 'IT', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/employees?company_id=co-1&active=true'] = () => ({
+      status: 200,
+      body: { items: [], next_cursor: null },
+    })
+    routes['GET /api/v1/locations?site_id=site-1'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'loc-1', site_id: 'site-1', parent_location_id: null, code: 'RIT', name: 'Ruang IT', type: 'RUANGAN', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/asset-conditions'] = () => ({ status: 200, body: { items: [] } })
+    routes['GET /api/v1/vendors?role=SUPPLIER&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    routes['GET /api/v1/vendors?role=SERVICE&active=true'] = () => ({ status: 200, body: { items: [], next_cursor: null } })
+    let sentBody: unknown
+    routes['PUT /api/v1/assets/ast-1'] = (body) => {
+      sentBody = body
+      return { status: 200, body: { ...assetWithCustom, name: 'Printer Baru', version: 4 } }
+    }
+
+    const user = userEvent.setup()
+    const { rerender } = renderAssetsPage({ token: 'token-1', assetId: 'ast-1' })
+
+    await user.click(await screen.findByRole('button', { name: 'Ubah' }))
+    const nameInput = await screen.findByLabelText(/Nama/)
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' })
+    await waitFor(() => expect(saveBtn).toBeEnabled())
+
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Printer Baru')
+
+    const callsBeforeRenewal = calls.length
+    // Simulate OIDC silent token renewal while the edit form is open.
+    rerender(
+      <ToastProvider>
+        <AssetsPage token="token-2" assetId="ast-1" onOpen={() => {}} />
+      </ToastProvider>,
+    )
+
+    // Form stays mounted with user edits intact and no refetches triggered.
+    expect(screen.getByRole('heading', { name: 'Ubah aset' })).toBeInTheDocument()
+    expect(nameInput).toHaveValue('Printer Baru')
+    expect(calls.length).toBe(callsBeforeRenewal)
+
+    await user.click(saveBtn)
+    await waitFor(() => expect(sentBody).toBeDefined())
+    expect(sentBody).toMatchObject({
+      name: 'Printer Baru',
+      custom_fields: { serial_no: 'SN-999' },
+      version: 3,
+    })
+  })
 })
