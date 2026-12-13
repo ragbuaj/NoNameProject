@@ -75,12 +75,15 @@ func (m *Memory) Stat(_ context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Size: int64(len(o.body)), ContentType: o.contentType, ETag: o.etag}, nil
 }
 
-func (m *Memory) Head(_ context.Context, key string, n int) ([]byte, error) {
+func (m *Memory) Head(_ context.Context, key string, n int, ifMatchETag string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o, ok := m.objects[key]
 	if !ok {
 		return nil, ErrNotFound
+	}
+	if ifMatchETag != "" && o.etag != ifMatchETag {
+		return nil, ErrPreconditionFailed
 	}
 	return o.body[:min(n, len(o.body))], nil
 }

@@ -131,10 +131,16 @@ func (s *S3) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	}, nil
 }
 
-func (s *S3) Head(ctx context.Context, key string, n int) ([]byte, error) {
-	out, err := s.api.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: &s.bucket, Key: &key, Range: aws.String(fmt.Sprintf("bytes=0-%d", n-1)),
-	})
+func (s *S3) Head(ctx context.Context, key string, n int, ifMatchETag string) ([]byte, error) {
+	in := &s3.GetObjectInput{
+		Bucket: &s.bucket,
+		Key:    &key,
+		Range:  aws.String(fmt.Sprintf("bytes=0-%d", n-1)),
+	}
+	if ifMatchETag != "" {
+		in.IfMatch = aws.String(ifMatchETag)
+	}
+	out, err := s.api.GetObject(ctx, in)
 	if err != nil {
 		return nil, mapErr(err, "read")
 	}

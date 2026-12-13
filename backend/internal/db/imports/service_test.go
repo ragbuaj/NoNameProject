@@ -63,11 +63,11 @@ func (f *failingStorage) Stat(ctx context.Context, key string) (storage.ObjectIn
 	return f.Memory.Stat(ctx, key)
 }
 
-func (f *failingStorage) Head(ctx context.Context, key string, n int) ([]byte, error) {
+func (f *failingStorage) Head(ctx context.Context, key string, n int, ifMatchETag string) ([]byte, error) {
 	if f.headErr != nil {
 		return nil, f.headErr
 	}
-	return f.Memory.Head(ctx, key, n)
+	return f.Memory.Head(ctx, key, n, ifMatchETag)
 }
 
 func TestVerifyObjectTransientStoragePreservesFile(t *testing.T) {

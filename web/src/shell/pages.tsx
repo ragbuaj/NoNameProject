@@ -28,6 +28,7 @@ const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) 
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
 const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
 const loadVendorsPage = () => import('@/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
+const loadWorkRequestsPage = () => import('@/workrequests/WorkRequestsPage').then((m) => ({ default: m.WorkRequestsPage }))
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -59,6 +60,7 @@ function StatusBadge({ state }: { state: CheckState }) {
 
 const moduleDescriptionKey: Record<string, string> = {
   assets: 'home.module.assets',
+  workRequests: 'home.module.workRequests',
   wo: 'home.module.wo',
   approval: 'home.module.approval',
   stocktake: 'home.module.stocktake',
@@ -398,6 +400,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
         </AuthedPage>
       )
     }
+    case 'workRequests':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('page.signedOut.workRequests')} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadWorkRequestsPage} props={{ token }} />}
+        </AuthedPage>
+      )
     case 'org':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.org')}>
