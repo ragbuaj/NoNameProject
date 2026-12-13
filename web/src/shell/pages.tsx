@@ -1,22 +1,13 @@
 import { ArrowRight, ChevronRight, RefreshCw } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
 
-import { AccessPage } from '@/access/AccessPage'
-import { AssetsPage } from '@/assets/AssetsPage'
 import { AccountPanel } from '@/auth/AccountPanel'
-import { CategoriesPage } from '@/categories/CategoriesPage'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { EmployeesPage } from '@/employees/EmployeesPage'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useT } from '@/i18n'
-import { ImportsPage } from '@/imports/ImportsPage'
-import { LocationsPage } from '@/locations/LocationsPage'
-import { OnboardingPage } from '@/onboarding/OnboardingPage'
-import { OrganizationPage } from '@/org/OrganizationPage'
-import { TenantConfigPage } from '@/tenantconfig/TenantConfigPage'
-import { VendorsPage } from '@/vendors/VendorsPage'
 
 import { useIsMobile } from './hooks'
 import { MenuList } from './Nav'
@@ -24,6 +15,17 @@ import { useVisibleRoutes } from './navState'
 import { Placeholder } from './Placeholder'
 import { Link } from './router'
 import { routeById, type AppRoute } from './routes'
+
+const loadAccessPage = () => import('@/access/AccessPage').then((m) => ({ default: m.AccessPage }))
+const loadAssetsPage = () => import('@/assets/AssetsPage').then((m) => ({ default: m.AssetsPage }))
+const loadCategoriesPage = () => import('@/categories/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
+const loadEmployeesPage = () => import('@/employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
+const loadImportsPage = () => import('@/imports/ImportsPage').then((m) => ({ default: m.ImportsPage }))
+const loadLocationsPage = () => import('@/locations/LocationsPage').then((m) => ({ default: m.LocationsPage }))
+const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
+const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
+const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
+const loadVendorsPage = () => import('@/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
 
 type CheckState = 'loading' | 'up' | 'down'
 
@@ -282,76 +284,169 @@ function decodeAssetId(path: string): string | null {
   }
 }
 
+function PageLoading() {
+  const { t } = useT()
+  return (
+    <div role="status" aria-label={t('shell.loadingAria')} className="space-y-3">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  )
+}
+
+interface PageErrorBoundaryProps {
+  title: string
+  description: string
+  retryLabel: string
+  reloadLabel: string
+  onRetry: () => void
+  children: ReactNode
+}
+
+interface PageErrorBoundaryState {
+  hasError: boolean
+}
+
+class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErrorBoundaryState> {
+  state: PageErrorBoundaryState = { hasError: false }
+
+  static getDerivedStateFromError(): PageErrorBoundaryState {
+    return { hasError: true }
+  }
+
+  private handleRetry = () => {
+    this.props.onRetry()
+    this.setState({ hasError: false })
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="mx-auto max-w-md space-y-3 rounded-lg border border-border bg-card p-6 text-center shadow-[0_1px_2px_rgba(17,24,39,0.05)]"
+        >
+          <p className="font-semibold text-foreground">{this.props.title}</p>
+          <p className="text-sm text-muted-foreground">{this.props.description}</p>
+          <div className="flex items-center justify-center gap-2">
+            <Button size="sm" variant="outline" onClick={this.handleRetry}>
+              {this.props.retryLabel}
+            </Button>
+            <Button size="sm" onClick={() => window.location.reload()}>
+              {this.props.reloadLabel}
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function LazyRoute<P extends object>({
+  routeId,
+  loader,
+  props,
+}: {
+  routeId: string
+  loader: () => Promise<{ default: ComponentType<P> }>
+  props: P
+}) {
+  const { t } = useT()
+  const [LazyComponent, setLazyComponent] = useState(() => lazy(loader))
+
+  return (
+    <PageErrorBoundary
+      key={routeId}
+      title={t('shell.chunkErrorTitle')}
+      description={t('shell.chunkErrorDescription')}
+      retryLabel={t('common.retry')}
+      reloadLabel={t('banner.reload')}
+      onRetry={() => setLazyComponent(() => lazy(loader))}
+    >
+      <Suspense fallback={<PageLoading />}>
+        <LazyComponent {...props} />
+      </Suspense>
+    </PageErrorBoundary>
+  )
+}
+
 /** Renders the screen of route `id`. */
 export function Page({ id, path, go }: PageCtx & { id: string }) {
   const { t } = useT()
   const r = routeById(id)
   if (r.placeholder) return <Placeholder name={t(r.titleKey)} />
+  if (id === 'dashboard') return <Home />
+  if (id === 'account') return <AccountScreen />
+
   switch (id) {
-    case 'dashboard':
-      return <Home />
-    case 'account':
-      return <AccountScreen />
     case 'assets': {
       const assetId = decodeAssetId(path)
       return (
         <AuthedPage kicker={t('page.kicker.assets')} heading={t(r.titleKey)} signedOut={t('page.signedOut.assets')} hideHeader>
-          {(token) => <AssetsPage token={token} assetId={assetId} onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)} />}
+          {(token) => (
+            <LazyRoute
+              key={id}
+              routeId={id}
+              loader={loadAssetsPage}
+              props={{ token, assetId, onOpen: (next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS) }}
+            />
+          )}
         </AuthedPage>
       )
     }
     case 'org':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.org')}>
-          {(token) => <OrganizationPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadOrganizationPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'locations':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.locations')}>
-          {(token) => <LocationsPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadLocationsPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'employees':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.employees')}>
-          {(token) => <EmployeesPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadEmployeesPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'categories':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.categories')}>
-          {(token) => <CategoriesPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadCategoriesPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'vendors':
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.vendors')}>
-          {(token) => <VendorsPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadVendorsPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'imports':
       return (
         <AuthedPage kicker={t('page.kicker.data')} heading={t(r.titleKey)} signedOut={t('page.signedOut.imports')}>
-          {(token) => <ImportsPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadImportsPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'config':
       return (
         <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.config')}>
-          {(token) => <TenantConfigPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadTenantConfigPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'roles':
       return (
         <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.roles')}>
-          {(token) => <AccessPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadAccessPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'onboarding':
       return (
         <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.onboarding')}>
-          {(token) => <OnboardingPage token={token} />}
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadOnboardingPage} props={{ token }} />}
         </AuthedPage>
       )
     default:

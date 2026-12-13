@@ -181,4 +181,42 @@ describe('VendorsPage', () => {
     await user.type(emailInput, 'ok@example.test')
     expect(emailInput).not.toHaveAttribute('aria-invalid', 'true')
   })
+
+  it('auto-loads the next page when BOTH role filter yields 0 rows on page 1', async () => {
+    const user = userEvent.setup()
+    const bothVendor: Vendor = {
+      ...lift,
+      id: 'ven-2',
+      name: 'PT Lengkap',
+      roles: ['SUPPLIER', 'SERVICE'],
+    }
+    routes[listKey] = page([lift], 'ven-1')
+    routes[`${listKey}&cursor=ven-1`] = page([bothVendor], null)
+
+    renderVendors()
+    expect(await screen.findByRole('button', { name: 'PT Lift Jaya' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Peran' }))
+    await user.click(within(screen.getByLabelText('Filter Peran')).getByLabelText('Keduanya'))
+
+    expect(await screen.findByRole('button', { name: 'PT Lengkap' })).toBeInTheDocument()
+    expect(calls.some((c) => c.key === `${listKey}&cursor=ven-1`)).toBe(true)
+  })
+
+  it('does not open the Edit modal when row-delete hits 409 version_conflict', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    routes['DELETE /api/v1/vendors/ven-1'] = () => ({ status: 409, body: { error: 'version_conflict' } })
+    routes['GET /api/v1/vendors/ven-1'] = () => ({ status: 200, body: { ...lift, version: 5 } })
+
+    renderVendors()
+    expect(await screen.findByRole('button', { name: 'PT Lift Jaya' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Aksi.*PT Lift Jaya/i }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Hapus vendor' }))
+
+    expect(await screen.findByText('Gagal menghapus vendor')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(calls.some((c) => c.key === 'GET /api/v1/vendors/ven-1')).toBe(false)
+  })
 })

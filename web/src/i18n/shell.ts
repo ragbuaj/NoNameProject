@@ -61,6 +61,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'shell.permCheckError': 'Izin tidak bisa diperiksa',
     'shell.noAccess': 'Anda tidak punya akses ke halaman ini',
     'shell.contactAdmin': 'Hubungi admin kalau Anda merasa seharusnya bisa membukanya.',
+    'shell.chunkErrorTitle': 'Halaman gagal dimuat',
+    'shell.chunkErrorDescription': 'Periksa koneksi internet Anda atau muat ulang aplikasi jika versi baru baru saja dirilis.',
 
     // Home page
     'home.title': 'Beranda Operasional',
@@ -203,6 +205,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'shell.permCheckError': 'Unable to verify permissions',
     'shell.noAccess': 'You do not have access to this page',
     'shell.contactAdmin': 'Contact an administrator if you believe you should have access.',
+    'shell.chunkErrorTitle': 'Failed to load page',
+    'shell.chunkErrorDescription': 'Check your internet connection or reload the app if a new version was just deployed.',
 
     // Home page
     'home.title': 'Operations Home',

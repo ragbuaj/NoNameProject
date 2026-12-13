@@ -222,9 +222,9 @@ export function OnboardingPage({ token }: { token: string }) {
       })
   }, [canManageSettings, getToken])
 
-  // Load sites and departments whenever the selected company in the invite dialog changes.
+  // Load sites and departments whenever the invite dialog is open and a company is selected.
   useEffect(() => {
-    if (!invCompanyId || !canManageUsers) return
+    if (!inviteOpen || !invCompanyId || !canManageUsers) return
     const ctrl = new AbortController()
     const t = getToken()
     Promise.all([
@@ -239,10 +239,12 @@ export function OnboardingPage({ token }: { token: string }) {
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || ctrl.signal.aborted) return
+        setSites([])
+        setDepartments([])
         setScopeLoadError(err)
       })
     return () => ctrl.abort()
-  }, [canManageUsers, getToken, invCompanyId])
+  }, [canManageUsers, getToken, invCompanyId, inviteOpen])
 
   // Focus first invalid control in Step 1 / Step 2 after validation or step switch.
   useEffect(() => {
@@ -1216,7 +1218,10 @@ export function OnboardingPage({ token }: { token: string }) {
                   onValueChange={(v) => {
                     const next = v as ScopeType
                     setInvScopeType(next)
-                    setInviteErrors((p) => clearField(clearField(p, 'scope_id'), 'scope_type'))
+                    setInviteErrors((p) => {
+                      const cleared = clearField(clearField(p, 'scope_id'), 'scope_type')
+                      return next === 'TENANT' ? clearField(cleared, 'department_id') : cleared
+                    })
                     if (next === 'TENANT') setInvDeptMode('ALL')
                   }}
                 >
@@ -1254,6 +1259,8 @@ export function OnboardingPage({ token }: { token: string }) {
                       setInvCompanyId(v)
                       setInvSiteId('')
                       setInvDeptId('')
+                      setSites([])
+                      setDepartments([])
                       setScopeLoadError(null)
                       setInviteErrors((p) => clearField(p, 'scope_id'))
                     }}

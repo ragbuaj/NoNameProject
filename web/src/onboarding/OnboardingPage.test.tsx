@@ -488,6 +488,110 @@ describe('OnboardingPage', () => {
       expect(roleTrigger).toHaveFocus()
     })
   })
+
+  it('clears stale sites/departments when switching company and clears department_id error when switching to TENANT', async () => {
+    const user = userEvent.setup()
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/v1/onboarding/status') return jsonResponse(makeStatus())
+      if (url === '/api/v1/invitations') return jsonResponse({ items: [] })
+      if (url === '/api/v1/roles') {
+        return jsonResponse({
+          items: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              name: 'Supervisor',
+              description: '',
+              builtin_key: 'supervisor',
+              permissions: [],
+              assigned_users: 0,
+              version: 1,
+            },
+          ],
+        })
+      }
+      if (url === '/api/v1/companies') {
+        return jsonResponse({
+          items: [
+            { id: 'comp-1', code: 'C1', name: 'PT Satu', is_active: true, version: 1 },
+            { id: 'comp-2', code: 'C2', name: 'PT Dua', is_active: true, version: 1 },
+          ],
+        })
+      }
+      if (url === '/api/v1/sites?company_id=comp-1') {
+        return jsonResponse({
+          items: [{ id: 'site-1', company_id: 'comp-1', code: 'S1', name: 'Site Satu', is_active: true, version: 1 }],
+        })
+      }
+      if (url === '/api/v1/departments?company_id=comp-1') {
+        return jsonResponse({
+          items: [{ id: 'dept-1', company_id: 'comp-1', code: 'D1', name: 'Dept Satu', is_active: true, version: 1 }],
+        })
+      }
+      if (url === '/api/v1/sites?company_id=comp-2' || url === '/api/v1/departments?company_id=comp-2') {
+        return jsonResponse({ error: 'internal' }, 500)
+      }
+      return jsonResponse({ error: 'not_found' }, 404)
+    })
+
+    renderOnboarding()
+
+    expect(await screen.findByText(/Langkah 3: Undang Pengguna/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undang Pengguna' }))
+
+    await user.type(screen.getByLabelText(/Email/i), 'staff@example.test')
+    await user.click(screen.getByRole('combobox', { name: /Role/i }))
+    await user.click(await screen.findByRole('option', { name: 'Supervisor' }))
+
+    // Switch scope to SITE and pick Company 1 so Site 1 and Dept 1 load.
+    await user.click(screen.getByRole('combobox', { name: /Cakupan Organisasi/i }))
+    await user.click(await screen.findByRole('option', { name: 'Site' }))
+
+    await user.click(screen.getByRole('combobox', { name: /Perusahaan/i }))
+    await user.click(await screen.findByRole('option', { name: 'C1 — PT Satu' }))
+
+    // Verify Site 1 is loaded in Site dropdown, then pick it.
+    await user.click(screen.getByRole('combobox', { name: /^Site/i }))
+    await user.click(await screen.findByRole('option', { name: 'S1 — Site Satu' }))
+
+    // Enable FIXED department mode and verify Dept 1 is loaded, without selecting it.
+    await user.click(screen.getByRole('combobox', { name: /Filter Departemen/i }))
+    await user.click(await screen.findByRole('option', { name: 'Departemen tertentu' }))
+    await user.click(screen.getByRole('combobox', { name: /^Departemen/i }))
+    expect(await screen.findByRole('option', { name: 'D1 — Dept Satu' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // Submit to trigger department_id validation error.
+    await user.click(screen.getByRole('button', { name: /Kirim Undangan/i }))
+    expect(screen.getByRole('combobox', { name: /^Departemen/i })).toHaveAttribute('aria-invalid', 'true')
+
+    // Switch company to Company 2 (whose fetch fails): prior sites and departments must be cleared.
+    await user.click(screen.getByRole('combobox', { name: /Perusahaan/i }))
+    await user.click(await screen.findByRole('option', { name: 'C2 — PT Dua' }))
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes('Terjadi kesalahan di server'))).toBe(true)
+    })
+    await user.click(screen.getByRole('combobox', { name: /^Site/i }))
+    expect(screen.queryByRole('option', { name: 'S1 — Site Satu' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('combobox', { name: /^Departemen/i }))
+    expect(screen.queryByRole('option', { name: 'D1 — Dept Satu' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // Switch scope to TENANT -> clears department_id error; switching back to COMPANY + FIXED must not resurface it.
+    await user.click(screen.getByRole('combobox', { name: /Cakupan Organisasi/i }))
+    await user.click(await screen.findByRole('option', { name: 'Seluruh Tenant' }))
+
+    await user.click(screen.getByRole('combobox', { name: /Cakupan Organisasi/i }))
+    await user.click(await screen.findByRole('option', { name: 'Perusahaan' }))
+
+    await user.click(screen.getByRole('combobox', { name: /Filter Departemen/i }))
+    await user.click(await screen.findByRole('option', { name: 'Departemen tertentu' }))
+    expect(screen.getByRole('combobox', { name: /^Departemen/i })).toHaveAttribute('aria-invalid', 'false')
+  })
 })
 
 describe('onboarding error and field message localization', () => {

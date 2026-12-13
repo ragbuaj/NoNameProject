@@ -16,6 +16,20 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'vendor-oidc-core', test: /[\\/]node_modules[\\/]oidc-client-ts[\\/]/ },
+            { name: 'vendor-oidc-react', test: /[\\/]node_modules[\\/]react-oidc-context[\\/]/ },
+            { name: 'vendor-ui', test: /[\\/]node_modules[\\/](radix-ui|@radix-ui|lucide-react)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

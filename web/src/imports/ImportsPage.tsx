@@ -97,6 +97,7 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
   const [recent, setRecent] = useState<ImportJob[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [pollTick, setPollTick] = useState(0)
   const [fieldErrors, setFieldErrors] = useState<{ kind?: string; file?: string }>({})
   const [focusTick, setFocusTick] = useState(0)
   const { toast } = useToast()
@@ -152,8 +153,14 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
     const timer = setTimeout(() => {
       importApi
         .get(getToken(), jobId, ctrl.signal)
-        .then(setJob)
+        .then((next) => {
+          if (ctrl.signal.aborted) return
+          setError(null)
+          setJob(next)
+          if (working(next)) setPollTick((n) => n + 1)
+        })
         .catch((err: unknown) => {
+          if (ctrl.signal.aborted) return
           if (!isAbort(err)) setError(err)
         })
     }, pollMs)
@@ -161,7 +168,7 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [jobId, running, job?.status, job?.valid_rows, getToken, pollMs])
+  }, [jobId, running, pollTick, getToken, pollMs])
 
   // The rows to fix, from the start, whenever a job shows its verdict.
   const verdict = job && !working(job) && job.status !== 'UPLOADING' ? `${job.id}:${job.status}` : null
@@ -445,9 +452,24 @@ export function ImportsPage({ token, pollMs = POLL_MS }: Props) {
           </form>
 
           {error !== null && (
-            <p role="alert" className="text-sm text-destructive">
-              {importErrorMessage(error, locale)}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-sm text-destructive">
+                {importErrorMessage(error, locale)}
+              </p>
+              {running && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setError(null)
+                    setPollTick((n) => n + 1)
+                  }}
+                >
+                  {t('common.retry')}
+                </Button>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
