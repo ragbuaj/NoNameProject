@@ -642,7 +642,7 @@ type swapOnCopyStorage struct {
 
 func (s *swapOnCopyStorage) Copy(ctx context.Context, srcKey, dstKey, ifMatchETag string) error {
 	if srcKey == s.swapKey {
-		s.Memory.Put(s.swapKey, s.swapCT, s.swapVal)
+		s.Put(s.swapKey, s.swapCT, s.swapVal)
 	}
 	return s.Memory.Copy(ctx, srcKey, dstKey, ifMatchETag)
 }
