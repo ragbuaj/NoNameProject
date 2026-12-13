@@ -3,6 +3,7 @@ import { AlertTriangle, Calculator, Plus, Search, Trash2, X } from 'lucide-react
 
 import { assetApi, emptyFilter, type Asset } from '@/assets/api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DatePicker } from '@/components/ui/date-picker'
 import {
@@ -175,6 +176,10 @@ function WorkOrderFormModalContent({
   const scheduledEndId = useId()
   const descId = useId()
   const descErrId = useId()
+  const emergencySwitchId = useId()
+  const emergencyHintId = useId()
+  const emergencyReasonId = useId()
+  const emergencyReasonErrId = useId()
   const vendorErrId = useId()
   const endDateErrId = useId()
   const durationId = useId()
@@ -220,6 +225,9 @@ function WorkOrderFormModalContent({
     () => editing?.priority ?? fromWorkRequest?.urgency ?? 'MEDIUM',
   )
   const [isEmergency, setIsEmergency] = useState<boolean>(() => editing?.is_emergency ?? false)
+  const [emergencyReason, setEmergencyReason] = useState<string>(
+    () => editing?.emergency_reason ?? '',
+  )
   const [executorType, setExecutorType] = useState<ExecutorType>(
     () => editing?.executor_type ?? 'INTERNAL',
   )
@@ -281,6 +289,7 @@ function WorkOrderFormModalContent({
 
   const [assetError, setAssetError] = useState<string | null>(null)
   const [titleError, setTitleError] = useState<string | null>(null)
+  const [emergencyReasonError, setEmergencyReasonError] = useState<string | null>(null)
   const [vendorError, setVendorError] = useState<string | null>(null)
   const [endDateError, setEndDateError] = useState<string | null>(null)
   const [durationError, setDurationError] = useState<string | null>(null)
@@ -406,6 +415,21 @@ function WorkOrderFormModalContent({
       setVendorError(null)
     }
 
+    if (!isEdit && isEmergency) {
+      const trimmedReason = emergencyReason.trim()
+      if (!trimmedReason) {
+        setEmergencyReasonError(t('wo.form.emergencyReasonRequired'))
+        valid = false
+      } else if (trimmedReason.length > 1000) {
+        setEmergencyReasonError(t('wo.form.emergencyReasonTooLong'))
+        valid = false
+      } else {
+        setEmergencyReasonError(null)
+      }
+    } else {
+      setEmergencyReasonError(null)
+    }
+
     if (scheduledStart && scheduledEnd && scheduledEnd < scheduledStart) {
       setEndDateError(t('wo.schedule.endBeforeStart'))
       valid = false
@@ -433,6 +457,7 @@ function WorkOrderFormModalContent({
     setWoType(fresh.wo_type)
     setPriority(fresh.priority)
     setIsEmergency(fresh.is_emergency)
+    setEmergencyReason(fresh.emergency_reason ?? '')
     setExecutorType(fresh.executor_type)
     setAssignedEmployeeId(fresh.assigned_employee_id ?? '')
     setVendorId(fresh.vendor_id ?? '')
@@ -484,6 +509,7 @@ function WorkOrderFormModalContent({
     )
     setAssetError(null)
     setTitleError(null)
+    setEmergencyReasonError(null)
     setVendorError(null)
     setEndDateError(null)
     setDurationError(null)
@@ -624,13 +650,16 @@ function WorkOrderFormModalContent({
             asset_id: pickedAsset!.id,
             work_request_id: fromWorkRequest?.id ?? null,
             ...planFields,
+            emergency_reason: isEmergency ? emergencyReason.trim() : undefined,
           },
           ctrl.signal,
         )
         if (ctrl.signal.aborted) return
         toast({
           title: t('wo.toast.createSuccessTitle'),
-          description: t('wo.toast.createSuccessDesc', { woNo: created.wo_no }),
+          description: created.is_emergency
+            ? t('wo.toast.createEmergencyDesc', { woNo: created.wo_no })
+            : t('wo.toast.createSuccessDesc', { woNo: created.wo_no }),
           variant: 'success',
         })
         onSaved(created, { reapprovalTriggered: false })
@@ -691,6 +720,13 @@ function WorkOrderFormModalContent({
         }
         if (err.fields.title) {
           setTitleError(workOrderFieldMessage('title', err.fields.title, activeLocale) ?? msg)
+          hasStep1Error = true
+        }
+        if (err.fields.emergency_reason) {
+          setEmergencyReasonError(
+            workOrderFieldMessage('emergency_reason', err.fields.emergency_reason, activeLocale) ??
+              msg,
+          )
           hasStep1Error = true
         }
         if (err.fields.vendor_id) {
@@ -998,19 +1034,96 @@ function WorkOrderFormModalContent({
             </div>
           </div>
 
-          {/* Emergency switch */}
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
-            <div className="space-y-0.5">
-              <p className="text-sm font-medium text-foreground">{t('wo.form.emergencyLabel')}</p>
-              <p className="text-xs text-muted-foreground">{t('wo.form.emergencyHint')}</p>
+          {/* Emergency WO toggle (create) or read-only banner (edit) */}
+          {!isEdit ? (
+            <div className="space-y-3">
+              <label
+                htmlFor={emergencySwitchId}
+                className={cn(
+                  'flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors sm:min-h-9',
+                  isEmergency
+                    ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)]/60'
+                    : 'border-border bg-muted/20',
+                )}
+              >
+                <div className="space-y-0.5">
+                  <span className="text-sm font-medium text-foreground">
+                    {t('wo.form.emergencyLabel')}
+                  </span>
+                  <p id={emergencyHintId} className="text-xs text-muted-foreground">
+                    {t('wo.form.emergencyHint')}
+                  </p>
+                </div>
+                <Switch
+                  id={emergencySwitchId}
+                  checked={isEmergency}
+                  disabled={submitting}
+                  aria-describedby={emergencyHintId}
+                  onCheckedChange={(checked) => {
+                    setIsEmergency(checked)
+                    if (!checked) setEmergencyReasonError(null)
+                  }}
+                />
+              </label>
+
+              {isEmergency && (
+                <div className="space-y-3">
+                  <Alert className="border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]">
+                    <AlertTriangle className="size-4" aria-hidden="true" />
+                    <AlertDescription className="space-y-1">
+                      <p className="font-semibold">{t('wo.form.emergencyCalloutTitle')}</p>
+                      <p>{t('wo.form.emergencyCalloutDesc')}</p>
+                    </AlertDescription>
+                  </Alert>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor={emergencyReasonId}>
+                      {t('wo.form.emergencyReasonLabel')}
+                      <FieldRequirement required />
+                    </Label>
+                    <Textarea
+                      id={emergencyReasonId}
+                      rows={3}
+                      maxLength={1000}
+                      className="text-base sm:text-sm"
+                      placeholder={t('wo.form.emergencyReasonPlaceholder')}
+                      value={emergencyReason}
+                      disabled={submitting}
+                      aria-required="true"
+                      aria-invalid={emergencyReasonError ? 'true' : undefined}
+                      aria-describedby={emergencyReasonError ? emergencyReasonErrId : undefined}
+                      onChange={(e) => {
+                        setEmergencyReason(e.target.value)
+                        if (emergencyReasonError) setEmergencyReasonError(null)
+                      }}
+                    />
+                    {emergencyReasonError && (
+                      <p id={emergencyReasonErrId} role="alert" className="text-sm text-destructive">
+                        {emergencyReasonError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-            <Switch
-              checked={isEmergency}
-              disabled={submitting}
-              aria-label={t('wo.form.emergencyLabel')}
-              onCheckedChange={setIsEmergency}
-            />
-          </div>
+          ) : currentEditing?.is_emergency ? (
+            <Alert className="border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]">
+              <AlertTriangle className="size-4" aria-hidden="true" />
+              <AlertDescription className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="danger">{t('wo.badge.emergency')}</Badge>
+                  <span className="font-semibold">{t('wo.emergency.bannerTitle')}</span>
+                </div>
+                {currentEditing.emergency_reason && (
+                  <p>
+                    <span className="font-medium">{t('wo.emergency.reasonLabel')}:</span>{' '}
+                    {currentEditing.emergency_reason}
+                  </p>
+                )}
+                <p className="text-xs opacity-90">{t('wo.form.emergencyEditBanner')}</p>
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {/* Executor toggle + assignee */}
           <div className="space-y-3 rounded-lg border border-border p-3">

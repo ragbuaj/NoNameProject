@@ -26,6 +26,7 @@ type WorkOrders interface {
 	Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID, in workorders.CreateInput) (workorders.WorkOrderDetail, error)
 	List(ctx context.Context, scope authz.Scoped, filter workorders.ListFilter) (workorders.ListResult, error)
 	Get(ctx context.Context, scope authz.Scoped, id uuid.UUID) (workorders.WorkOrderDetail, error)
+	EmergencyReport(ctx context.Context, scope authz.Scoped, filter workorders.EmergencyReportFilter) (workorders.EmergencyReport, error)
 	UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.UUID, id uuid.UUID, in workorders.UpdatePlanInput) (workorders.UpdatePlanResult, error)
 	Submit(ctx context.Context, scope authz.Scoped, actor uuid.UUID, id uuid.UUID, version int32) (workorders.WorkOrderDetail, error)
 	Transition(ctx context.Context, scope authz.Scoped, actor uuid.UUID, id uuid.UUID, in workorders.TransitionInput) (workorders.WorkOrderDetail, error)
@@ -47,6 +48,7 @@ func (h workOrderHandlers) register(rs *routes) {
 	transition := heldAny(authz.WOCreate, authz.WOExecute)
 
 	rs.handle("GET /api/v1/work-orders", read, plain(h.list))
+	rs.handle("GET /api/v1/work-orders/emergency-report", read, plain(h.emergencyReport))
 	rs.handle("POST /api/v1/work-orders", create, h.create)
 	rs.handle("GET /api/v1/work-orders/{id}", read, plain(h.get))
 	rs.handle("PATCH /api/v1/work-orders/{id}", create, h.updatePlan)
@@ -120,43 +122,47 @@ type woStatusHistoryJSON struct {
 }
 
 type workOrderJSON struct {
-	ID                       uuid.UUID               `json:"id"`
-	WONo                     string                  `json:"wo_no"`
-	WorkRequestID            *uuid.UUID              `json:"work_request_id"`
-	AssetID                  uuid.UUID               `json:"asset_id"`
-	AssetCode                string                  `json:"asset_code"`
-	AssetName                string                  `json:"asset_name"`
-	CompanyID                uuid.UUID               `json:"company_id"`
-	SiteID                   uuid.UUID               `json:"site_id"`
-	SiteName                 string                  `json:"site_name"`
-	DepartmentID             *uuid.UUID              `json:"department_id"`
-	DepartmentName           string                  `json:"department_name"`
-	Title                    string                  `json:"title"`
-	Description              string                  `json:"description"`
-	WOType                   workorders.WOType       `json:"wo_type"`
-	Priority                 workorders.Priority     `json:"priority"`
-	IsEmergency              bool                    `json:"is_emergency"`
-	Status                   workorders.Status       `json:"status"`
-	ExecutorType             workorders.ExecutorType `json:"executor_type"`
-	AssignedEmployeeID       *uuid.UUID              `json:"assigned_employee_id"`
-	AssignedEmployeeName     string                  `json:"assigned_employee_name"`
-	VendorID                 *uuid.UUID              `json:"vendor_id"`
-	VendorName               string                  `json:"vendor_name"`
-	ScheduledStart           *time.Time              `json:"scheduled_start"`
-	ScheduledEnd             *time.Time              `json:"scheduled_end"`
-	EstimatedDurationMinutes int32                   `json:"estimated_duration_minutes"`
-	EstimatedCost            string                  `json:"estimated_cost"`
-	ApprovedEstimatedCost    *string                 `json:"approved_estimated_cost"`
-	CurrentApprovalRequestID *uuid.UUID              `json:"current_approval_request_id"`
-	HoldReason               string                  `json:"hold_reason"`
-	HoldTimeoutHours         int32                   `json:"hold_timeout_hours"`
-	HoldDueAt                *time.Time              `json:"hold_due_at"`
-	HoldEscalatedAt          *time.Time              `json:"hold_escalated_at"`
-	CreatedBy                uuid.UUID               `json:"created_by"`
-	CreatedByName            string                  `json:"created_by_name"`
-	Version                  int32                   `json:"version"`
-	CreatedAt                time.Time               `json:"created_at"`
-	UpdatedAt                time.Time               `json:"updated_at"`
+	ID                        uuid.UUID                     `json:"id"`
+	WONo                      string                        `json:"wo_no"`
+	WorkRequestID             *uuid.UUID                    `json:"work_request_id"`
+	AssetID                   uuid.UUID                     `json:"asset_id"`
+	AssetCode                 string                        `json:"asset_code"`
+	AssetName                 string                        `json:"asset_name"`
+	CompanyID                 uuid.UUID                     `json:"company_id"`
+	SiteID                    uuid.UUID                     `json:"site_id"`
+	SiteName                  string                        `json:"site_name"`
+	DepartmentID              *uuid.UUID                    `json:"department_id"`
+	DepartmentName            string                        `json:"department_name"`
+	Title                     string                        `json:"title"`
+	Description               string                        `json:"description"`
+	WOType                    workorders.WOType             `json:"wo_type"`
+	Priority                  workorders.Priority           `json:"priority"`
+	IsEmergency               bool                          `json:"is_emergency"`
+	EmergencyReason           string                        `json:"emergency_reason"`
+	RetroactiveApprovalStatus *workorders.RetroactiveStatus `json:"retroactive_approval_status"`
+	RetroactiveSubmittedAt    *time.Time                    `json:"retroactive_submitted_at"`
+	RetroactiveApprovedAt     *time.Time                    `json:"retroactive_approved_at"`
+	Status                    workorders.Status             `json:"status"`
+	ExecutorType              workorders.ExecutorType       `json:"executor_type"`
+	AssignedEmployeeID        *uuid.UUID                    `json:"assigned_employee_id"`
+	AssignedEmployeeName      string                        `json:"assigned_employee_name"`
+	VendorID                  *uuid.UUID                    `json:"vendor_id"`
+	VendorName                string                        `json:"vendor_name"`
+	ScheduledStart            *time.Time                    `json:"scheduled_start"`
+	ScheduledEnd              *time.Time                    `json:"scheduled_end"`
+	EstimatedDurationMinutes  int32                         `json:"estimated_duration_minutes"`
+	EstimatedCost             string                        `json:"estimated_cost"`
+	ApprovedEstimatedCost     *string                       `json:"approved_estimated_cost"`
+	CurrentApprovalRequestID  *uuid.UUID                    `json:"current_approval_request_id"`
+	HoldReason                string                        `json:"hold_reason"`
+	HoldTimeoutHours          int32                         `json:"hold_timeout_hours"`
+	HoldDueAt                 *time.Time                    `json:"hold_due_at"`
+	HoldEscalatedAt           *time.Time                    `json:"hold_escalated_at"`
+	CreatedBy                 uuid.UUID                     `json:"created_by"`
+	CreatedByName             string                        `json:"created_by_name"`
+	Version                   int32                         `json:"version"`
+	CreatedAt                 time.Time                     `json:"created_at"`
+	UpdatedAt                 time.Time                     `json:"updated_at"`
 }
 
 type workOrderDetailJSON struct {
@@ -171,43 +177,47 @@ type workOrderDetailJSON struct {
 
 func toWorkOrderJSON(w workorders.WorkOrder) workOrderJSON {
 	return workOrderJSON{
-		ID:                       w.ID,
-		WONo:                     w.WONo,
-		WorkRequestID:            w.WorkRequestID,
-		AssetID:                  w.AssetID,
-		AssetCode:                w.AssetCode,
-		AssetName:                w.AssetName,
-		CompanyID:                w.CompanyID,
-		SiteID:                   w.SiteID,
-		SiteName:                 w.SiteName,
-		DepartmentID:             w.DepartmentID,
-		DepartmentName:           w.DepartmentName,
-		Title:                    w.Title,
-		Description:              w.Description,
-		WOType:                   w.WOType,
-		Priority:                 w.Priority,
-		IsEmergency:              w.IsEmergency,
-		Status:                   w.Status,
-		ExecutorType:             w.ExecutorType,
-		AssignedEmployeeID:       w.AssignedEmployeeID,
-		AssignedEmployeeName:     w.AssignedEmployeeName,
-		VendorID:                 w.VendorID,
-		VendorName:               w.VendorName,
-		ScheduledStart:           w.ScheduledStart,
-		ScheduledEnd:             w.ScheduledEnd,
-		EstimatedDurationMinutes: w.EstimatedDurationMinutes,
-		EstimatedCost:            w.EstimatedCost,
-		ApprovedEstimatedCost:    w.ApprovedEstimatedCost,
-		CurrentApprovalRequestID: w.CurrentApprovalRequestID,
-		HoldReason:               w.HoldReason,
-		HoldTimeoutHours:         w.HoldTimeoutHours,
-		HoldDueAt:                w.HoldDueAt,
-		HoldEscalatedAt:          w.HoldEscalatedAt,
-		CreatedBy:                w.CreatedBy,
-		CreatedByName:            w.CreatedByName,
-		Version:                  w.Version,
-		CreatedAt:                w.CreatedAt,
-		UpdatedAt:                w.UpdatedAt,
+		ID:                        w.ID,
+		WONo:                      w.WONo,
+		WorkRequestID:             w.WorkRequestID,
+		AssetID:                   w.AssetID,
+		AssetCode:                 w.AssetCode,
+		AssetName:                 w.AssetName,
+		CompanyID:                 w.CompanyID,
+		SiteID:                    w.SiteID,
+		SiteName:                  w.SiteName,
+		DepartmentID:              w.DepartmentID,
+		DepartmentName:            w.DepartmentName,
+		Title:                     w.Title,
+		Description:               w.Description,
+		WOType:                    w.WOType,
+		Priority:                  w.Priority,
+		IsEmergency:               w.IsEmergency,
+		EmergencyReason:           w.EmergencyReason,
+		RetroactiveApprovalStatus: w.RetroactiveApprovalStatus,
+		RetroactiveSubmittedAt:    w.RetroactiveSubmittedAt,
+		RetroactiveApprovedAt:     w.RetroactiveApprovedAt,
+		Status:                    w.Status,
+		ExecutorType:              w.ExecutorType,
+		AssignedEmployeeID:        w.AssignedEmployeeID,
+		AssignedEmployeeName:      w.AssignedEmployeeName,
+		VendorID:                  w.VendorID,
+		VendorName:                w.VendorName,
+		ScheduledStart:            w.ScheduledStart,
+		ScheduledEnd:              w.ScheduledEnd,
+		EstimatedDurationMinutes:  w.EstimatedDurationMinutes,
+		EstimatedCost:             w.EstimatedCost,
+		ApprovedEstimatedCost:     w.ApprovedEstimatedCost,
+		CurrentApprovalRequestID:  w.CurrentApprovalRequestID,
+		HoldReason:                w.HoldReason,
+		HoldTimeoutHours:          w.HoldTimeoutHours,
+		HoldDueAt:                 w.HoldDueAt,
+		HoldEscalatedAt:           w.HoldEscalatedAt,
+		CreatedBy:                 w.CreatedBy,
+		CreatedByName:             w.CreatedByName,
+		Version:                   w.Version,
+		CreatedAt:                 w.CreatedAt,
+		UpdatedAt:                 w.UpdatedAt,
 	}
 }
 
@@ -348,6 +358,7 @@ type createWorkOrderBody struct {
 	WOType                   *string            `json:"wo_type"`
 	Priority                 *string            `json:"priority"`
 	IsEmergency              *bool              `json:"is_emergency"`
+	EmergencyReason          *string            `json:"emergency_reason"`
 	ExecutorType             *string            `json:"executor_type"`
 	AssignedEmployeeID       *string            `json:"assigned_employee_id"`
 	VendorID                 *string            `json:"vendor_id"`
@@ -369,6 +380,7 @@ type updateWorkOrderPlanBody struct {
 	WOType                   *string            `json:"wo_type"`
 	Priority                 *string            `json:"priority"`
 	IsEmergency              *bool              `json:"is_emergency"`
+	EmergencyReason          *string            `json:"emergency_reason"`
 	ExecutorType             *string            `json:"executor_type"`
 	AssignedEmployeeID       *string            `json:"assigned_employee_id"`
 	VendorID                 *string            `json:"vendor_id"`
@@ -601,6 +613,14 @@ func (h workOrderHandlers) list(w http.ResponseWriter, r *http.Request) {
 			filter.IsEmergency = &b
 		}
 	}
+	if raw := q.Get("retroactive_approval_status"); raw != "" {
+		rs := workorders.RetroactiveStatus(raw)
+		if !rs.Valid() {
+			errs["retroactive_approval_status"] = "invalid"
+		} else {
+			filter.RetroactiveApprovalStatus = rs
+		}
+	}
 	search := q.Get("search")
 	if search == "" {
 		search = q.Get("q")
@@ -649,6 +669,137 @@ func (h workOrderHandlers) list(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type emergencyReportSummaryJSON struct {
+	TotalEmergency      int     `json:"total_emergency"`
+	TotalAllWO          int     `json:"total_all_wo"`
+	EmergencyRatioPct   float64 `json:"emergency_ratio_pct"`
+	RequiredRetroactive int     `json:"required_retroactive"`
+	PendingRetroactive  int     `json:"pending_retroactive"`
+	ApprovedRetroactive int     `json:"approved_retroactive"`
+	RejectedRetroactive int     `json:"rejected_retroactive"`
+}
+
+type emergencySiteSummaryJSON struct {
+	SiteID              uuid.UUID `json:"site_id"`
+	SiteName            string    `json:"site_name"`
+	EmergencyCount      int       `json:"emergency_count"`
+	TotalWOCount        int       `json:"total_wo_count"`
+	EmergencyRatioPct   float64   `json:"emergency_ratio_pct"`
+	RequiredRetroactive int       `json:"required_retroactive"`
+	PendingRetroactive  int       `json:"pending_retroactive"`
+	ApprovedRetroactive int       `json:"approved_retroactive"`
+	RejectedRetroactive int       `json:"rejected_retroactive"`
+}
+
+type emergencyReportJSON struct {
+	Summary emergencyReportSummaryJSON `json:"summary"`
+	BySite  []emergencySiteSummaryJSON `json:"by_site"`
+	Items   []workOrderJSON            `json:"items"`
+	Total   int                        `json:"total"`
+}
+
+func (h workOrderHandlers) emergencyReport(w http.ResponseWriter, r *http.Request) {
+	errs := organization.FieldErrors{}
+	q := r.URL.Query()
+	var filter workorders.EmergencyReportFilter
+
+	if raw := q.Get("site_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			errs["site_id"] = "invalid"
+		} else {
+			filter.SiteID = id
+		}
+	}
+	if raw := q.Get("from"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			errs["from"] = "invalid"
+		} else {
+			filter.From = &t
+		}
+	}
+	if raw := q.Get("to"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			errs["to"] = "invalid"
+		} else {
+			filter.To = &t
+		}
+	}
+	if filter.From != nil && filter.To != nil && filter.To.Before(*filter.From) {
+		errs["to"] = "before_from"
+	}
+	if raw := q.Get("retroactive_approval_status"); raw != "" {
+		rs := workorders.RetroactiveStatus(raw)
+		if !rs.Valid() {
+			errs["retroactive_approval_status"] = "invalid"
+		} else {
+			filter.RetroactiveApprovalStatus = rs
+		}
+	}
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > workorders.MaxListLimit {
+			errs["limit"] = "invalid"
+		} else {
+			filter.Limit = n
+		}
+	}
+	if raw := q.Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > workorders.MaxOffset {
+			errs["offset"] = "invalid"
+		} else {
+			filter.Offset = n
+		}
+	}
+	if !validOrReport400(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	scope := authz.Filter(ctx, authz.WORead, workorders.Data("w"))
+	rep, err := h.store.EmergencyReport(ctx, scope, filter)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+
+	bySite := make([]emergencySiteSummaryJSON, 0, len(rep.BySite))
+	for _, s := range rep.BySite {
+		bySite = append(bySite, emergencySiteSummaryJSON{
+			SiteID:              s.SiteID,
+			SiteName:            s.SiteName,
+			EmergencyCount:      s.EmergencyCount,
+			TotalWOCount:        s.TotalWOCount,
+			EmergencyRatioPct:   s.EmergencyRatioPct,
+			RequiredRetroactive: s.RequiredRetroactive,
+			PendingRetroactive:  s.PendingRetroactive,
+			ApprovedRetroactive: s.ApprovedRetroactive,
+			RejectedRetroactive: s.RejectedRetroactive,
+		})
+	}
+	items := make([]workOrderJSON, 0, len(rep.Items))
+	for _, wo := range rep.Items {
+		items = append(items, toWorkOrderJSON(wo))
+	}
+	writeJSON(w, http.StatusOK, emergencyReportJSON{
+		Summary: emergencyReportSummaryJSON{
+			TotalEmergency:      rep.Summary.TotalEmergency,
+			TotalAllWO:          rep.Summary.TotalAllWO,
+			EmergencyRatioPct:   rep.Summary.EmergencyRatioPct,
+			RequiredRetroactive: rep.Summary.RequiredRetroactive,
+			PendingRetroactive:  rep.Summary.PendingRetroactive,
+			ApprovedRetroactive: rep.Summary.ApprovedRetroactive,
+			RejectedRetroactive: rep.Summary.RejectedRetroactive,
+		},
+		BySite: bySite,
+		Items:  items,
+		Total:  rep.Total,
+	})
+}
+
 func (h workOrderHandlers) create(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
 	var body createWorkOrderBody
 	if !decodeBodyUpTo(w, r, &body, maxWorkOrderBodyBytes) {
@@ -677,6 +828,7 @@ func (h workOrderHandlers) create(w http.ResponseWriter, r *http.Request, actor 
 	if body.IsEmergency != nil {
 		in.IsEmergency = *body.IsEmergency
 	}
+	in.EmergencyReason = deref(body.EmergencyReason)
 	if body.ExecutorType != nil && strings.TrimSpace(*body.ExecutorType) != "" {
 		in.ExecutorType = workorders.ExecutorType(strings.TrimSpace(*body.ExecutorType))
 	}
@@ -924,6 +1076,8 @@ func (h workOrderHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		writeErr(w, http.StatusConflict, "no_approval_rule")
 	case errors.Is(err, workorders.ErrApprovalEscalated):
 		writeErr(w, http.StatusConflict, "approval_escalated")
+	case errors.Is(err, workorders.ErrRetroactiveApprovalRequired):
+		writeErr(w, http.StatusConflict, "retroactive_approval_required")
 	case errors.Is(err, workorders.ErrEmployeeInactive):
 		writeErr(w, http.StatusConflict, "employee_inactive")
 	case errors.Is(err, workorders.ErrVendorInactive):

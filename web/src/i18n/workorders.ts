@@ -11,6 +11,11 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.page.empty': 'Belum ada Work Order.',
     'wo.page.emptyFiltered': 'Tidak ada Work Order yang cocok dengan filter.',
 
+    // Top-level view tabs
+    'wo.view.aria': 'Tampilan Work Order',
+    'wo.view.list': 'Daftar Work Order',
+    'wo.view.emergencyReport': 'Audit WO Darurat',
+
     // Filters
     'wo.filter.searchPlaceholder': 'Cari nomor WO, judul, atau aset…',
     'wo.filter.searchAria': 'Cari Work Order',
@@ -20,6 +25,10 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.filter.priorityAll': 'Semua prioritas',
     'wo.filter.type': 'Jenis',
     'wo.filter.typeAll': 'Semua jenis',
+    'wo.filter.emergency': 'Tipe Darurat',
+    'wo.filter.emergencyAll': 'Semua WO',
+    'wo.filter.emergencyOnly': 'WO Darurat',
+    'wo.filter.emergencyRegular': 'WO Reguler',
     'wo.filter.reset': 'Reset filter',
 
     // Table columns
@@ -48,6 +57,12 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.hold.escalatedAt': 'Dieskalasi pada: {at}',
     'wo.approval.linkedBanner': 'Work Order ini terhubung ke permintaan approval.',
     'wo.approval.openLink': 'Lihat di Approval',
+    'wo.emergency.bannerTitle': 'Work Order Darurat',
+    'wo.emergency.reasonLabel': 'Alasan darurat',
+    'wo.emergency.submittedAt': 'Diajukan retroaktif: {at}',
+    'wo.emergency.approvedAt': 'Disetujui retroaktif: {at}',
+    'wo.closeGate.retroactiveRequired':
+      'Work Order darurat tidak dapat ditutup sebelum approval retroaktif disetujui.',
 
     // Detail tabs
     'wo.tabs.aria': 'Detail rencana Work Order',
@@ -97,6 +112,7 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     // Actions
     'wo.action.edit': 'Edit Rencana',
     'wo.action.submit': 'Ajukan Approval',
+    'wo.action.submitRetroactive': 'Ajukan Approval Retroaktif',
     'wo.action.submitting': 'Mengajukan…',
     'wo.action.schedule': 'Jadwalkan',
     'wo.action.start': 'Mulai Kerjakan',
@@ -156,6 +172,16 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.form.priorityLabel': 'Prioritas',
     'wo.form.emergencyLabel': 'Work Order Darurat',
     'wo.form.emergencyHint': 'Tandai jika memerlukan penanganan segera.',
+    'wo.form.emergencyCalloutTitle': 'Mode Work Order Darurat',
+    'wo.form.emergencyCalloutDesc':
+      'Work Order langsung berstatus Dikerjakan tanpa menunggu approval awal. Rencana kerja dapat dilengkapi saat/setelah pengerjaan, dan approval retroaktif wajib disetujui sebelum WO dapat ditutup.',
+    'wo.form.emergencyReasonLabel': 'Alasan darurat',
+    'wo.form.emergencyReasonPlaceholder':
+      'Jelaskan kondisi darurat, dampak keselamatan/operasional, dan mengapa penanganan segera diperlukan…',
+    'wo.form.emergencyReasonRequired': 'Alasan darurat wajib diisi untuk Work Order darurat.',
+    'wo.form.emergencyReasonTooLong': 'Alasan darurat maksimal 1000 karakter.',
+    'wo.form.emergencyEditBanner':
+      'Menyimpan perubahan akan memperbarui rencana kerja retroaktif. Setelah lengkap, ajukan approval retroaktif dari halaman detail.',
     'wo.form.executorTypeLabel': 'Tipe pelaksana',
     'wo.form.employeeLabel': 'Teknisi internal',
     'wo.form.employeePlaceholder': 'Pilih teknisi (opsional)',
@@ -212,6 +238,8 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     // Toasts
     'wo.toast.createSuccessTitle': 'Work Order dibuat',
     'wo.toast.createSuccessDesc': '{woNo} disimpan sebagai Draft.',
+    'wo.toast.createEmergencyDesc':
+      '{woNo} dibuat sebagai WO Darurat (Dikerjakan). Lengkapi rencana dan ajukan approval retroaktif sebelum menutup WO.',
     'wo.toast.createFailTitle': 'Gagal membuat Work Order',
     'wo.toast.updateSuccessTitle': 'Rencana kerja diperbarui',
     'wo.toast.updateSuccessDesc': 'Perubahan pada {woNo} berhasil disimpan.',
@@ -220,10 +248,42 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.toast.updateFailTitle': 'Gagal menyimpan perubahan',
     'wo.toast.submitSuccessTitle': 'Diajukan untuk approval',
     'wo.toast.submitSuccessDesc': '{woNo} kini berstatus {status}.',
+    'wo.toast.retroSubmitSuccessTitle': 'Approval retroaktif diajukan',
+    'wo.toast.retroSubmitSuccessDesc': 'Permintaan approval retroaktif untuk {woNo} telah dikirim.',
     'wo.toast.submitFailTitle': 'Gagal mengajukan approval',
     'wo.toast.transitionSuccessTitle': 'Status Work Order diperbarui',
     'wo.toast.transitionSuccessDesc': '{woNo} kini berstatus {status}.',
     'wo.toast.transitionFailTitle': 'Gagal memperbarui status',
+
+    // Emergency WO Audit Report
+    'wo.report.title': 'Laporan Audit WO Darurat',
+    'wo.report.loading': 'Memuat laporan audit WO darurat…',
+    'wo.report.empty': 'Tidak ada Work Order darurat pada periode dan filter ini.',
+    'wo.report.retroFilter': 'Status Retroaktif',
+    'wo.report.retroAll': 'Semua status retroaktif',
+    'wo.report.fromLabel': 'Dari tanggal',
+    'wo.report.toLabel': 'Sampai tanggal',
+    'wo.report.kpiTotalEmergency': 'Total WO Darurat',
+    'wo.report.kpiTotalAllSub': 'dari {total} total WO',
+    'wo.report.kpiRatio': 'Rasio Darurat',
+    'wo.report.kpiPendingRetro': 'Belum / Menunggu Retroaktif',
+    'wo.report.kpiPendingSub': '{required} perlu · {pending} menunggu · {rejected} ditolak',
+    'wo.report.kpiApprovedRetro': 'Disetujui Retroaktif',
+    'wo.report.bySiteTitle': 'Ringkasan per Site',
+    'wo.report.bySiteCaption': 'Ringkasan WO darurat per site',
+    'wo.report.bySiteEmpty': 'Belum ada data per site.',
+    'wo.report.colSite': 'Site',
+    'wo.report.colEmergencyCount': 'WO Darurat',
+    'wo.report.colTotalCount': 'Total WO',
+    'wo.report.colRatio': 'Rasio',
+    'wo.report.colRequired': 'Perlu Diajukan',
+    'wo.report.colPending': 'Menunggu',
+    'wo.report.colApproved': 'Disetujui',
+    'wo.report.colRejected': 'Ditolak',
+    'wo.report.listTitle': 'Daftar WO Darurat',
+    'wo.report.listCaption': 'Daftar Work Order darurat',
+    'wo.report.colReason': 'Alasan Darurat',
+    'wo.report.colRetroStatus': 'Approval Retroaktif',
 
     // Cross-page links from Work Requests
     'wr.wo.createCta': 'Buat Work Order',
@@ -241,6 +301,11 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.page.empty': 'No Work Orders yet.',
     'wo.page.emptyFiltered': 'No Work Orders match the current filters.',
 
+    // Top-level view tabs
+    'wo.view.aria': 'Work Orders view',
+    'wo.view.list': 'Work Orders List',
+    'wo.view.emergencyReport': 'Emergency WO Audit',
+
     // Filters
     'wo.filter.searchPlaceholder': 'Search WO number, title, or asset…',
     'wo.filter.searchAria': 'Search Work Orders',
@@ -250,6 +315,10 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.filter.priorityAll': 'All priorities',
     'wo.filter.type': 'Type',
     'wo.filter.typeAll': 'All types',
+    'wo.filter.emergency': 'Emergency Type',
+    'wo.filter.emergencyAll': 'All WOs',
+    'wo.filter.emergencyOnly': 'Emergency only',
+    'wo.filter.emergencyRegular': 'Regular only',
     'wo.filter.reset': 'Reset filters',
 
     // Table columns
@@ -278,6 +347,12 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.hold.escalatedAt': 'Escalated at: {at}',
     'wo.approval.linkedBanner': 'This Work Order is linked to an approval request.',
     'wo.approval.openLink': 'Open in Approvals',
+    'wo.emergency.bannerTitle': 'Emergency Work Order',
+    'wo.emergency.reasonLabel': 'Emergency reason',
+    'wo.emergency.submittedAt': 'Retroactive submitted: {at}',
+    'wo.emergency.approvedAt': 'Retroactive approved: {at}',
+    'wo.closeGate.retroactiveRequired':
+      'Emergency Work Orders cannot be closed until retroactive approval is approved.',
 
     // Detail tabs
     'wo.tabs.aria': 'Work Order plan details',
@@ -327,6 +402,7 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     // Actions
     'wo.action.edit': 'Edit Plan',
     'wo.action.submit': 'Submit for Approval',
+    'wo.action.submitRetroactive': 'Submit Retroactive Approval',
     'wo.action.submitting': 'Submitting…',
     'wo.action.schedule': 'Schedule',
     'wo.action.start': 'Start Work',
@@ -386,6 +462,16 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.form.priorityLabel': 'Priority',
     'wo.form.emergencyLabel': 'Emergency Work Order',
     'wo.form.emergencyHint': 'Mark if immediate action is required.',
+    'wo.form.emergencyCalloutTitle': 'Emergency Work Order Mode',
+    'wo.form.emergencyCalloutDesc':
+      'Work Order starts immediately as In progress without upfront approval. The work plan can be completed during or after execution, and retroactive approval must be approved before the WO can be closed.',
+    'wo.form.emergencyReasonLabel': 'Emergency reason',
+    'wo.form.emergencyReasonPlaceholder':
+      'Describe the emergency condition, safety or operational impact, and why immediate action is required…',
+    'wo.form.emergencyReasonRequired': 'Emergency reason is required for emergency Work Orders.',
+    'wo.form.emergencyReasonTooLong': 'Emergency reason must be at most 1000 characters.',
+    'wo.form.emergencyEditBanner':
+      'Saving updates the retroactive work plan. Once complete, submit for retroactive approval from the detail view.',
     'wo.form.executorTypeLabel': 'Executor type',
     'wo.form.employeeLabel': 'Internal technician',
     'wo.form.employeePlaceholder': 'Select technician (optional)',
@@ -442,6 +528,8 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     // Toasts
     'wo.toast.createSuccessTitle': 'Work Order created',
     'wo.toast.createSuccessDesc': '{woNo} saved as Draft.',
+    'wo.toast.createEmergencyDesc':
+      '{woNo} created as an Emergency WO (In progress). Complete the plan and submit for retroactive approval before closing.',
     'wo.toast.createFailTitle': 'Failed to create Work Order',
     'wo.toast.updateSuccessTitle': 'Work plan updated',
     'wo.toast.updateSuccessDesc': 'Changes to {woNo} have been saved.',
@@ -450,10 +538,42 @@ export const workorders: { id: Record<string, string>; en: Record<string, string
     'wo.toast.updateFailTitle': 'Failed to save changes',
     'wo.toast.submitSuccessTitle': 'Submitted for approval',
     'wo.toast.submitSuccessDesc': '{woNo} is now {status}.',
+    'wo.toast.retroSubmitSuccessTitle': 'Retroactive approval submitted',
+    'wo.toast.retroSubmitSuccessDesc': 'Retroactive approval request for {woNo} has been submitted.',
     'wo.toast.submitFailTitle': 'Failed to submit for approval',
     'wo.toast.transitionSuccessTitle': 'Work Order status updated',
     'wo.toast.transitionSuccessDesc': '{woNo} is now {status}.',
     'wo.toast.transitionFailTitle': 'Failed to update status',
+
+    // Emergency WO Audit Report
+    'wo.report.title': 'Emergency WO Audit Report',
+    'wo.report.loading': 'Loading emergency WO audit report…',
+    'wo.report.empty': 'No emergency Work Orders match the selected period and filters.',
+    'wo.report.retroFilter': 'Retroactive Status',
+    'wo.report.retroAll': 'All retroactive statuses',
+    'wo.report.fromLabel': 'From date',
+    'wo.report.toLabel': 'To date',
+    'wo.report.kpiTotalEmergency': 'Total Emergency WOs',
+    'wo.report.kpiTotalAllSub': 'of {total} total WOs',
+    'wo.report.kpiRatio': 'Emergency Ratio',
+    'wo.report.kpiPendingRetro': 'Pending / Required Retroactive',
+    'wo.report.kpiPendingSub': '{required} required · {pending} pending · {rejected} rejected',
+    'wo.report.kpiApprovedRetro': 'Retroactive Approved',
+    'wo.report.bySiteTitle': 'Breakdown by Site',
+    'wo.report.bySiteCaption': 'Emergency WO breakdown by site',
+    'wo.report.bySiteEmpty': 'No site breakdown data available.',
+    'wo.report.colSite': 'Site',
+    'wo.report.colEmergencyCount': 'Emergency WOs',
+    'wo.report.colTotalCount': 'Total WOs',
+    'wo.report.colRatio': 'Ratio',
+    'wo.report.colRequired': 'Required',
+    'wo.report.colPending': 'Pending',
+    'wo.report.colApproved': 'Approved',
+    'wo.report.colRejected': 'Rejected',
+    'wo.report.listTitle': 'Emergency Work Orders',
+    'wo.report.listCaption': 'Emergency Work Orders list',
+    'wo.report.colReason': 'Emergency Reason',
+    'wo.report.colRetroStatus': 'Retroactive Approval',
 
     // Cross-page links from Work Requests
     'wr.wo.createCta': 'Create Work Order',

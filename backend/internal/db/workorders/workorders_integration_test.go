@@ -625,3 +625,278 @@ func TestWorkOrdersLifecycleAndApprovalHooks(t *testing.T) {
 		t.Fatalf("DataScopeOwn unassigned employee Get = %v, want ErrNotFound", err)
 	}
 }
+
+func seedEmergencyApprovalRule(t *testing.T, ctx context.Context, approvalStore *approvals.Store, actor, approverID uuid.UUID) {
+	t.Helper()
+	_, err := approvalStore.CreateRule(ctx, actor, approvals.RuleInput{
+		Name:          "Default Emergency WO Rule",
+		DocumentType:  approvals.DocEmergencyWO,
+		PriorityOrder: 10,
+		IsActive:      true,
+		Steps: []approvals.RuleStepInput{{
+			StepNo:         1,
+			ApproverType:   approvals.ApproverUser,
+			UserID:         &approverID,
+			EscalationType: approvals.EscalateNextStep,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreateRule EMERGENCY_WO: %v", err)
+	}
+}
+
+func companyScope(perm authz.Permission, companyID uuid.UUID, sites []uuid.UUID, dt authz.DataType) authz.Scoped {
+	g := authz.NewGrants([]authz.Grant{{
+		Permission: perm,
+		Scope: authz.Scope{
+			Type:           authz.ScopeCompany,
+			CompanyID:      companyID,
+			DepartmentMode: authz.DeptAll,
+		},
+		Sites:     sites,
+		DataScope: authz.DataScopeAll,
+	}})
+	return g.Filter(perm, dt)
+}
+
+func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
+	ctx := tenant.WithID(t.Context(), tenantB)
+	f := seedFixture(t, tenantB)
+
+	approvalStore := approvals.NewStore(appDB, nil)
+	woStore := workorders.NewStore(appDB, approvalStore, nil)
+	woStore.RegisterApprovalHook()
+
+	seedApprovalRule(t, ctx, approvalStore, f.plannerID, f.approverID)
+	seedEmergencyApprovalRule(t, ctx, approvalStore, f.plannerID, f.approverID)
+
+	allSites := []uuid.UUID{f.site1ID, f.site2ID}
+	assetScopeAll := companyScope(authz.WOCreate, f.companyID, allSites, assets.Data("a"))
+	woScopeAll := companyScope(authz.WOCreate, f.companyID, allSites, workorders.Data("w"))
+	readScopeAll := companyScope(authz.WORead, f.companyID, allSites, workorders.Data("w"))
+
+	// 1. Emergency WO starts immediately in DIKERJAKAN with retroactive_approval_status = REQUIRED.
+	emg, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID:         f.asset1ID,
+		Title:           "Perbaikan Darurat Pompa Utama",
+		WOType:          workorders.TypeRepair,
+		Priority:        workorders.PriorityCritical,
+		IsEmergency:     true,
+		EmergencyReason: "Kebocoran seal bertekanan tinggi",
+		ExecutorType:    workorders.ExecutorInternal,
+		EstimatedCost:   "300000.00",
+	})
+	if err != nil {
+		t.Fatalf("create emergency WO: %v", err)
+	}
+	if !emg.IsEmergency || emg.Status != workorders.StatusDikerjakan ||
+		emg.RetroactiveApprovalStatus == nil || *emg.RetroactiveApprovalStatus != workorders.RetroRequired ||
+		emg.EmergencyReason != "Kebocoran seal bertekanan tinggi" {
+		t.Fatalf("unexpected emergency WO state: status=%s retro=%v reason=%q", emg.Status, emg.RetroactiveApprovalStatus, emg.EmergencyReason)
+	}
+	if len(emg.StatusHistory) != 1 || emg.StatusHistory[0].FromStatus != nil ||
+		emg.StatusHistory[0].ToStatus != workorders.StatusDikerjakan ||
+		emg.StatusHistory[0].Reason != "Kebocoran seal bertekanan tinggi" {
+		t.Fatalf("unexpected initial status history: %+v", emg.StatusHistory)
+	}
+
+	// 2. Plan update is allowed while DIKERJAKAN + REQUIRED without changing status or triggering normal re-approval.
+	updRes, err := woStore.UpdatePlan(ctx, woScopeAll, f.plannerID, emg.ID, workorders.UpdatePlanInput{
+		Version:       emg.Version,
+		Title:         "Perbaikan Darurat Pompa Utama (Updated)",
+		WOType:        workorders.TypeRepair,
+		Priority:      workorders.PriorityCritical,
+		ExecutorType:  workorders.ExecutorInternal,
+		EstimatedCost: "450000.00",
+		Parts: []workorders.PartInput{
+			{PartName: "Seal Darurat", PlannedQty: "1", UnitCost: "450000.00"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlan emergency REQUIRED: %v", err)
+	}
+	if updRes.ReapprovalTriggered || updRes.WorkOrder.Status != workorders.StatusDikerjakan || !updRes.WorkOrder.IsEmergency {
+		t.Fatalf("unexpected UpdatePlan result: reapproval=%v status=%s isEmergency=%v",
+			updRes.ReapprovalTriggered, updRes.WorkOrder.Status, updRes.WorkOrder.IsEmergency)
+	}
+	emg = updRes.WorkOrder
+
+	// 3. Can finish work (DIKERJAKAN -> SELESAI), but closing (SELESAI -> DITUTUP) is blocked before retroactive approval.
+	emg, err = woStore.Transition(ctx, woScopeAll, f.plannerID, emg.ID, workorders.TransitionInput{
+		Version:  emg.Version,
+		ToStatus: workorders.StatusSelesai,
+	})
+	if err != nil || emg.Status != workorders.StatusSelesai {
+		t.Fatalf("transition SELESAI: (%s, %v)", emg.Status, err)
+	}
+	if _, err := woStore.Transition(ctx, woScopeAll, f.plannerID, emg.ID, workorders.TransitionInput{
+		Version:  emg.Version,
+		ToStatus: workorders.StatusDitutup,
+	}); !errors.Is(err, workorders.ErrRetroactiveApprovalRequired) {
+		t.Fatalf("close before retroactive approval = %v, want ErrRetroactiveApprovalRequired", err)
+	}
+
+	// 4. Submit retroactive approval (EMERGENCY_WO) -> PENDING, status stays SELESAI.
+	emg, err = woStore.Submit(ctx, woScopeAll, f.plannerID, emg.ID, emg.Version)
+	if err != nil {
+		t.Fatalf("submit emergency WO: %v", err)
+	}
+	if emg.Status != workorders.StatusSelesai ||
+		emg.RetroactiveApprovalStatus == nil || *emg.RetroactiveApprovalStatus != workorders.RetroPending ||
+		emg.RetroactiveSubmittedAt == nil || emg.CurrentApprovalRequestID == nil {
+		t.Fatalf("unexpected state after retroactive submit: status=%s retro=%v subAt=%v reqID=%v",
+			emg.Status, emg.RetroactiveApprovalStatus, emg.RetroactiveSubmittedAt, emg.CurrentApprovalRequestID)
+	}
+
+	// UpdatePlan while PENDING must fail with ErrInvalidStatus.
+	if _, err := woStore.UpdatePlan(ctx, woScopeAll, f.plannerID, emg.ID, workorders.UpdatePlanInput{
+		Version:       emg.Version,
+		Title:         emg.Title,
+		WOType:        emg.WOType,
+		Priority:      emg.Priority,
+		ExecutorType:  emg.ExecutorType,
+		EstimatedCost: "500000.00",
+	}); !errors.Is(err, workorders.ErrInvalidStatus) {
+		t.Fatalf("UpdatePlan while PENDING = %v, want ErrInvalidStatus", err)
+	}
+
+	// Close while PENDING must still fail with ErrRetroactiveApprovalRequired.
+	if _, err := woStore.Transition(ctx, woScopeAll, f.plannerID, emg.ID, workorders.TransitionInput{
+		Version:  emg.Version,
+		ToStatus: workorders.StatusDitutup,
+	}); !errors.Is(err, workorders.ErrRetroactiveApprovalRequired) {
+		t.Fatalf("close while PENDING = %v, want ErrRetroactiveApprovalRequired", err)
+	}
+
+	// 5. Reject retroactive approval -> REJECTED -> UpdatePlan allowed -> Resubmit -> Approve -> APPROVED -> Close DITUTUP.
+	if _, err := approvalStore.Reject(ctx, f.approverID, *emg.CurrentApprovalRequestID, 1, "Lengkapi biaya aktual"); err != nil {
+		t.Fatalf("reject emergency WO: %v", err)
+	}
+	emg, err = woStore.Get(ctx, readScopeAll, emg.ID)
+	if err != nil {
+		t.Fatalf("get after reject: %v", err)
+	}
+	if emg.RetroactiveApprovalStatus == nil || *emg.RetroactiveApprovalStatus != workorders.RetroRejected {
+		t.Fatalf("expected REJECTED after reject, got %v", emg.RetroactiveApprovalStatus)
+	}
+
+	updRes, err = woStore.UpdatePlan(ctx, woScopeAll, f.plannerID, emg.ID, workorders.UpdatePlanInput{
+		Version:       emg.Version,
+		Title:         emg.Title,
+		WOType:        emg.WOType,
+		Priority:      emg.Priority,
+		ExecutorType:  emg.ExecutorType,
+		EstimatedCost: "480000.00",
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlan after REJECTED: %v", err)
+	}
+	emg = updRes.WorkOrder
+
+	emg, err = woStore.Submit(ctx, woScopeAll, f.plannerID, emg.ID, emg.Version)
+	if err != nil {
+		t.Fatalf("resubmit emergency WO: %v", err)
+	}
+	if _, err := approvalStore.Approve(ctx, f.approverID, *emg.CurrentApprovalRequestID, 1, "Disetujui retroaktif"); err != nil {
+		t.Fatalf("approve emergency WO: %v", err)
+	}
+	emg, err = woStore.Get(ctx, readScopeAll, emg.ID)
+	if err != nil {
+		t.Fatalf("get after approve: %v", err)
+	}
+	if emg.RetroactiveApprovalStatus == nil || *emg.RetroactiveApprovalStatus != workorders.RetroApproved ||
+		emg.RetroactiveApprovedAt == nil || emg.ApprovedEstimatedCost == nil || *emg.ApprovedEstimatedCost != "480000.00" ||
+		emg.ApprovedPlanHash == nil {
+		t.Fatalf("unexpected state after retroactive approve: retro=%v appAt=%v cost=%v hash=%v",
+			emg.RetroactiveApprovalStatus, emg.RetroactiveApprovedAt, emg.ApprovedEstimatedCost, emg.ApprovedPlanHash)
+	}
+
+	// UpdatePlan while APPROVED must fail.
+	if _, err := woStore.UpdatePlan(ctx, woScopeAll, f.plannerID, emg.ID, workorders.UpdatePlanInput{
+		Version:       emg.Version,
+		Title:         emg.Title,
+		WOType:        emg.WOType,
+		Priority:      emg.Priority,
+		ExecutorType:  emg.ExecutorType,
+		EstimatedCost: "480000.00",
+	}); !errors.Is(err, workorders.ErrInvalidStatus) {
+		t.Fatalf("UpdatePlan while APPROVED = %v, want ErrInvalidStatus", err)
+	}
+
+	// Close now succeeds!
+	emg, err = woStore.Transition(ctx, woScopeAll, f.plannerID, emg.ID, workorders.TransitionInput{
+		Version:  emg.Version,
+		ToStatus: workorders.StatusDitutup,
+	})
+	if err != nil || emg.Status != workorders.StatusDitutup {
+		t.Fatalf("close after retroactive approval: (%s, %v)", emg.Status, err)
+	}
+
+	// 6. Self-approval defense: creator cannot approve their own emergency WO even when listed as approver.
+	emgSelf, err := woStore.Create(ctx, assetScopeAll, f.approverID, workorders.CreateInput{
+		AssetID:         f.asset1ID,
+		Title:           "Emergency Self-Approval Test",
+		WOType:          workorders.TypeRepair,
+		Priority:        workorders.PriorityHigh,
+		IsEmergency:     true,
+		EmergencyReason: "Panel listrik konslet",
+	})
+	if err != nil {
+		t.Fatalf("create self-approval emergency WO: %v", err)
+	}
+	emgSelf, err = woStore.Submit(ctx, woScopeAll, f.plannerID, emgSelf.ID, emgSelf.Version)
+	if err != nil {
+		t.Fatalf("submit self-approval emergency WO: %v", err)
+	}
+	if _, err := approvalStore.Approve(ctx, f.approverID, *emgSelf.CurrentApprovalRequestID, 1, "Self approve"); !errors.Is(err, approvals.ErrSelfApproval) {
+		t.Fatalf("self-approval on emergency WO = %v, want approvals.ErrSelfApproval", err)
+	}
+
+	// 7. Create additional WOs on site2 (1 normal + 1 emergency REQUIRED) and verify EmergencyReport aggregation.
+	if _, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID: f.asset2ID,
+		Title:   "Servis Normal Kompresor",
+		WOType:  workorders.TypeMaintenance,
+	}); err != nil {
+		t.Fatalf("create normal WO site2: %v", err)
+	}
+	if _, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID:         f.asset2ID,
+		Title:           "Darurat Kompresor",
+		WOType:          workorders.TypeRepair,
+		Priority:        workorders.PriorityCritical,
+		IsEmergency:     true,
+		EmergencyReason: "Tekanan berlebih",
+	}); err != nil {
+		t.Fatalf("create emergency WO site2: %v", err)
+	}
+
+	// Overall report: 4 total WOs (2 emergency on site1: 1 APPROVED, 1 PENDING; 1 emergency REQUIRED + 1 normal on site2).
+	rep, err := woStore.EmergencyReport(ctx, readScopeAll, workorders.EmergencyReportFilter{})
+	if err != nil {
+		t.Fatalf("EmergencyReport: %v", err)
+	}
+	if rep.Summary.TotalAllWO != 4 || rep.Summary.TotalEmergency != 3 || rep.Summary.EmergencyRatioPct != 75 ||
+		rep.Summary.RequiredRetroactive != 1 || rep.Summary.PendingRetroactive != 1 ||
+		rep.Summary.ApprovedRetroactive != 1 || rep.Summary.RejectedRetroactive != 0 {
+		t.Fatalf("unexpected report summary: %+v", rep.Summary)
+	}
+	if len(rep.BySite) != 2 || rep.BySite[0].SiteID != f.site1ID || rep.BySite[0].EmergencyCount != 2 ||
+		rep.BySite[1].SiteID != f.site2ID || rep.BySite[1].EmergencyCount != 1 || rep.BySite[1].EmergencyRatioPct != 50 {
+		t.Fatalf("unexpected report by_site: %+v", rep.BySite)
+	}
+	if rep.Total != 3 || len(rep.Items) != 3 {
+		t.Fatalf("unexpected report items: total=%d len=%d", rep.Total, len(rep.Items))
+	}
+
+	// Filtered report by retroactive_approval_status = PENDING.
+	repPending, err := woStore.EmergencyReport(ctx, readScopeAll, workorders.EmergencyReportFilter{
+		RetroactiveApprovalStatus: workorders.RetroPending,
+	})
+	if err != nil {
+		t.Fatalf("EmergencyReport PENDING: %v", err)
+	}
+	if repPending.Total != 1 || len(repPending.Items) != 1 || repPending.Items[0].ID != emgSelf.ID {
+		t.Fatalf("unexpected filtered report items: total=%d items=%+v", repPending.Total, repPending.Items)
+	}
+}

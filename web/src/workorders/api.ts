@@ -33,6 +33,14 @@ export const WORK_ORDER_STEPPER_STAGES: readonly WorkOrderStatus[] = [
 export const EXECUTOR_TYPES = ['INTERNAL', 'VENDOR'] as const
 export type ExecutorType = (typeof EXECUTOR_TYPES)[number]
 
+export const RETROACTIVE_APPROVAL_STATUSES = [
+  'REQUIRED',
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+] as const
+export type RetroactiveApprovalStatus = (typeof RETROACTIVE_APPROVAL_STATUSES)[number]
+
 export interface WorkOrderTask {
   id: string
   seq: number
@@ -97,6 +105,10 @@ export interface WorkOrderSummary {
   wo_type: WorkOrderType
   priority: WorkOrderPriority
   is_emergency: boolean
+  emergency_reason: string
+  retroactive_approval_status: RetroactiveApprovalStatus | null
+  retroactive_submitted_at: string | null
+  retroactive_approved_at: string | null
   status: WorkOrderStatus
   executor_type: ExecutorType
   assigned_employee_id: string | null
@@ -138,10 +150,52 @@ export interface WorkOrderFilter {
   status?: WorkOrderStatus | ''
   priority?: WorkOrderPriority | ''
   wo_type?: WorkOrderType | ''
+  is_emergency?: 'true' | 'false' | ''
+  retroactive_approval_status?: RetroactiveApprovalStatus | ''
   asset_id?: string
   site_id?: string
   work_request_id?: string
   search?: string
+  limit?: number
+  offset?: number
+}
+
+export type WorkOrderListFilter = WorkOrderFilter
+
+export interface EmergencyReportSummary {
+  total_emergency: number
+  total_all_wo: number
+  emergency_ratio_pct: number
+  required_retroactive: number
+  pending_retroactive: number
+  approved_retroactive: number
+  rejected_retroactive: number
+}
+
+export interface EmergencySiteSummary {
+  site_id: string
+  site_name: string
+  emergency_count: number
+  total_wo_count: number
+  emergency_ratio_pct: number
+  required_retroactive: number
+  pending_retroactive: number
+  approved_retroactive: number
+  rejected_retroactive: number
+}
+
+export interface EmergencyReport {
+  summary: EmergencyReportSummary
+  by_site: EmergencySiteSummary[]
+  items: WorkOrderSummary[]
+  total: number
+}
+
+export interface EmergencyReportFilter {
+  site_id?: string
+  from?: string
+  to?: string
+  retroactive_approval_status?: RetroactiveApprovalStatus | ''
   limit?: number
   offset?: number
 }
@@ -199,7 +253,10 @@ export interface WorkOrderPlanFields {
 export interface CreateWorkOrderInput extends WorkOrderPlanFields {
   asset_id: string
   work_request_id?: string | null
+  emergency_reason?: string
 }
+
+export type WorkOrderCreateInput = CreateWorkOrderInput
 
 export interface UpdateWorkOrderInput extends WorkOrderPlanFields {
   version: number
@@ -227,6 +284,10 @@ function buildListQuery(filter: WorkOrderFilter): string {
   if (filter.status) params.set('status', filter.status)
   if (filter.priority) params.set('priority', filter.priority)
   if (filter.wo_type) params.set('wo_type', filter.wo_type)
+  if (filter.is_emergency) params.set('is_emergency', filter.is_emergency)
+  if (filter.retroactive_approval_status) {
+    params.set('retroactive_approval_status', filter.retroactive_approval_status)
+  }
   if (filter.asset_id) params.set('asset_id', filter.asset_id)
   if (filter.site_id) params.set('site_id', filter.site_id)
   if (filter.work_request_id) params.set('work_request_id', filter.work_request_id)
@@ -235,6 +296,20 @@ function buildListQuery(filter: WorkOrderFilter): string {
   if (filter.offset && filter.offset > 0) params.set('offset', String(filter.offset))
   const qs = params.toString()
   return qs ? `${base}?${qs}` : base
+}
+
+function buildEmergencyReportQuery(filter: EmergencyReportFilter): string {
+  const params = new URLSearchParams()
+  if (filter.site_id) params.set('site_id', filter.site_id)
+  if (filter.from) params.set('from', filter.from)
+  if (filter.to) params.set('to', filter.to)
+  if (filter.retroactive_approval_status) {
+    params.set('retroactive_approval_status', filter.retroactive_approval_status)
+  }
+  if (filter.limit && filter.limit > 0) params.set('limit', String(filter.limit))
+  if (filter.offset && filter.offset > 0) params.set('offset', String(filter.offset))
+  const qs = params.toString()
+  return qs ? `${base}/emergency-report?${qs}` : `${base}/emergency-report`
 }
 
 export function listWorkOrders(
@@ -288,6 +363,14 @@ export function transitionWorkOrder(
   return call<WorkOrderDetail>(token, 'POST', `${one(id)}/transition`, input, signal)
 }
 
+export function getEmergencyReport(
+  token: string,
+  filter: EmergencyReportFilter = {},
+  signal?: AbortSignal,
+): Promise<EmergencyReport> {
+  return call<EmergencyReport>(token, 'GET', buildEmergencyReportQuery(filter), undefined, signal)
+}
+
 export const workOrderApi = {
   list: listWorkOrders,
   get: getWorkOrder,
@@ -295,6 +378,7 @@ export const workOrderApi = {
   update: updateWorkOrder,
   submit: submitWorkOrder,
   transition: transitionWorkOrder,
+  emergencyReport: getEmergencyReport,
 }
 
 const statusLabels: Record<WorkOrderStatus, { id: string; en: string }> = {
@@ -381,6 +465,36 @@ export function woPriorityBadgeVariant(priority: WorkOrderPriority): BadgeProps[
   }
 }
 
+const retroactiveStatusLabels: Record<RetroactiveApprovalStatus, { id: string; en: string }> = {
+  REQUIRED: { id: 'Perlu approval retroaktif', en: 'Retroactive required' },
+  PENDING: { id: 'Menunggu approval retroaktif', en: 'Retroactive pending' },
+  APPROVED: { id: 'Retroaktif disetujui', en: 'Retroactive approved' },
+  REJECTED: { id: 'Retroaktif ditolak', en: 'Retroactive rejected' },
+}
+
+export function formatRetroactiveStatus(
+  status: RetroactiveApprovalStatus,
+  locale: Locale = 'id',
+): string {
+  const entry = retroactiveStatusLabels[status]
+  return entry ? entry[locale] : status.replace(/_/g, ' ')
+}
+
+export function retroactiveStatusVariant(
+  status: RetroactiveApprovalStatus,
+): BadgeProps['variant'] {
+  switch (status) {
+    case 'REQUIRED':
+      return 'warning'
+    case 'PENDING':
+      return 'info'
+    case 'APPROVED':
+      return 'success'
+    case 'REJECTED':
+      return 'danger'
+  }
+}
+
 export function workOrderFieldMessage(
   field: string,
   code: string | undefined,
@@ -420,6 +534,19 @@ export function workOrderFieldMessage(
   if (field === 'reason') {
     if (code === 'required') return en ? 'Hold reason is required.' : 'Alasan penundaan wajib diisi.'
     return en ? 'Invalid reason.' : 'Alasan tidak valid.'
+  }
+  if (field === 'emergency_reason') {
+    if (code === 'required') {
+      return en
+        ? 'Emergency reason is required for emergency Work Orders.'
+        : 'Alasan darurat wajib diisi untuk Work Order darurat.'
+    }
+    if (code === 'too_long') {
+      return en
+        ? 'Emergency reason must be at most 1000 characters.'
+        : 'Alasan darurat maksimal 1000 karakter.'
+    }
+    return en ? 'Invalid emergency reason.' : 'Alasan darurat tidak valid.'
   }
   if (field === 'estimated_cost') {
     if (code === 'below_plan_total') {
@@ -528,10 +655,16 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
         ? 'Please provide a reason before putting this Work Order on hold.'
         : 'Masukkan alasan sebelum menunda Work Order ini.'
     }
+    if (err.code === 'retroactive_approval_required') {
+      return en
+        ? 'This emergency Work Order cannot be closed until retroactive approval is approved.'
+        : 'Work Order darurat ini tidak dapat ditutup sebelum approval retroaktif disetujui.'
+    }
     if (err.code === 'validation_failed') {
       const ordered = [
         'asset_id',
         'title',
+        'emergency_reason',
         'vendor_id',
         'assigned_employee_id',
         'scheduled_end',

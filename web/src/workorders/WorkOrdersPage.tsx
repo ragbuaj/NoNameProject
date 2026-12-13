@@ -58,9 +58,12 @@ import { workRequestApi, type WorkRequest } from '@/workrequests/api'
 
 import {
   formatExecutorType,
+  formatRetroactiveStatus,
   formatWOPriority,
   formatWOStatus,
   formatWOType,
+  RETROACTIVE_APPROVAL_STATUSES,
+  retroactiveStatusVariant,
   WORK_ORDER_PRIORITIES,
   WORK_ORDER_STATUSES,
   WORK_ORDER_STEPPER_STAGES,
@@ -69,6 +72,8 @@ import {
   workOrderApi,
   workOrderErrorMessage,
   woStatusBadgeVariant,
+  type EmergencySiteSummary,
+  type RetroactiveApprovalStatus,
   type WorkOrderDetail,
   type WorkOrderPriority,
   type WorkOrderStatus,
@@ -486,6 +491,7 @@ function WorkOrderDetailModal({
   const [actionBusy, setActionBusy] = useState<string | null>(null)
   const [holdOpen, setHoldOpen] = useState(false)
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  const closeGateId = useId()
 
   const actionAbortRef = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -550,6 +556,7 @@ function WorkOrderDetailModal({
 
   const handleSubmitForApproval = async () => {
     if (!detail || actionBusy) return
+    const isRetroactiveSubmit = detail.is_emergency && detail.status !== 'DRAFT'
     actionAbortRef.current?.abort()
     const ctrl = new AbortController()
     actionAbortRef.current = ctrl
@@ -560,11 +567,15 @@ function WorkOrderDetailModal({
       setDetail(updated)
       onChanged(updated)
       toast({
-        title: t('wo.toast.submitSuccessTitle'),
-        description: t('wo.toast.submitSuccessDesc', {
-          woNo: updated.wo_no,
-          status: formatWOStatus(updated.status, localeRef.current),
-        }),
+        title: isRetroactiveSubmit
+          ? t('wo.toast.retroSubmitSuccessTitle')
+          : t('wo.toast.submitSuccessTitle'),
+        description: isRetroactiveSubmit
+          ? t('wo.toast.retroSubmitSuccessDesc', { woNo: updated.wo_no })
+          : t('wo.toast.submitSuccessDesc', {
+              woNo: updated.wo_no,
+              status: formatWOStatus(updated.status, localeRef.current),
+            }),
         variant: 'success',
       })
     } catch (err) {
@@ -640,17 +651,29 @@ function WorkOrderDetailModal({
   const wo = detail ?? initialSummary
   const allowed = detail?.allowed_transitions ?? []
 
+  const canRetroactiveAction =
+    Boolean(detail) &&
+    canCreate &&
+    detail!.is_emergency &&
+    (detail!.status === 'DIKERJAKAN' ||
+      detail!.status === 'DITUNDA' ||
+      detail!.status === 'SELESAI') &&
+    (detail!.retroactive_approval_status === 'REQUIRED' ||
+      detail!.retroactive_approval_status === 'REJECTED')
+
   const canEditPlan =
     Boolean(detail) &&
     canCreate &&
     (detail!.status === 'DRAFT' ||
       detail!.status === 'DISETUJUI' ||
-      detail!.status === 'DIJADWALKAN')
+      detail!.status === 'DIJADWALKAN' ||
+      canRetroactiveAction)
 
   const canSubmit = Boolean(detail) && canCreate && detail!.status === 'DRAFT'
+  const canSubmitRetroactive = canRetroactiveAction
   const canSchedule =
     Boolean(detail) &&
-    (canCreate || canExecute) &&
+    canCreate &&
     detail!.status === 'DISETUJUI' &&
     allowed.includes('DIJADWALKAN')
   const canStart =
@@ -673,15 +696,21 @@ function WorkOrderDetailModal({
     canExecute &&
     detail!.status === 'DITUNDA' &&
     allowed.includes('DIKERJAKAN')
+  const closeBlockedByRetroactive =
+    Boolean(detail) &&
+    detail!.status === 'SELESAI' &&
+    detail!.is_emergency &&
+    detail!.retroactive_approval_status !== 'APPROVED'
   const canCloseWo =
     Boolean(detail) &&
-    (canCreate || canExecute) &&
+    canCreate &&
     detail!.status === 'SELESAI' &&
-    allowed.includes('DITUTUP')
+    (allowed.includes('DITUTUP') || closeBlockedByRetroactive)
 
   const hasActions =
     canEditPlan ||
     canSubmit ||
+    canSubmitRetroactive ||
     canSchedule ||
     canStart ||
     canHold ||
@@ -720,6 +749,18 @@ function WorkOrderDetailModal({
         >
           <Send className="size-4" aria-hidden="true" />
           {actionBusy === 'submit' ? t('wo.action.submitting') : t('wo.action.submit')}
+        </Button>
+      )}
+      {canSubmitRetroactive && (
+        <Button
+          type="button"
+          size={isMobile ? 'default' : 'sm'}
+          className={isMobile ? 'min-h-11 flex-1' : undefined}
+          disabled={actionBusy !== null}
+          onClick={() => void handleSubmitForApproval()}
+        >
+          <Send className="size-4" aria-hidden="true" />
+          {actionBusy === 'submit' ? t('wo.action.submitting') : t('wo.action.submitRetroactive')}
         </Button>
       )}
       {canSchedule && (
@@ -788,7 +829,9 @@ function WorkOrderDetailModal({
           type="button"
           size={isMobile ? 'default' : 'sm'}
           className={isMobile ? 'min-h-11 flex-1' : undefined}
-          disabled={actionBusy !== null}
+          disabled={actionBusy !== null || closeBlockedByRetroactive}
+          aria-describedby={closeBlockedByRetroactive ? closeGateId : undefined}
+          title={closeBlockedByRetroactive ? t('wo.closeGate.retroactiveRequired') : undefined}
           onClick={() => void handleTransition('DITUTUP')}
         >
           <Check className="size-4" aria-hidden="true" />
@@ -837,6 +880,58 @@ function WorkOrderDetailModal({
           locale={locale}
           ariaLabel={t('wo.stepper.aria')}
         />
+
+        {/* Emergency WO banner */}
+        {detail.is_emergency && (
+          <Alert className="border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]">
+            <AlertTriangle className="size-4" aria-hidden="true" />
+            <AlertDescription className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{t('wo.emergency.bannerTitle')}</span>
+                {detail.retroactive_approval_status && (
+                  <Badge variant={retroactiveStatusVariant(detail.retroactive_approval_status)}>
+                    {formatRetroactiveStatus(detail.retroactive_approval_status, locale)}
+                  </Badge>
+                )}
+              </div>
+              {detail.emergency_reason && (
+                <p>
+                  <span className="font-medium">{t('wo.emergency.reasonLabel')}:</span>{' '}
+                  {detail.emergency_reason}
+                </p>
+              )}
+              {(detail.retroactive_submitted_at || detail.retroactive_approved_at) && (
+                <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-xs tabular-nums">
+                  {detail.retroactive_submitted_at && (
+                    <span>
+                      {t('wo.emergency.submittedAt', {
+                        at: formatDateTime(detail.retroactive_submitted_at, locale),
+                      })}
+                    </span>
+                  )}
+                  {detail.retroactive_approved_at && (
+                    <span>
+                      {t('wo.emergency.approvedAt', {
+                        at: formatDateTime(detail.retroactive_approved_at, locale),
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Closing gate notice for emergency WOs without approved retroactive approval */}
+        {closeBlockedByRetroactive && (
+          <Alert
+            id={closeGateId}
+            className="border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]"
+          >
+            <ShieldAlert className="size-4" aria-hidden="true" />
+            <AlertDescription>{t('wo.closeGate.retroactiveRequired')}</AlertDescription>
+          </Alert>
+        )}
 
         {/* Escalation / Hold alert */}
         {detail.hold_escalated_at && (
@@ -896,18 +991,28 @@ function WorkOrderDetailModal({
 
         {/* Plan tabs */}
         <Tabs defaultValue="summary">
-          <TabList aria-label={t('wo.tabs.aria')}>
-            <TabButton value="summary">{t('wo.tab.summary')}</TabButton>
-            <TabButton value="tasks" badge={detail.tasks.length}>
+          <TabList aria-label={t('wo.tabs.aria')} className="min-h-11 md:min-h-10">
+            <TabButton value="summary" className="min-h-11 self-stretch md:min-h-10">
+              {t('wo.tab.summary')}
+            </TabButton>
+            <TabButton value="tasks" badge={detail.tasks.length} className="min-h-11 self-stretch md:min-h-10">
               {t('wo.tab.tasks')}
             </TabButton>
-            <TabButton value="parts" badge={detail.parts.length + detail.tools.length}>
+            <TabButton
+              value="parts"
+              badge={detail.parts.length + detail.tools.length}
+              className="min-h-11 self-stretch md:min-h-10"
+            >
               {t('wo.tab.partsTools')}
             </TabButton>
-            <TabButton value="labor" badge={detail.labor.length}>
+            <TabButton value="labor" badge={detail.labor.length} className="min-h-11 self-stretch md:min-h-10">
               {t('wo.tab.labor')}
             </TabButton>
-            <TabButton value="history" badge={detail.status_history.length}>
+            <TabButton
+              value="history"
+              badge={detail.status_history.length}
+              className="min-h-11 self-stretch md:min-h-10"
+            >
               {t('wo.tab.history')}
             </TabButton>
           </TabList>
@@ -1160,7 +1265,12 @@ function WorkOrderDetailModal({
 
         {/* Desktop footer */}
         {!isMobile && (
-          <DialogFooter className="flex-wrap gap-2 pt-2">
+          <DialogFooter className="flex-wrap items-center gap-2 pt-2">
+            {closeBlockedByRetroactive && canCloseWo && (
+              <p className="mr-auto text-xs text-[var(--status-warning-fg)]">
+                {t('wo.closeGate.retroactiveRequired')}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -1176,8 +1286,13 @@ function WorkOrderDetailModal({
 
         {/* Mobile sticky bottom action bar */}
         {isMobile && hasActions && (
-          <div className="sticky -bottom-3 z-10 -mx-3 -mb-3 flex flex-wrap gap-2 border-t border-border bg-card px-3 py-3">
-            {actionButtons}
+          <div className="sticky -bottom-3 z-10 -mx-3 -mb-3 space-y-2 border-t border-border bg-card px-3 py-3">
+            {closeBlockedByRetroactive && canCloseWo && (
+              <p className="text-xs text-[var(--status-warning-fg)]">
+                {t('wo.closeGate.retroactiveRequired')}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">{actionButtons}</div>
           </div>
         )}
       </div>
@@ -1245,6 +1360,517 @@ function WorkOrderDetailModal({
 
 const PAGE_SIZE = 25
 
+function localDateBoundToRFC3339(dateStr: string, endOfDay: boolean): string | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim())
+  if (!m) return undefined
+  const year = Number(m[1])
+  const month = Number(m[2]) - 1
+  const day = Number(m[3])
+  const dt = endOfDay
+    ? new Date(year, month, day, 23, 59, 59, 999)
+    : new Date(year, month, day, 0, 0, 0, 0)
+  return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString()
+}
+
+function EmergencyAuditReportTab({
+  token,
+  refreshTick,
+  onSelectWo,
+}: {
+  token: string
+  refreshTick: number
+  onSelectWo: (row: WorkOrderSummary) => void
+}) {
+  const { locale, t, l, formatNumber } = useT()
+  const isMobile = useIsMobile()
+
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
+
+  const retroFilterId = useId()
+  const fromId = useId()
+  const toId = useId()
+
+  const [retroFilter, setRetroFilter] = useState<RetroactiveApprovalStatus | 'ALL'>('ALL')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [offset, setOffset] = useState(0)
+
+  const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate)
+
+  const fetcher = useCallback(
+    (signal: AbortSignal) => {
+      if (invalidDateRange) {
+        return Promise.resolve({
+          summary: {
+            total_emergency: 0,
+            total_all_wo: 0,
+            emergency_ratio_pct: 0,
+            required_retroactive: 0,
+            pending_retroactive: 0,
+            approved_retroactive: 0,
+            rejected_retroactive: 0,
+          },
+          by_site: [],
+          items: [],
+          total: 0,
+        })
+      }
+      return workOrderApi.emergencyReport(
+        getToken(),
+        {
+          retroactive_approval_status: retroFilter === 'ALL' ? '' : retroFilter,
+          from: fromDate ? localDateBoundToRFC3339(fromDate, false) : undefined,
+          to: toDate ? localDateBoundToRFC3339(toDate, true) : undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        signal,
+      )
+    },
+    [getToken, retroFilter, fromDate, toDate, offset, invalidDateRange],
+  )
+
+  const [state, reload] = useLoad(fetcher)
+
+  const prevTickRef = useRef(refreshTick)
+  useEffect(() => {
+    if (prevTickRef.current !== refreshTick) {
+      prevTickRef.current = refreshTick
+      reload()
+    }
+  }, [refreshTick, reload])
+
+  const hasFilters = retroFilter !== 'ALL' || fromDate !== '' || toDate !== ''
+  const resetFilters = () => {
+    setRetroFilter('ALL')
+    setFromDate('')
+    setToDate('')
+    setOffset(0)
+  }
+
+  const report = state.kind === 'ok' ? state.data : undefined
+  const summary = report?.summary
+  const bySite: EmergencySiteSummary[] = report?.by_site ?? []
+  const items = report?.items
+  const totalCount = report?.total ?? 0
+
+  const columns: Column<WorkOrderSummary>[] = useMemo(
+    () => [
+      {
+        id: 'woNo',
+        header: t('wo.col.woNo'),
+        cell: (row) => (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              className="cursor-pointer font-mono text-xs font-semibold text-primary tabular-nums underline-offset-2 hover:underline"
+              onClick={() => onSelectWo(row)}
+            >
+              {row.wo_no}
+            </button>
+            <Badge variant="danger">{t('wo.badge.emergency')}</Badge>
+          </div>
+        ),
+      },
+      {
+        id: 'title',
+        header: t('wo.col.title'),
+        cell: (row) => (
+          <div className="min-w-0">
+            <button
+              type="button"
+              className="max-w-xs cursor-pointer truncate text-left font-medium text-foreground underline-offset-2 hover:text-primary hover:underline"
+              onClick={() => onSelectWo(row)}
+            >
+              {row.title}
+            </button>
+            <p className="truncate text-xs text-muted-foreground">
+              {row.site_name} · {row.asset_name}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'reason',
+        header: t('wo.report.colReason'),
+        cell: (row) => (
+          <p className="max-w-xs line-clamp-2 text-xs text-foreground">
+            {row.emergency_reason || '—'}
+          </p>
+        ),
+      },
+      {
+        id: 'status',
+        header: t('wo.col.status'),
+        cell: (row) => (
+          <Badge variant={woStatusBadgeVariant(row.status)} dot>
+            {formatWOStatus(row.status, locale)}
+          </Badge>
+        ),
+      },
+      {
+        id: 'retroStatus',
+        header: t('wo.report.colRetroStatus'),
+        cell: (row) =>
+          row.retroactive_approval_status ? (
+            <Badge variant={retroactiveStatusVariant(row.retroactive_approval_status)}>
+              {formatRetroactiveStatus(row.retroactive_approval_status, locale)}
+            </Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        id: 'action',
+        header: t('wo.col.action'),
+        align: 'right',
+        cell: (row) => (
+          <Button type="button" variant="outline" size="sm" onClick={() => onSelectWo(row)}>
+            {t('wo.col.viewDetail')}
+          </Button>
+        ),
+      },
+    ],
+    [locale, t, onSelectWo],
+  )
+
+  const renderCard = (row: WorkOrderSummary) => (
+    <button
+      type="button"
+      onClick={() => onSelectWo(row)}
+      className="w-full rounded-lg border border-border bg-card p-3.5 text-left shadow-[0_1px_2px_rgba(17,24,39,0.04)] transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-xs font-semibold text-primary tabular-nums">
+            {row.wo_no}
+          </span>
+          <Badge variant="danger">{t('wo.badge.emergency')}</Badge>
+        </div>
+        <Badge variant={woStatusBadgeVariant(row.status)} dot>
+          {formatWOStatus(row.status, locale)}
+        </Badge>
+      </div>
+      <span className="mt-1.5 block line-clamp-2 text-sm font-semibold text-foreground">
+        {row.title}
+      </span>
+      {row.emergency_reason && (
+        <span className="mt-1 block line-clamp-2 text-xs text-muted-foreground">
+          {row.emergency_reason}
+        </span>
+      )}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        {row.retroactive_approval_status ? (
+          <Badge variant={retroactiveStatusVariant(row.retroactive_approval_status)}>
+            {formatRetroactiveStatus(row.retroactive_approval_status, locale)}
+          </Badge>
+        ) : (
+          <span />
+        )}
+        <span className="text-xs text-muted-foreground">{row.site_name}</span>
+      </div>
+    </button>
+  )
+
+  const filterBar = (
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="space-y-1 sm:w-[220px]">
+        <Label htmlFor={retroFilterId} className="text-xs text-muted-foreground">
+          {t('wo.report.retroFilter')}
+        </Label>
+        <Select
+          value={retroFilter}
+          onValueChange={(v) => {
+            setRetroFilter(v as RetroactiveApprovalStatus | 'ALL')
+            setOffset(0)
+          }}
+        >
+          <SelectTrigger
+            id={retroFilterId}
+            aria-label={t('wo.report.retroFilter')}
+            className="min-h-11 w-full text-base sm:min-h-9 sm:text-sm"
+          >
+            <SelectValue placeholder={t('wo.report.retroFilter')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">{t('wo.report.retroAll')}</SelectItem>
+            {RETROACTIVE_APPROVAL_STATUSES.map((st) => (
+              <SelectItem key={st} value={st}>
+                {formatRetroactiveStatus(st, locale)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:flex sm:items-end">
+        <div className="space-y-1 sm:w-[175px]">
+          <Label htmlFor={fromId} className="text-xs text-muted-foreground">
+            {t('wo.report.fromLabel')}
+          </Label>
+          <DatePicker
+            id={fromId}
+            className="min-h-11 sm:min-h-9"
+            value={fromDate}
+            onChange={(v) => {
+              setFromDate(v)
+              setOffset(0)
+            }}
+            maxDate={toDate || undefined}
+            clearable
+            ariaLabel={t('wo.report.fromLabel')}
+          />
+        </div>
+        <div className="space-y-1 sm:w-[175px]">
+          <Label htmlFor={toId} className="text-xs text-muted-foreground">
+            {t('wo.report.toLabel')}
+          </Label>
+          <DatePicker
+            id={toId}
+            className="min-h-11 sm:min-h-9"
+            value={toDate}
+            onChange={(v) => {
+              setToDate(v)
+              setOffset(0)
+            }}
+            minDate={fromDate || undefined}
+            clearable
+            ariaLabel={t('wo.report.toLabel')}
+          />
+        </div>
+      </div>
+
+      {hasFilters && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="min-h-11 sm:min-h-9"
+          onClick={resetFilters}
+        >
+          <X className="size-4" aria-hidden="true" />
+          {t('wo.filter.reset')}
+        </Button>
+      )}
+    </div>
+  )
+
+  if (state.kind === 'error') {
+    return (
+      <div className="space-y-4">
+        {filterBar}
+        <LoadStatus state={state} onRetry={reload} />
+      </div>
+    )
+  }
+
+  const pendingOrRequired = summary
+    ? summary.required_retroactive + summary.pending_retroactive + summary.rejected_retroactive
+    : 0
+
+  return (
+    <div className="space-y-5">
+      {filterBar}
+
+      {/* 4 KPI summary cards */}
+      {state.kind === 'loading' && !summary ? (
+        <div
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          role="status"
+          aria-label={t('wo.report.loading')}
+        >
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : summary ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('wo.report.kpiTotalEmergency')}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(summary.total_emergency)}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              {t('wo.report.kpiTotalAllSub', { total: formatNumber(summary.total_all_wo) })}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-medium text-muted-foreground">{t('wo.report.kpiRatio')}</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(summary.emergency_ratio_pct, { maximumFractionDigits: 1 })}%
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)]/40 p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('wo.report.kpiPendingRetro')}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(pendingOrRequired)}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              {t('wo.report.kpiPendingSub', {
+                required: formatNumber(summary.required_retroactive),
+                pending: formatNumber(summary.pending_retroactive),
+                rejected: formatNumber(summary.rejected_retroactive),
+              })}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-bg)]/40 p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('wo.report.kpiApprovedRetro')}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(summary.approved_retroactive)}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Breakdown per Site */}
+      {summary && (
+        <section className="space-y-2.5" aria-label={t('wo.report.bySiteTitle')}>
+          <h2 className="text-sm font-semibold text-foreground">{t('wo.report.bySiteTitle')}</h2>
+          {bySite.length === 0 ? (
+            <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+              {t('wo.report.bySiteEmpty')}
+            </p>
+          ) : isMobile ? (
+            <div className="space-y-2">
+              {bySite.map((site) => (
+                <div
+                  key={site.site_id}
+                  className="rounded-lg border border-border bg-card p-3.5 text-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">{site.site_name}</span>
+                    <Badge variant="outline" className="font-mono tabular-nums">
+                      {formatNumber(site.emergency_ratio_pct, { maximumFractionDigits: 1 })}%
+                    </Badge>
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
+                    {t('wo.report.colEmergencyCount')}: {formatNumber(site.emergency_count)} /{' '}
+                    {formatNumber(site.total_wo_count)}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge variant="warning">
+                      {t('wo.report.colRequired')}: {formatNumber(site.required_retroactive)}
+                    </Badge>
+                    <Badge variant="info">
+                      {t('wo.report.colPending')}: {formatNumber(site.pending_retroactive)}
+                    </Badge>
+                    <Badge variant="success">
+                      {t('wo.report.colApproved')}: {formatNumber(site.approved_retroactive)}
+                    </Badge>
+                    {site.rejected_retroactive > 0 && (
+                      <Badge variant="danger">
+                        {t('wo.report.colRejected')}: {formatNumber(site.rejected_retroactive)}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+              <table className="w-full text-sm">
+                <caption className="sr-only">{t('wo.report.bySiteCaption')}</caption>
+                <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3.5 py-2.5 text-left font-medium">{t('wo.report.colSite')}</th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colEmergencyCount')}
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colTotalCount')}
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">{t('wo.report.colRatio')}</th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colRequired')}
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colPending')}
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colApproved')}
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">
+                      {t('wo.report.colRejected')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {bySite.map((site) => (
+                    <tr key={site.site_id} className="hover:bg-muted/30">
+                      <td className="px-3.5 py-2.5 font-medium text-foreground">{site.site_name}</td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.emergency_count)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.total_wo_count)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.emergency_ratio_pct, { maximumFractionDigits: 1 })}%
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.required_retroactive)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.pending_retroactive)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.approved_retroactive)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(site.rejected_retroactive)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Paginated Emergency WOs list */}
+      <section className="space-y-2.5" aria-label={t('wo.report.listTitle')}>
+        <h2 className="text-sm font-semibold text-foreground">{t('wo.report.listTitle')}</h2>
+        <DataTable
+          caption={t('wo.report.listCaption')}
+          columns={columns}
+          rows={items}
+          rowKey={(row) => row.id}
+          loading={state.kind === 'loading'}
+          loadingText={t('wo.report.loading')}
+          emptyText={t('wo.report.empty')}
+          renderCard={renderCard}
+        />
+        {state.kind === 'ok' && totalCount > PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-sm text-muted-foreground tabular-nums">
+              {l(
+                `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} dari ${totalCount} Work Order`,
+                `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} of ${totalCount} Work Orders`,
+              )}
+            </p>
+            <Pager offset={offset} pageSize={PAGE_SIZE} total={totalCount} onChange={setOffset} />
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
 export function WorkOrdersPage({ token }: { token: string }) {
   const { locale, t, l, formatNumber } = useT()
   const { toast } = useToast()
@@ -1266,12 +1892,15 @@ export function WorkOrdersPage({ token }: { token: string }) {
   const canCreate = perms.status === 'ready' && perms.held.has('wo.create')
   const canExecute = perms.status === 'ready' && perms.held.has('wo.execute')
 
+  const [activeView, setActiveView] = useState<'list' | 'emergency-report'>('list')
   const [statusFilter, setStatusFilter] = useState<WorkOrderStatus | 'ALL'>('ALL')
   const [priorityFilter, setPriorityFilter] = useState<WorkOrderPriority | 'ALL'>('ALL')
   const [typeFilter, setTypeFilter] = useState<WorkOrderType | 'ALL'>('ALL')
+  const [emergencyFilter, setEmergencyFilter] = useState<'ALL' | 'true' | 'false'>('ALL')
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [offset, setOffset] = useState(0)
+  const [reportRefreshTick, setReportRefreshTick] = useState(0)
 
   const currentSearch = router?.search ?? window.location.search
 
@@ -1362,13 +1991,15 @@ export function WorkOrdersPage({ token }: { token: string }) {
     return () => ctrl.abort()
   }, [currentSearch, canCreate, getToken, toast, t, clearQueryParam])
 
+  const prevDebouncedSearchRef = useRef('')
   useEffect(() => {
     const timer = setTimeout(() => {
       const trimmed = searchInput.trim()
-      setDebouncedSearch((prev) => {
-        if (prev !== trimmed) setOffset(0)
-        return trimmed
-      })
+      if (prevDebouncedSearchRef.current !== trimmed) {
+        prevDebouncedSearchRef.current = trimmed
+        setOffset(0)
+      }
+      setDebouncedSearch(trimmed)
     }, 250)
     return () => clearTimeout(timer)
   }, [searchInput])
@@ -1381,16 +2012,22 @@ export function WorkOrdersPage({ token }: { token: string }) {
           status: statusFilter === 'ALL' ? '' : statusFilter,
           priority: priorityFilter === 'ALL' ? '' : priorityFilter,
           wo_type: typeFilter === 'ALL' ? '' : typeFilter,
+          is_emergency: emergencyFilter === 'ALL' ? '' : emergencyFilter,
           search: debouncedSearch,
           limit: PAGE_SIZE,
           offset,
         },
         signal,
       ),
-    [getToken, statusFilter, priorityFilter, typeFilter, debouncedSearch, offset],
+    [getToken, statusFilter, priorityFilter, typeFilter, emergencyFilter, debouncedSearch, offset],
   )
 
   const [state, reload] = useLoad(fetcher)
+
+  const refreshAll = useCallback(() => {
+    reload()
+    setReportRefreshTick((n) => n + 1)
+  }, [reload])
 
   const rows = state.kind === 'ok' ? state.data.items : undefined
   const totalCount = state.kind === 'ok' ? state.data.total : 0
@@ -1398,12 +2035,14 @@ export function WorkOrdersPage({ token }: { token: string }) {
     statusFilter !== 'ALL' ||
     priorityFilter !== 'ALL' ||
     typeFilter !== 'ALL' ||
+    emergencyFilter !== 'ALL' ||
     searchInput.trim() !== ''
 
   const resetFilters = () => {
     setStatusFilter('ALL')
     setPriorityFilter('ALL')
     setTypeFilter('ALL')
+    setEmergencyFilter('ALL')
     setSearchInput('')
     setDebouncedSearch('')
     setOffset(0)
@@ -1525,9 +2164,16 @@ export function WorkOrdersPage({ token }: { token: string }) {
         id: 'status',
         header: t('wo.col.status'),
         cell: (row) => (
-          <Badge variant={woStatusBadgeVariant(row.status)} dot>
-            {formatWOStatus(row.status, locale)}
-          </Badge>
+          <div className="flex flex-col items-start gap-1">
+            <Badge variant={woStatusBadgeVariant(row.status)} dot>
+              {formatWOStatus(row.status, locale)}
+            </Badge>
+            {row.is_emergency && row.retroactive_approval_status && (
+              <Badge variant={retroactiveStatusVariant(row.retroactive_approval_status)}>
+                {formatRetroactiveStatus(row.retroactive_approval_status, locale)}
+              </Badge>
+            )}
+          </div>
         ),
       },
       {
@@ -1568,9 +2214,16 @@ export function WorkOrdersPage({ token }: { token: string }) {
         <span className="font-mono tabular-nums">{row.asset_code}</span> · {row.asset_name}
       </span>
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <Badge variant={woStatusBadgeVariant(row.status)} dot>
-          {formatWOStatus(row.status, locale)}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={woStatusBadgeVariant(row.status)} dot>
+            {formatWOStatus(row.status, locale)}
+          </Badge>
+          {row.is_emergency && row.retroactive_approval_status && (
+            <Badge variant={retroactiveStatusVariant(row.retroactive_approval_status)}>
+              {formatRetroactiveStatus(row.retroactive_approval_status, locale)}
+            </Badge>
+          )}
+        </div>
         <span className="font-mono text-xs font-medium text-foreground tabular-nums">
           {formatCurrency(row.estimated_cost, formatNumber)}
         </span>
@@ -1712,6 +2365,26 @@ export function WorkOrdersPage({ token }: { token: string }) {
               ))}
             </SelectContent>
           </Select>
+
+          <Select
+            value={emergencyFilter}
+            onValueChange={(v) => {
+              setEmergencyFilter(v as 'ALL' | 'true' | 'false')
+              setOffset(0)
+            }}
+          >
+            <SelectTrigger
+              aria-label={t('wo.filter.emergency')}
+              className="col-span-2 min-h-11 w-full text-base sm:col-span-1 sm:min-h-9 sm:w-[155px] sm:text-sm"
+            >
+              <SelectValue placeholder={t('wo.filter.emergency')} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t('wo.filter.emergencyAll')}</SelectItem>
+              <SelectItem value="true">{t('wo.filter.emergencyOnly')}</SelectItem>
+              <SelectItem value="false">{t('wo.filter.emergencyRegular')}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         {hasFilters && (
@@ -1745,7 +2418,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
               size="icon"
               className="min-h-11 min-w-11"
               aria-label={t('wo.page.refresh')}
-              onClick={reload}
+              onClick={refreshAll}
             >
               <RefreshCw className="size-4" aria-hidden="true" />
             </Button>
@@ -1766,7 +2439,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
             <p className="text-sm text-muted-foreground">{t('wo.page.subtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={reload}>
+            <Button type="button" variant="outline" size="sm" onClick={refreshAll}>
               <RefreshCw className="size-4" aria-hidden="true" />
               {t('wo.page.refresh')}
             </Button>
@@ -1780,42 +2453,68 @@ export function WorkOrdersPage({ token }: { token: string }) {
         </div>
       )}
 
-      {state.kind === 'error' ? (
-        <div className="space-y-3">
-          {toolbar}
-          <LoadStatus state={state} onRetry={reload} />
-        </div>
-      ) : (
-        <>
-          <DataTable
-            caption={t('wo.page.tableCaption')}
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.id}
-            loading={state.kind === 'loading'}
-            loadingText={t('wo.page.loading')}
-            emptyText={hasFilters ? t('wo.page.emptyFiltered') : t('wo.page.empty')}
-            toolbar={toolbar}
-            renderCard={renderCard}
-          />
-          {state.kind === 'ok' && totalCount > PAGE_SIZE && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p role="status" className="text-sm text-muted-foreground tabular-nums">
-                {l(
-                  `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} dari ${totalCount} Work Order`,
-                  `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} of ${totalCount} Work Orders`,
-                )}
-              </p>
-              <Pager
-                offset={offset}
-                pageSize={PAGE_SIZE}
-                total={totalCount}
-                onChange={setOffset}
-              />
+      <Tabs
+        value={activeView}
+        onValueChange={(v) => setActiveView(v as 'list' | 'emergency-report')}
+      >
+        <TabList aria-label={t('wo.view.aria')} className="min-h-11 md:min-h-10">
+          <TabButton value="list" className="min-h-11 self-stretch md:min-h-10">
+            {t('wo.view.list')}
+          </TabButton>
+          <TabButton value="emergency-report" className="min-h-11 self-stretch md:min-h-10">
+            {t('wo.view.emergencyReport')}
+          </TabButton>
+        </TabList>
+
+        <TabPanel value="list" className="space-y-4">
+          {state.kind === 'error' ? (
+            <div className="space-y-3">
+              {toolbar}
+              <LoadStatus state={state} onRetry={reload} />
             </div>
+          ) : (
+            <>
+              <DataTable
+                caption={t('wo.page.tableCaption')}
+                columns={columns}
+                rows={rows}
+                rowKey={(row) => row.id}
+                loading={state.kind === 'loading'}
+                loadingText={t('wo.page.loading')}
+                emptyText={hasFilters ? t('wo.page.emptyFiltered') : t('wo.page.empty')}
+                toolbar={toolbar}
+                renderCard={renderCard}
+              />
+              {state.kind === 'ok' && totalCount > PAGE_SIZE && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p role="status" className="text-sm text-muted-foreground tabular-nums">
+                    {l(
+                      `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} dari ${totalCount} Work Order`,
+                      `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} of ${totalCount} Work Orders`,
+                    )}
+                  </p>
+                  <Pager
+                    offset={offset}
+                    pageSize={PAGE_SIZE}
+                    total={totalCount}
+                    onChange={setOffset}
+                  />
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
+        </TabPanel>
+
+        <TabPanel value="emergency-report">
+          {activeView === 'emergency-report' && (
+            <EmergencyAuditReportTab
+              token={token}
+              refreshTick={reportRefreshTick}
+              onSelectWo={openDetail}
+            />
+          )}
+        </TabPanel>
+      </Tabs>
 
       {canCreate && (
         <WorkOrderFormModal
@@ -1832,7 +2531,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
           editing={editingWo}
           fromWorkRequest={prefillRequest}
           onSaved={(saved) => {
-            reload()
+            refreshAll()
             if (selectedId === saved.id) {
               setSelectedSummary(saved)
               setDetailRefreshKey((n) => n + 1)
@@ -1840,7 +2539,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
           }}
           onConflictReloaded={(fresh) => {
             setEditingWo(fresh)
-            reload()
+            refreshAll()
             if (selectedId === fresh.id) {
               setSelectedSummary(fresh)
               setDetailRefreshKey((n) => n + 1)
@@ -1865,7 +2564,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
           }}
           onChanged={(updated) => {
             setSelectedSummary(updated)
-            reload()
+            refreshAll()
           }}
           onNavigateApproval={handleNavigateApproval}
         />

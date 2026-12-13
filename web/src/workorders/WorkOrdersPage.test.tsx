@@ -6,7 +6,12 @@ import { ToastProvider } from '@/components/ui/toast'
 import { ApiError } from '@/org/api'
 import { PermContext, type PermState } from '@/shell/permState'
 
-import { formatWOStatus, workOrderErrorMessage, type WorkOrderDetail } from './api'
+import {
+  formatRetroactiveStatus,
+  formatWOStatus,
+  workOrderErrorMessage,
+  type WorkOrderDetail,
+} from './api'
 import { WorkOrdersPage } from './WorkOrdersPage'
 
 function mockMatchMedia(matches: boolean) {
@@ -76,6 +81,10 @@ const draftWo: WorkOrderDetail = {
   wo_type: 'MAINTENANCE',
   priority: 'HIGH',
   is_emergency: false,
+  emergency_reason: '',
+  retroactive_approval_status: null,
+  retroactive_submitted_at: null,
+  retroactive_approved_at: null,
   status: 'DRAFT',
   executor_type: 'INTERNAL',
   assigned_employee_id: 'emp-1',
@@ -160,6 +169,10 @@ const inProgressWo: WorkOrderDetail = {
   wo_type: 'REPAIR',
   priority: 'CRITICAL',
   is_emergency: true,
+  emergency_reason: 'Kebocoran pompa utama berisiko menghentikan sistem pendingin.',
+  retroactive_approval_status: 'REQUIRED',
+  retroactive_submitted_at: null,
+  retroactive_approved_at: null,
   status: 'DIKERJAKAN',
   current_approval_request_id: 'apr-1',
   allowed_transitions: ['DITUNDA', 'SELESAI'],
@@ -716,11 +729,228 @@ describe('WorkOrdersPage', () => {
       'vendor_inactive',
       'vendor_wrong_role',
       'approval_already_pending',
+      'retroactive_approval_required',
     ]
     for (const code of codes) {
       const err = new ApiError(409, code, {})
       expect(workOrderErrorMessage(err, 'id')).not.toContain(code)
       expect(workOrderErrorMessage(err, 'en')).not.toContain(code)
     }
+    expect(formatRetroactiveStatus('REQUIRED', 'id')).not.toContain('_')
+    expect(formatRetroactiveStatus('PENDING', 'en')).not.toContain('_')
+  })
+
+  it('validates emergency_reason and creates an emergency WO with Darurat badge', async () => {
+    const createdEmergencyWo: WorkOrderDetail = {
+      ...inProgressWo,
+      id: 'wo-emg-new',
+      wo_no: 'WO-2026-0100',
+      title: 'Perbaikan kebocoran pipa uap',
+      is_emergency: true,
+      emergency_reason: 'Pipa uap bocor dekat panel listrik utama.',
+      retroactive_approval_status: 'REQUIRED',
+      status: 'DIKERJAKAN',
+      version: 1,
+    }
+    let listItems: WorkOrderDetail[] = [draftWo]
+    handlers['GET /api/v1/work-orders'] = () => ({
+      status: 200,
+      body: { items: listItems, total: listItems.length },
+    })
+    handlers['POST /api/v1/work-orders'] = (body) => {
+      const input = body as { is_emergency?: boolean; emergency_reason?: string; title: string }
+      const next = {
+        ...createdEmergencyWo,
+        title: input.title,
+        is_emergency: Boolean(input.is_emergency),
+        emergency_reason: input.emergency_reason ?? '',
+      }
+      listItems = [next, draftWo]
+      return { status: 201, body: next }
+    }
+
+    renderPage()
+    const table = await screen.findByRole('table')
+    await within(table).findByText('WO-2026-0001')
+
+    await userEvent.click(screen.getByRole('button', { name: /Buat Work Order/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Buat Work Order/i })
+
+    await userEvent.click(await within(dialog).findByRole('button', { name: /Genset Perkins 150 kVA/i }))
+    await userEvent.type(
+      within(dialog).getByLabelText(/Judul pekerjaan/i),
+      'Perbaikan kebocoran pipa uap',
+    )
+
+    // Enable Emergency WO toggle
+    const emergencyToggle = within(dialog).getByRole('switch', { name: /Work Order Darurat/i })
+    await userEvent.click(emergencyToggle)
+    expect(within(dialog).getByText('Mode Work Order Darurat')).toBeInTheDocument()
+
+    // Try advancing without emergency_reason
+    await userEvent.click(within(dialog).getByRole('button', { name: /Lanjut ke Rencana/i }))
+    expect(
+      await within(dialog).findByText('Alasan darurat wajib diisi untuk Work Order darurat.'),
+    ).toBeInTheDocument()
+
+    // Fill emergency_reason and complete creation
+    await userEvent.type(
+      within(dialog).getByLabelText(/Alasan darurat/i),
+      'Pipa uap bocor dekat panel listrik utama.',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: /Lanjut ke Rencana/i }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Buat Work Order$/i }))
+
+    await waitFor(() => {
+      const postCall = calls.find((c) => c.method === 'POST' && c.url === '/api/v1/work-orders')
+      expect(postCall).toBeDefined()
+      expect(postCall?.body).toMatchObject({
+        is_emergency: true,
+        emergency_reason: 'Pipa uap bocor dekat panel listrik utama.',
+      })
+    })
+    expect(await screen.findByText('Work Order dibuat')).toBeInTheDocument()
+    const updatedTable = await screen.findByRole('table')
+    expect(await within(updatedTable).findByText('WO-2026-0100')).toBeInTheDocument()
+    expect(within(updatedTable).getByText('Darurat')).toBeInTheDocument()
+  })
+
+  it('shows emergency banner, submits retroactive approval, and disables Tutup WO until approved', async () => {
+    const completedEmergencyWo: WorkOrderDetail = {
+      ...inProgressWo,
+      id: 'wo-emg-done',
+      wo_no: 'WO-2026-0055',
+      status: 'SELESAI',
+      retroactive_approval_status: 'REQUIRED',
+      allowed_transitions: [],
+      version: 6,
+    }
+    handlers['GET /api/v1/work-orders'] = () => ({
+      status: 200,
+      body: { items: [completedEmergencyWo], total: 1 },
+    })
+    handlers['GET /api/v1/work-orders/wo-emg-done'] = () => ({
+      status: 200,
+      body: completedEmergencyWo,
+    })
+    handlers['POST /api/v1/work-orders/wo-emg-done/submit'] = () => ({
+      status: 200,
+      body: {
+        ...completedEmergencyWo,
+        retroactive_approval_status: 'PENDING',
+        retroactive_submitted_at: '2026-05-12T10:30:00Z',
+        version: 7,
+      },
+    })
+
+    renderPage()
+    const table = await screen.findByRole('table')
+    await userEvent.click(await within(table).findByRole('button', { name: 'WO-2026-0055' }))
+    const dialog = await screen.findByRole('dialog', { name: /Detail Work Order/i })
+
+    // Emergency banner & closing gate notice
+    expect(await within(dialog).findByText('Work Order Darurat')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/Kebocoran pompa utama berisiko menghentikan sistem pendingin/i),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getAllByText(
+        /Work Order darurat tidak dapat ditutup sebelum approval retroaktif disetujui/i,
+      ).length,
+    ).toBeGreaterThanOrEqual(1)
+
+    // Tutup WO button is disabled while retroactive status !== APPROVED and linked via aria-describedby
+    const closeBtn = within(dialog).getByRole('button', { name: /Tutup WO/i })
+    expect(closeBtn).toBeDisabled()
+    expect(closeBtn).toHaveAttribute('aria-describedby')
+
+    // Edit Rencana & Ajukan Approval Retroaktif buttons are present
+    expect(within(dialog).getByRole('button', { name: /Edit Rencana/i })).toBeInTheDocument()
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /Ajukan Approval Retroaktif/i }),
+    )
+
+    await waitFor(() => {
+      const submitCall = calls.find(
+        (c) => c.method === 'POST' && c.url === '/api/v1/work-orders/wo-emg-done/submit',
+      )
+      expect(submitCall?.body).toEqual({ version: 6 })
+    })
+    expect(await screen.findByText('Approval retroaktif diajukan')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Menunggu approval retroaktif')).toBeInTheDocument()
+  })
+
+  it('loads Audit WO Darurat tab with KPI cards, per-site breakdown, and emergency WO list', async () => {
+    handlers['GET /api/v1/work-orders/emergency-report'] = () => ({
+      status: 200,
+      body: {
+        summary: {
+          total_emergency: 4,
+          total_all_wo: 20,
+          emergency_ratio_pct: 20.0,
+          required_retroactive: 1,
+          pending_retroactive: 1,
+          approved_retroactive: 2,
+          rejected_retroactive: 0,
+        },
+        by_site: [
+          {
+            site_id: 'site-1',
+            site_name: 'Cabang Surabaya',
+            emergency_count: 3,
+            total_wo_count: 12,
+            emergency_ratio_pct: 25.0,
+            required_retroactive: 1,
+            pending_retroactive: 1,
+            approved_retroactive: 1,
+            rejected_retroactive: 0,
+          },
+          {
+            site_id: 'site-2',
+            site_name: 'Cabang Jakarta',
+            emergency_count: 1,
+            total_wo_count: 8,
+            emergency_ratio_pct: 12.5,
+            required_retroactive: 0,
+            pending_retroactive: 0,
+            approved_retroactive: 1,
+            rejected_retroactive: 0,
+          },
+        ],
+        items: [inProgressWo],
+        total: 1,
+      },
+    })
+
+    renderPage()
+    const listTable = await screen.findByRole('table')
+    await within(listTable).findByText('WO-2026-0001')
+
+    await userEvent.click(screen.getByRole('tab', { name: /Audit WO Darurat/i }))
+
+    await waitFor(() => {
+      expect(
+        calls.some((c) => c.method === 'GET' && c.url.startsWith('/api/v1/work-orders/emergency-report')),
+      ).toBe(true)
+    })
+
+    // KPI cards
+    expect(await screen.findByText('Total WO Darurat')).toBeInTheDocument()
+    expect(screen.getByText('Rasio Darurat')).toBeInTheDocument()
+    expect(screen.getByText('Belum / Menunggu Retroaktif')).toBeInTheDocument()
+    expect(screen.getByText('Disetujui Retroaktif')).toBeInTheDocument()
+    expect(screen.getByText('20%')).toBeInTheDocument()
+
+    // Per-site breakdown
+    const siteSection = screen.getByRole('region', { name: /Ringkasan per Site/i })
+    expect(within(siteSection).getByText('Cabang Surabaya')).toBeInTheDocument()
+    expect(within(siteSection).getByText('Cabang Jakarta')).toBeInTheDocument()
+
+    // Emergency WO list + opening detail modal
+    const emgListSection = screen.getByRole('region', { name: /Daftar WO Darurat/i })
+    const emgTable = within(emgListSection).getByRole('table')
+    expect(within(emgTable).getByText('Perlu approval retroaktif')).toBeInTheDocument()
+    await userEvent.click(within(emgTable).getByRole('button', { name: 'WO-2026-0002' }))
+    expect(await screen.findByRole('dialog', { name: /Detail Work Order/i })).toBeInTheDocument()
   })
 })

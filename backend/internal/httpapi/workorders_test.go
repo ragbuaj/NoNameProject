@@ -24,7 +24,9 @@ type fakeWorkOrders struct {
 	mu                  sync.Mutex
 	err                 error
 	rows                map[uuid.UUID]workorders.WorkOrderDetail
+	report              workorders.EmergencyReport
 	lastFilter          workorders.ListFilter
+	lastReportFilter    workorders.EmergencyReportFilter
 	lastCreate          workorders.CreateInput
 	lastUpdate          workorders.UpdatePlanInput
 	lastTransition      workorders.TransitionInput
@@ -49,36 +51,45 @@ func (f *fakeWorkOrders) Create(_ context.Context, _ authz.Scoped, actor uuid.UU
 	}
 	now := time.Now().UTC()
 	id := uuid.New()
+	initStatus := workorders.StatusDraft
+	var retroStatus *workorders.RetroactiveStatus
+	if in.IsEmergency {
+		initStatus = workorders.StatusDikerjakan
+		rs := workorders.RetroRequired
+		retroStatus = &rs
+	}
 	d := workorders.WorkOrderDetail{
 		WorkOrder: workorders.WorkOrder{
-			ID:                       id,
-			WONo:                     "WO-20260401-ABCD1234",
-			WorkRequestID:            in.WorkRequestID,
-			AssetID:                  in.AssetID,
-			AssetCode:                "AST-001",
-			AssetName:                "Pompa Air",
-			CompanyID:                companyID,
-			SiteID:                   uuid.New(),
-			SiteName:                 "Site Utama",
-			Title:                    in.Title,
-			Description:              in.Description,
-			WOType:                   in.WOType,
-			Priority:                 in.Priority,
-			IsEmergency:              in.IsEmergency,
-			Status:                   workorders.StatusDraft,
-			ExecutorType:             in.ExecutorType,
-			AssignedEmployeeID:       in.AssignedEmployeeID,
-			VendorID:                 in.VendorID,
-			ScheduledStart:           in.ScheduledStart,
-			ScheduledEnd:             in.ScheduledEnd,
-			EstimatedDurationMinutes: in.EstimatedDurationMinutes,
-			EstimatedCost:            in.EstimatedCost,
-			HoldTimeoutHours:         in.HoldTimeoutHours,
-			CreatedBy:                actor,
-			CreatedByName:            "Planner",
-			Version:                  1,
-			CreatedAt:                now,
-			UpdatedAt:                now,
+			ID:                        id,
+			WONo:                      "WO-20260401-ABCD1234",
+			WorkRequestID:             in.WorkRequestID,
+			AssetID:                   in.AssetID,
+			AssetCode:                 "AST-001",
+			AssetName:                 "Pompa Air",
+			CompanyID:                 companyID,
+			SiteID:                    uuid.New(),
+			SiteName:                  "Site Utama",
+			Title:                     in.Title,
+			Description:               in.Description,
+			WOType:                    in.WOType,
+			Priority:                  in.Priority,
+			IsEmergency:               in.IsEmergency,
+			EmergencyReason:           in.EmergencyReason,
+			RetroactiveApprovalStatus: retroStatus,
+			Status:                    initStatus,
+			ExecutorType:              in.ExecutorType,
+			AssignedEmployeeID:        in.AssignedEmployeeID,
+			VendorID:                  in.VendorID,
+			ScheduledStart:            in.ScheduledStart,
+			ScheduledEnd:              in.ScheduledEnd,
+			EstimatedDurationMinutes:  in.EstimatedDurationMinutes,
+			EstimatedCost:             in.EstimatedCost,
+			HoldTimeoutHours:          in.HoldTimeoutHours,
+			CreatedBy:                 actor,
+			CreatedByName:             "Planner",
+			Version:                   1,
+			CreatedAt:                 now,
+			UpdatedAt:                 now,
 		},
 	}
 	for _, t := range in.Tasks {
@@ -135,6 +146,16 @@ func (f *fakeWorkOrders) Get(_ context.Context, _ authz.Scoped, id uuid.UUID) (w
 		return workorders.WorkOrderDetail{}, workorders.ErrNotFound
 	}
 	return d, nil
+}
+
+func (f *fakeWorkOrders) EmergencyReport(_ context.Context, _ authz.Scoped, filter workorders.EmergencyReportFilter) (workorders.EmergencyReport, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReportFilter = filter
+	if f.err != nil {
+		return workorders.EmergencyReport{}, f.err
+	}
+	return f.report, nil
 }
 
 func (f *fakeWorkOrders) UpdatePlan(_ context.Context, _ authz.Scoped, _ uuid.UUID, id uuid.UUID, in workorders.UpdatePlanInput) (workorders.UpdatePlanResult, error) {
@@ -269,9 +290,15 @@ func TestWorkOrdersRBAC(t *testing.T) {
 	creator := tenantGrants(authz.WOCreate)
 	executor := tenantGrants(authz.WOExecute)
 
-	// Reader (wo.read only) can list and get; forbidden on create, patch, submit, transition.
+	// Reader (wo.read only) can list, report, and get; forbidden on create, patch, submit, transition.
 	if rec := serveWorkOrders(t, reader, wo, "GET", "/api/v1/work-orders", ""); rec.Code != http.StatusOK {
 		t.Fatalf("reader GET list = %d, want 200", rec.Code)
+	}
+	if rec := serveWorkOrders(t, reader, wo, "GET", "/api/v1/work-orders/emergency-report", ""); rec.Code != http.StatusOK {
+		t.Fatalf("reader GET emergency-report = %d, want 200", rec.Code)
+	}
+	if rec := serveWorkOrders(t, creator, wo, "GET", "/api/v1/work-orders/emergency-report", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("creator without wo.read GET emergency-report = %d, want 403", rec.Code)
 	}
 	if rec := serveWorkOrders(t, reader, wo, "GET", "/api/v1/work-orders/"+id.String(), ""); rec.Code != http.StatusOK {
 		t.Fatalf("reader GET detail = %d, want 200", rec.Code)
@@ -533,6 +560,7 @@ func TestWorkOrdersErrorMapping(t *testing.T) {
 		{"wr_asset_mismatch", workorders.ErrWorkRequestAssetMismatch, http.StatusConflict, "work_request_asset_mismatch", ""},
 		{"no_approval_rule", workorders.ErrNoApprovalRule, http.StatusConflict, "no_approval_rule", ""},
 		{"approval_escalated", workorders.ErrApprovalEscalated, http.StatusConflict, "approval_escalated", ""},
+		{"retroactive_approval_required", workorders.ErrRetroactiveApprovalRequired, http.StatusConflict, "retroactive_approval_required", ""},
 		{"employee_inactive", workorders.ErrEmployeeInactive, http.StatusConflict, "employee_inactive", ""},
 		{"vendor_inactive", workorders.ErrVendorInactive, http.StatusConflict, "vendor_inactive", ""},
 		{"vendor_wrong_role", workorders.ErrVendorWrongRole, http.StatusConflict, "vendor_wrong_role", ""},
@@ -553,5 +581,169 @@ func TestWorkOrdersErrorMapping(t *testing.T) {
 				t.Errorf("Retry-After = %q, want %q", rec.Header().Get("Retry-After"), tc.retryAfter)
 			}
 		})
+	}
+}
+
+func TestWorkOrdersEmergencyAndReport(t *testing.T) {
+	wo := &fakeWorkOrders{}
+	grants := tenantGrants(authz.WORead, authz.WOCreate)
+	assetID := uuid.New()
+	siteID := uuid.New()
+
+	// Emergency create without emergency_reason -> 422.
+	rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"title": "Perbaikan Darurat Trafo",
+		"wo_type": "REPAIR",
+		"is_emergency": true
+	}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("emergency without reason = %d (%s), want 422", rec.Code, rec.Body.String())
+	}
+	var errResp errorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatal(err)
+	}
+	if errResp.Fields["emergency_reason"] != "required" {
+		t.Errorf("expected emergency_reason=required, got %+v", errResp.Fields)
+	}
+
+	// Normal create with emergency_reason -> 422.
+	rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"title": "Perbaikan Rutin",
+		"wo_type": "REPAIR",
+		"is_emergency": false,
+		"emergency_reason": "Tidak seharusnya diisi"
+	}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("normal with emergency_reason = %d (%s), want 422", rec.Code, rec.Body.String())
+	}
+	errResp = errorResponse{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatal(err)
+	}
+	if errResp.Fields["emergency_reason"] != "forbidden_for_normal" {
+		t.Errorf("expected emergency_reason=forbidden_for_normal, got %+v", errResp.Fields)
+	}
+
+	// Valid emergency create -> 201 DIKERJAKAN + REQUIRED.
+	rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"title": "Perbaikan Darurat Trafo",
+		"wo_type": "REPAIR",
+		"priority": "CRITICAL",
+		"is_emergency": true,
+		"emergency_reason": "Trafo utama overheat, risiko kebakaran"
+	}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("emergency create = %d (%s), want 201", rec.Code, rec.Body.String())
+	}
+	var created workOrderDetailJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.IsEmergency ||
+		created.Status != workorders.StatusDikerjakan ||
+		created.EmergencyReason != "Trafo utama overheat, risiko kebakaran" ||
+		created.RetroactiveApprovalStatus == nil ||
+		*created.RetroactiveApprovalStatus != workorders.RetroRequired {
+		t.Fatalf("unexpected emergency create detail: %+v", created)
+	}
+
+	// List filters is_emergency and retroactive_approval_status.
+	rec = serveWorkOrders(t, grants, wo, "GET", "/api/v1/work-orders?is_emergency=true&retroactive_approval_status=REQUIRED", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list emergency = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if wo.lastFilter.IsEmergency == nil || !*wo.lastFilter.IsEmergency || wo.lastFilter.RetroactiveApprovalStatus != workorders.RetroRequired {
+		t.Errorf("unexpected list filter: %+v", wo.lastFilter)
+	}
+	rec = serveWorkOrders(t, grants, wo, "GET", "/api/v1/work-orders?retroactive_approval_status=BOGUS", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid retroactive_approval_status in list = %d, want 400", rec.Code)
+	}
+
+	// Empty emergency report always serializes empty slices as [].
+	rec = serveWorkOrders(t, grants, wo, "GET", "/api/v1/work-orders/emergency-report", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty emergency report = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"by_site":[]`) || !strings.Contains(rec.Body.String(), `"items":[]`) {
+		t.Errorf("expected empty arrays in report response: %s", rec.Body.String())
+	}
+
+	// Report with full query params and populated data.
+	fromStr := "2026-04-01T00:00:00Z"
+	toStr := "2026-04-30T23:59:59Z"
+	retroPending := workorders.RetroPending
+	wo.report = workorders.EmergencyReport{
+		Summary: workorders.EmergencyReportSummary{
+			TotalEmergency:      2,
+			TotalAllWO:          5,
+			EmergencyRatioPct:   40,
+			RequiredRetroactive: 1,
+			PendingRetroactive:  1,
+		},
+		BySite: []workorders.EmergencySiteSummary{
+			{
+				SiteID:              siteID,
+				SiteName:            "Site Utama",
+				EmergencyCount:      2,
+				TotalWOCount:        5,
+				EmergencyRatioPct:   40,
+				RequiredRetroactive: 1,
+				PendingRetroactive:  1,
+			},
+		},
+		Items: []workorders.WorkOrder{
+			{
+				ID:                        uuid.New(),
+				WONo:                      "WO-20260401-EMG00001",
+				AssetID:                   assetID,
+				CompanyID:                 companyID,
+				SiteID:                    siteID,
+				SiteName:                  "Site Utama",
+				Title:                     "Perbaikan Darurat",
+				WOType:                    workorders.TypeRepair,
+				Priority:                  workorders.PriorityCritical,
+				IsEmergency:               true,
+				EmergencyReason:           "Kebocoran pipa utama",
+				RetroactiveApprovalStatus: &retroPending,
+				Status:                    workorders.StatusDikerjakan,
+				ExecutorType:              workorders.ExecutorInternal,
+				EstimatedCost:             "150000.00",
+				HoldTimeoutHours:          48,
+				Version:                   2,
+			},
+		},
+		Total: 1,
+	}
+	rec = serveWorkOrders(t, grants, wo, "GET",
+		"/api/v1/work-orders/emergency-report?site_id="+siteID.String()+
+			"&from="+fromStr+"&to="+toStr+"&retroactive_approval_status=PENDING&limit=10&offset=5", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("emergency report = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if wo.lastReportFilter.SiteID != siteID ||
+		wo.lastReportFilter.From == nil || wo.lastReportFilter.To == nil ||
+		wo.lastReportFilter.RetroactiveApprovalStatus != workorders.RetroPending ||
+		wo.lastReportFilter.Limit != 10 || wo.lastReportFilter.Offset != 5 {
+		t.Errorf("unexpected report filter: %+v", wo.lastReportFilter)
+	}
+	var repResp emergencyReportJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &repResp); err != nil {
+		t.Fatal(err)
+	}
+	if repResp.Summary.TotalEmergency != 2 || repResp.Summary.EmergencyRatioPct != 40 ||
+		len(repResp.BySite) != 1 || len(repResp.Items) != 1 || repResp.Total != 1 {
+		t.Fatalf("unexpected report response: %+v", repResp)
+	}
+
+	// Invalid report query params -> 400.
+	rec = serveWorkOrders(t, grants, wo, "GET",
+		"/api/v1/work-orders/emergency-report?from=2026-04-30T00:00:00Z&to=2026-04-01T00:00:00Z&retroactive_approval_status=BAD", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid report query = %d, want 400", rec.Code)
 	}
 }

@@ -53,3 +53,23 @@ func AllowedTransitions(from Status) []Status {
 	copy(out, next)
 	return out
 }
+
+// RetroactiveStatus is the retroactive approval state for emergency work orders.
+type RetroactiveStatus string
+
+const (
+	RetroRequired RetroactiveStatus = "REQUIRED"
+	RetroPending  RetroactiveStatus = "PENDING"
+	RetroApproved RetroactiveStatus = "APPROVED"
+	RetroRejected RetroactiveStatus = "REJECTED"
+)
+
+// Valid reports whether r is a known retroactive approval status.
+func (r RetroactiveStatus) Valid() bool {
+	switch r {
+	case RetroRequired, RetroPending, RetroApproved, RetroRejected:
+		return true
+	default:
+		return false
+	}
+}
