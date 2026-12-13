@@ -121,14 +121,14 @@ func (in SetupInput) Validate() FieldErrors {
 // OnboardTenantInput holds the parameters for platform-level atomic tenant
 // creation (cmd/migrate onboard or Go callers).
 type OnboardTenantInput struct {
-	TenantID        uuid.UUID // optional; generated if uuid.Nil
-	Slug            string
-	Name            string
-	Setup           SetupInput
-	AdminIssuer     string
-	AdminSubject    string
-	AdminEmail      string
-	AdminName       string
+	TenantID     uuid.UUID // optional; generated if uuid.Nil
+	Slug         string
+	Name         string
+	Setup        SetupInput
+	AdminIssuer  string
+	AdminSubject string
+	AdminEmail   string
+	AdminName    string
 }
 
 // Normalize trims whitespace and lowercases slug/email.

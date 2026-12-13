@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	lockTimeout       = "5s"
-	invitationTTL     = 7 * 24 * time.Hour
-	statusPending     = "pending"
-	statusRevoked     = "revoked"
+	lockTimeout   = "5s"
+	invitationTTL = 7 * 24 * time.Hour
+	statusPending = "pending"
+	statusRevoked = "revoked"
 )
 
 // Status summarizes the tenant's onboarding readiness.

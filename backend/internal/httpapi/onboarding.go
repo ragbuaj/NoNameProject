@@ -62,12 +62,12 @@ type onboardingStatusJSON struct {
 }
 
 type setupBody struct {
-	CompanyCode    *string `json:"company_code"`
-	CompanyName    *string `json:"company_name"`
-	SiteCode       *string `json:"site_code"`
-	SiteName       *string `json:"site_name"`
-	DepartmentCode *string `json:"department_code"`
-	DepartmentName *string `json:"department_name"`
+	CompanyCode     *string `json:"company_code"`
+	CompanyName     *string `json:"company_name"`
+	SiteCode        *string `json:"site_code"`
+	SiteName        *string `json:"site_name"`
+	DepartmentCode  *string `json:"department_code"`
+	DepartmentName  *string `json:"department_name"`
 	AssetCodeFormat *struct {
 		Format  *string `json:"format"`
 		NoWidth *int    `json:"no_width"`

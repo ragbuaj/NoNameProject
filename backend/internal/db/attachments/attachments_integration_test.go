@@ -38,6 +38,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/imports"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/meters"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/onboarding"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
@@ -592,7 +593,7 @@ func router(w world, grants authz.Grants) http.Handler {
 	return httpapi.NewRouter(pinger{}, auth.Middleware(verifier{w.id}, resolver{w.actor}, quiet),
 		organization.NewStore(appDB), fixedAccess{grants: grants}, employees.NewStore(appDB), categories.NewStore(appDB),
 		locations.NewStore(appDB), vendors.NewStore(appDB), tenantconfig.NewStore(appDB), assets.NewStore(appDB),
-		attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), files, nil), nil, files, "https://app.test", quiet)
+		attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), files, nil), onboarding.NewStore(appDB, nil, nil, ""), files, "https://app.test", quiet)
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
