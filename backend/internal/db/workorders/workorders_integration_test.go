@@ -886,14 +886,14 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 		t.Fatalf("unexpected report items: total=%d len=%d", rep.Total, len(rep.Items))
 	}
 
-	// Filtered report by retroactive_approval_status = PENDING.
-	repPending, err := woStore.EmergencyReport(ctx, readScopeAll, workorders.EmergencyReportFilter{
-		RetroactiveApprovalStatus: workorders.RetroPending,
+	// Filtered report by retroactive_approval_status = APPROVED.
+	repApproved, err := woStore.EmergencyReport(ctx, readScopeAll, workorders.EmergencyReportFilter{
+		RetroactiveApprovalStatus: workorders.RetroApproved,
 	})
 	if err != nil {
-		t.Fatalf("EmergencyReport PENDING: %v", err)
+		t.Fatalf("EmergencyReport APPROVED: %v", err)
 	}
-	if repPending.Total != 1 || len(repPending.Items) != 1 || repPending.Items[0].ID != emgSelf.ID {
-		t.Fatalf("unexpected filtered report items: total=%d items=%+v", repPending.Total, repPending.Items)
+	if repApproved.Total != 1 || len(repApproved.Items) != 1 || repApproved.Items[0].ID != emg.ID {
+		t.Fatalf("unexpected filtered report items: total=%d items=%+v", repApproved.Total, repApproved.Items)
 	}
 }
