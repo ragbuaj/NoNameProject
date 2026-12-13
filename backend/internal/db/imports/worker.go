@@ -85,11 +85,16 @@ func (w *applyWorker) Work(ctx context.Context, job *river.Job[ApplyArgs]) error
 	return err
 }
 
-// Workers registers the import jobs.
-func Workers(runner *Runner) *river.Workers {
-	w := river.NewWorkers()
+// RegisterWorkers registers the import jobs onto a shared River registry.
+func RegisterWorkers(w *river.Workers, runner *Runner) {
 	river.AddWorker(w, &validateWorker{runner: runner})
 	river.AddWorker(w, &applyWorker{runner: runner})
+}
+
+// Workers registers the import jobs on a new registry.
+func Workers(runner *Runner) *river.Workers {
+	w := river.NewWorkers()
+	RegisterWorkers(w, runner)
 	return w
 }
 
