@@ -197,4 +197,74 @@ func TestOnboardingInvitations(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"revoked"`) {
 		t.Fatalf("revoke = %d: %s", rec.Code, rec.Body.String())
 	}
+
+	// Error mappings: already_onboarded, last_admin, identity_unavailable, busy with Retry-After
+	errCases := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		err        error
+		wantStatus int
+		wantCode   string
+		wantRetry  string
+	}{
+		{
+			name:       "already_onboarded",
+			method:     http.MethodPost,
+			path:       "/api/v1/onboarding/setup",
+			body:       `{"company_code":"PTMJ","company_name":"PT Maju Jaya","site_code":"HQ","site_name":"Kantor Pusat"}`,
+			err:        onboarding.ErrAlreadyOnboarded,
+			wantStatus: http.StatusConflict,
+			wantCode:   "already_onboarded",
+		},
+		{
+			name:       "last_admin",
+			method:     http.MethodPost,
+			path:       "/api/v1/invitations/" + invID.String() + "/revoke",
+			err:        access.ErrLastAdmin,
+			wantStatus: http.StatusConflict,
+			wantCode:   "last_admin",
+		},
+		{
+			name:       "identity_unavailable",
+			method:     http.MethodPost,
+			path:       "/api/v1/invitations",
+			body:       body,
+			err:        onboarding.ErrIdentityUnavailable,
+			wantStatus: http.StatusBadGateway,
+			wantCode:   "identity_unavailable",
+		},
+		{
+			name:       "busy",
+			method:     http.MethodPost,
+			path:       "/api/v1/invitations",
+			body:       body,
+			err:        onboarding.ErrBusy,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "busy",
+			wantRetry:  "1",
+		},
+	}
+	hAll := onboardingRouter(tenantGrants(authz.TenantSettingsManage, authz.OrgManage, authz.UserManage, authz.RoleManage), ob)
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ob.err = tc.err
+			var r *http.Request
+			if tc.body != "" {
+				r = httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
+			} else {
+				r = httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+			}
+			r.Header.Set("Authorization", "Bearer tok")
+			w := httptest.NewRecorder()
+			hAll.ServeHTTP(w, r)
+			if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), `"`+tc.wantCode+`"`) {
+				t.Fatalf("got %d %s, want %d %q", w.Code, w.Body.String(), tc.wantStatus, tc.wantCode)
+			}
+			if tc.wantRetry != "" && w.Header().Get("Retry-After") != tc.wantRetry {
+				t.Errorf("Retry-After = %q, want %q", w.Header().Get("Retry-After"), tc.wantRetry)
+			}
+		})
+	}
 }

@@ -3,7 +3,7 @@
 
 import type { DepartmentMode, ScopeType } from '@/access/api'
 import type { Locale } from '@/i18n'
-import { ApiError, call, errorMessage } from '@/org/api'
+import { ApiError, call } from '@/org/api'
 
 export interface AssetCodeFormatInfo {
   format: string
@@ -114,6 +114,32 @@ export function onboardingErrorMessage(err: unknown, locale: Locale = 'id'): str
     switch (err.code) {
       case 'code_taken':
         return en ? 'This code is already used in this tenant.' : 'Kode ini sudah dipakai di tenant ini.'
+      case 'duplicate':
+        return en ? 'A record with this value already exists.' : 'Data dengan nilai ini sudah ada.'
+      case 'busy':
+        return en
+          ? 'Another operation is in progress. Please try again shortly.'
+          : 'Sedang ada perubahan lain yang berlangsung. Coba lagi sebentar.'
+      case 'already_onboarded':
+        return en
+          ? 'This tenant has already completed initial onboarding.'
+          : 'Tenant ini sudah menyelesaikan onboarding awal.'
+      case 'last_admin':
+        return en
+          ? 'Cannot remove or revoke the last tenant administrator.'
+          : 'Tidak dapat menghapus atau mencabut administrator terakhir di tenant ini.'
+      case 'validation_failed':
+        return en ? 'Please review the highlighted fields.' : 'Periksa kembali isian yang ditandai.'
+      case 'forbidden':
+        return en
+          ? 'You do not have permission to perform this action.'
+          : 'Anda tidak memiliki izin untuk tindakan ini.'
+      case 'not_found':
+        return en ? 'The requested record was not found.' : 'Data tidak ditemukan.'
+      case 'version_conflict':
+        return en
+          ? 'This record was modified by someone else. Reload and try again.'
+          : 'Data ini sudah diubah orang lain. Muat ulang lalu coba lagi.'
       case 'already_invited':
         return en
           ? 'There is already a pending invitation for this email.'
@@ -143,10 +169,20 @@ export function onboardingErrorMessage(err: unknown, locale: Locale = 'id'): str
           ? 'Keycloak identity service is currently unreachable.'
           : 'Layanan identitas Keycloak sedang tidak dapat dijangkau.'
       default:
-        return errorMessage(err)
+        if (err.status === 401) {
+          return en ? 'Your session has expired. Please sign in again.' : 'Sesi tidak berlaku. Silakan masuk lagi.'
+        }
+        if (err.status === 403) {
+          return en
+            ? 'You do not have permission to perform this action.'
+            : 'Anda tidak memiliki izin untuk tindakan ini.'
+        }
+        return en
+          ? 'A server error occurred. Please try again later.'
+          : 'Terjadi kesalahan di server. Coba lagi nanti.'
     }
   }
-  return errorMessage(err)
+  return en ? 'Unable to reach the server. Please try again.' : 'Backend tidak terhubung. Coba lagi.'
 }
 
 export function onboardingFieldMessage(code: string, locale: Locale = 'id'): string {
@@ -164,6 +200,8 @@ export function onboardingFieldMessage(code: string, locale: Locale = 'id'): str
       return en ? 'Contains unsupported characters.' : 'Mengandung karakter yang tidak didukung.'
     case 'too_long':
       return en ? 'Too long.' : 'Terlalu panjang.'
+    case 'code_too_long':
+      return en ? 'Code is too long.' : 'Kode terlalu panjang.'
     case 'out_of_range':
       return en ? 'Value must be between 1 and 10.' : 'Nilai harus antara 1 dan 10.'
     case 'number_required':
@@ -178,7 +216,16 @@ export function onboardingFieldMessage(code: string, locale: Locale = 'id'): str
       return en ? 'Selected record was not found.' : 'Data yang dipilih tidak ditemukan.'
     case 'needs_company_scope':
       return en ? 'Department filter requires company or site scope.' : 'Filter departemen butuh cakupan perusahaan atau site.'
+    case 'invalid_id':
+      return en ? 'Invalid identifier.' : 'ID tidak valid.'
+    case 'invalid':
+      return en ? 'Invalid value.' : 'Isian tidak valid.'
+    case 'not_allowed':
+      return en ? 'This value is not allowed.' : 'Nilai ini tidak diizinkan.'
+    case 'taken':
+    case 'code_taken':
+      return en ? 'This code is already in use.' : 'Kode ini sudah dipakai.'
     default:
-      return code
+      return en ? 'Invalid value.' : 'Isian tidak valid.'
   }
 }

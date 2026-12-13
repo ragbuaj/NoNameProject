@@ -35,6 +35,8 @@ var (
 	ErrEmailTaken = errors.New("onboarding: email already registered in identity provider")
 	// ErrNotPending indicates an invitation can no longer be revoked.
 	ErrNotPending = errors.New("onboarding: invitation is not pending")
+	// ErrAlreadyOnboarded indicates the tenant already completed initial setup.
+	ErrAlreadyOnboarded = errors.New("onboarding: tenant already onboarded")
 	// ErrIdentityNotConfigured indicates Keycloak Admin credentials are not configured.
 	ErrIdentityNotConfigured = errors.New("onboarding: identity admin is not configured")
 	// ErrIdentityUnavailable indicates Keycloak could not be reached.

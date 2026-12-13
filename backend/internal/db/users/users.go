@@ -143,6 +143,12 @@ func touch(ctx context.Context, tx db.Tx, r loginRow, email, name string) error 
 		if _, err := tx.Exec(ctx, `UPDATE public.users SET last_login_at = now() WHERE id = $1`, r.user.ID); err != nil {
 			return fmt.Errorf("users: record login: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE public.onboarding_invitations
+			   SET status = 'accepted', accepted_at = now(), updated_at = now()
+			 WHERE invited_user_id = $1 AND status = 'pending'`, r.user.ID); err != nil {
+			return fmt.Errorf("users: accept invitation: %w", err)
+		}
 	}
 	return nil
 }

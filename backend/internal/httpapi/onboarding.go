@@ -347,19 +347,26 @@ func (h onboardingHandlers) fail(w http.ResponseWriter, r *http.Request, err err
 		writeErr(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, onboarding.ErrCodeTaken):
 		writeErr(w, http.StatusConflict, "code_taken")
+	case errors.Is(err, onboarding.ErrAlreadyOnboarded):
+		writeErr(w, http.StatusConflict, "already_onboarded")
 	case errors.Is(err, onboarding.ErrAlreadyInvited):
 		writeErr(w, http.StatusConflict, "already_invited")
 	case errors.Is(err, onboarding.ErrEmailTaken):
 		writeErr(w, http.StatusConflict, "email_taken")
 	case errors.Is(err, onboarding.ErrNotPending):
 		writeErr(w, http.StatusConflict, "not_pending")
+	case errors.Is(err, access.ErrLastAdmin):
+		writeErr(w, http.StatusConflict, "last_admin")
 	case errors.Is(err, access.ErrDuplicate):
 		writeErr(w, http.StatusConflict, "duplicate")
 	case errors.Is(err, onboarding.ErrIdentityNotConfigured):
 		writeErr(w, http.StatusServiceUnavailable, "identity_admin_unconfigured")
 	case errors.Is(err, onboarding.ErrIdentityUnavailable):
+		h.log.ErrorContext(r.Context(), "identity provider unavailable",
+			slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Any("error", err))
 		writeErr(w, http.StatusBadGateway, "identity_unavailable")
 	case errors.Is(err, onboarding.ErrBusy), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		w.Header().Set("Retry-After", "1")
 		writeErr(w, http.StatusServiceUnavailable, "busy")
 	default:
 		h.log.ErrorContext(r.Context(), "onboarding handler failed",

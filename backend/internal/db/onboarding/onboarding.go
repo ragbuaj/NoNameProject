@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +25,7 @@ const (
 	invitationTTL = 7 * 24 * time.Hour
 	statusPending = "pending"
 	statusRevoked = "revoked"
+	statusExpired = "expired"
 )
 
 // Status summarizes the tenant's onboarding readiness.
@@ -171,6 +174,16 @@ func (s *Store) CompleteSetup(ctx context.Context, actor uuid.UUID, in SetupInpu
 			return ErrForbidden
 		}
 
+		var companyCount, siteCount int
+		if err := tx.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM public.companies), (SELECT count(*) FROM public.sites)`,
+		).Scan(&companyCount, &siteCount); err != nil {
+			return err
+		}
+		if companyCount > 0 && siteCount > 0 {
+			return ErrAlreadyOnboarded
+		}
+
 		// 1. Insert initial company.
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.companies (code, name, is_active)
@@ -238,7 +251,7 @@ func (s *Store) CompleteSetup(ctx context.Context, actor uuid.UUID, in SetupInpu
 		})
 	})
 	if err != nil {
-		if errors.Is(err, ErrForbidden) {
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrAlreadyOnboarded) {
 			return SetupResult{}, err
 		}
 		return SetupResult{}, mapPGError(err, "complete setup")
@@ -319,6 +332,7 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 
 	// Phase 1: pre-check permissions, anti-escalation, scope validity, and duplicates
 	// before making any external call to Keycloak.
+	var expiredSubjects []string
 	err = s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		g, err := access.LoadGrants(ctx, tx, actor)
 		if err != nil {
@@ -331,6 +345,54 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 		if _, err := access.CheckAssignmentTx(ctx, tx, g, in.RoleID, in.Scope); err != nil {
 			return err
 		}
+		// Auto-expire stale pending invitations so expired addresses can be re-invited.
+		expRows, err := tx.Query(ctx, `
+			UPDATE public.onboarding_invitations
+			   SET status = $1, updated_at = now()
+			 WHERE email = $2 AND status = 'pending' AND expires_at <= now()
+			RETURNING invited_user_id, idp_subject`,
+			statusExpired, in.Email)
+		if err != nil {
+			return err
+		}
+		type expiredRow struct {
+			userID  *uuid.UUID
+			subject *string
+		}
+		expired, err := pgx.CollectRows(expRows, func(r pgx.CollectableRow) (expiredRow, error) {
+			var er expiredRow
+			err := r.Scan(&er.userID, &er.subject)
+			return er, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, er := range expired {
+			if er.userID == nil {
+				continue
+			}
+			var loggedIn bool
+			if err := tx.QueryRow(ctx, `
+				SELECT last_login_at IS NOT NULL FROM public.users WHERE id = $1`, *er.userID,
+			).Scan(&loggedIn); err != nil && !errors.Is(err, db.ErrNoRows) {
+				return err
+			}
+			if loggedIn {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM public.user_role_assignments WHERE user_id = $1`, *er.userID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.users
+				   SET status = 'disabled', updated_at = now()
+				 WHERE id = $1 AND last_login_at IS NULL`, *er.userID); err != nil {
+				return err
+			}
+			if er.subject != nil && *er.subject != "" {
+				expiredSubjects = append(expiredSubjects, *er.subject)
+			}
+		}
 		var dup bool
 		if err := tx.QueryRow(ctx, `
 			SELECT EXISTS (
@@ -342,18 +404,41 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 		if dup {
 			return ErrAlreadyInvited
 		}
+		var existingUser bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM public.users
+				 WHERE lower(email) = $1 AND status = 'active'
+			)`, in.Email).Scan(&existingUser); err != nil {
+			return err
+		}
+		if existingUser {
+			return ErrEmailTaken
+		}
 		return nil
 	})
 	if err != nil {
 		return Invitation{}, translateAccessOrPGError(err, "precheck invite")
 	}
+	for _, sub := range expiredSubjects {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		if delErr := s.idpAdmin.DeleteUser(cleanupCtx, sub); delErr != nil {
+			slog.WarnContext(ctx, "onboarding: failed to delete expired idp user before re-invite",
+				slog.String("subject", sub), slog.Any("error", delErr))
+		}
+		cancel()
+	}
 
 	// Phase 2: provision account in Keycloak outside any DB transaction.
+	redirectURI := ""
+	if base := strings.TrimRight(strings.TrimSpace(s.webBaseURL), "/"); base != "" {
+		redirectURI = base + "/auth/callback"
+	}
 	created, err := s.idpAdmin.CreateUser(ctx, idp.CreateUserInput{
 		TenantID:    tid,
 		Email:       in.Email,
 		DisplayName: in.DisplayName,
-		RedirectURI: s.webBaseURL,
+		RedirectURI: redirectURI,
 	})
 	if err != nil {
 		switch {
@@ -432,17 +517,25 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 		return err
 	})
 	if err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if delErr := s.idpAdmin.DeleteUser(cleanupCtx, created.Subject); delErr != nil {
+			slog.WarnContext(ctx, "onboarding: failed to delete orphan idp user after db failure",
+				slog.String("subject", created.Subject), slog.Any("error", delErr))
+		}
 		return Invitation{}, translateAccessOrPGError(err, "invite user")
 	}
 	s.resolver.InvalidateTenant(tid)
 	return inv, nil
 }
 
-// RevokeInvitation revokes a pending invitation and disables the pre-created
-// user account if they have never signed in.
+// RevokeInvitation revokes a pending invitation, removes pre-created role
+// assignments, disables the pre-created user account if they have never signed
+// in, and best-effort deletes the unaccepted Keycloak account after commit.
 func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invitation, error) {
 	var tid tenant.ID
 	var inv Invitation
+	var idpSubject string
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
 		var err error
 		tid, err = tenant.FromContext(ctx)
@@ -456,15 +549,29 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 		if err != nil {
 			return err
 		}
-		if !g.HasTenantWide(authz.UserManage, authz.DataScopeAll) {
+		if !g.HasTenantWide(authz.UserManage, authz.DataScopeAll) ||
+			!g.HasTenantWide(authz.RoleManage, authz.DataScopeAll) {
 			return ErrForbidden
 		}
 
-		var curStatus string
-		var invitedUserID *uuid.UUID
+		var (
+			curStatus           string
+			roleID              uuid.UUID
+			scopeType, deptMode string
+			company, site, dept *uuid.UUID
+			includeDesc         bool
+			invitedUserID       *uuid.UUID
+			subject             *string
+		)
 		err = tx.QueryRow(ctx, `
-			SELECT status, invited_user_id FROM public.onboarding_invitations WHERE id = $1 FOR UPDATE`, id,
-		).Scan(&curStatus, &invitedUserID)
+			SELECT status, role_id, scope_type, company_id, site_id,
+			       include_descendants, department_mode, department_id,
+			       invited_user_id, idp_subject
+			  FROM public.onboarding_invitations
+			 WHERE id = $1
+			   FOR UPDATE`, id,
+		).Scan(&curStatus, &roleID, &scopeType, &company, &site,
+			&includeDesc, &deptMode, &dept, &invitedUserID, &subject)
 		if errors.Is(err, db.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -475,6 +582,30 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 			return ErrNotPending
 		}
 
+		invScope := authz.Scope{
+			Type:               authz.ScopeType(scopeType),
+			CompanyID:          derefUUID(company),
+			SiteID:             derefUUID(site),
+			IncludeDescendants: includeDesc,
+			DepartmentMode:     authz.DepartmentMode(deptMode),
+			DepartmentID:       derefUUID(dept),
+		}
+		if _, err := access.CheckAssignmentTx(ctx, tx, g, roleID, invScope); err != nil {
+			return err
+		}
+
+		if invitedUserID != nil {
+			var loggedIn bool
+			if err := tx.QueryRow(ctx, `
+				SELECT last_login_at IS NOT NULL FROM public.users WHERE id = $1`, *invitedUserID,
+			).Scan(&loggedIn); err != nil && !errors.Is(err, db.ErrNoRows) {
+				return err
+			}
+			if loggedIn {
+				return ErrNotPending
+			}
+		}
+
 		if _, err := tx.Exec(ctx, `
 			UPDATE public.onboarding_invitations
 			   SET status = $1, revoked_at = now(), revoked_by = $2, updated_at = now()
@@ -482,14 +613,21 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 			return err
 		}
 
-		// Disable the pre-created user if they never logged in.
+		// Remove pre-created role assignments and disable the unaccepted user.
 		if invitedUserID != nil {
+			if _, err := tx.Exec(ctx, `
+				DELETE FROM public.user_role_assignments WHERE user_id = $1`, *invitedUserID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE public.users
 				   SET status = 'disabled', updated_at = now()
 				 WHERE id = $1 AND last_login_at IS NULL`, *invitedUserID); err != nil {
 				return err
 			}
+		}
+		if subject != nil {
+			idpSubject = *subject
 		}
 
 		auditData := map[string]any{"status": statusRevoked}
@@ -513,6 +651,14 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 		return Invitation{}, translateAccessOrPGError(err, "revoke invitation")
 	}
 	s.resolver.InvalidateTenant(tid)
+	if s.idpAdmin != nil && s.idpAdmin.Configured() && idpSubject != "" {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if delErr := s.idpAdmin.DeleteUser(cleanupCtx, idpSubject); delErr != nil {
+			slog.WarnContext(ctx, "onboarding: failed to delete revoked idp user",
+				slog.String("subject", idpSubject), slog.Any("error", delErr))
+		}
+	}
 	return inv, nil
 }
 
@@ -521,6 +667,8 @@ func translateAccessOrPGError(err error, op string) error {
 	case errors.Is(err, ErrForbidden),
 		errors.Is(err, ErrNotFound),
 		errors.Is(err, ErrAlreadyInvited),
+		errors.Is(err, ErrEmailTaken),
+		errors.Is(err, ErrAlreadyOnboarded),
 		errors.Is(err, ErrNotPending),
 		errors.Is(err, access.ErrEscalation),
 		errors.Is(err, access.ErrSensitiveScope),

@@ -9,6 +9,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -36,6 +37,15 @@ func (Secret) String() string { return "[redacted]" }
 
 // GoString masks the value for %#v.
 func (Secret) GoString() string { return "[redacted]" }
+
+// MarshalText masks the value for encoding.TextMarshaler callers.
+func (Secret) MarshalText() ([]byte, error) { return []byte("[redacted]"), nil }
+
+// MarshalJSON masks the value so json.Marshal never leaks secrets.
+func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
+
+// LogValue masks the value for slog handlers (including slog.JSONHandler).
+func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
 // Reveal returns the raw value. Call it only where the secret is used.
 func (s Secret) Reveal() string { return string(s) }

@@ -116,6 +116,7 @@ func run() error {
 		IssuerURL:    cfg.Auth.IssuerURL,
 		ClientID:     cfg.Auth.Admin.ClientID,
 		ClientSecret: cfg.Auth.Admin.ClientSecret,
+		Logger:       log,
 	})
 	onboardingStore := onboarding.NewStore(database, resolver, idpAdmin, cfg.WebBaseURL)
 

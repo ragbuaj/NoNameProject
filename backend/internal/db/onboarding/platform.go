@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
 )
@@ -178,6 +179,27 @@ func mapPGError(err error, op string) error {
 			return ErrCodeTaken
 		case pg.ConstraintName == "onboarding_invitations_pending_email_key":
 			return ErrAlreadyInvited
+		case pg.ConstraintName == "users_idp_key":
+			return ErrEmailTaken
+		case pg.ConstraintName == "tenant_needs_admin":
+			return access.ErrLastAdmin
+		case pg.ConstraintName == "sensitive_needs_tenant_scope":
+			return access.ErrSensitiveScope
+		case pg.ConstraintName == "ura_assignment_key":
+			return access.ErrDuplicate
+		case pg.ConstraintName == "ura_user_fk":
+			return &ValidationError{Fields: FieldErrors{"user_id": "not_found"}}
+		case pg.ConstraintName == "ura_role_fk",
+			pg.ConstraintName == "onboarding_invitations_role_fk":
+			return &ValidationError{Fields: FieldErrors{"role_id": "not_found"}}
+		case pg.ConstraintName == "ura_company_fk",
+			pg.ConstraintName == "ura_site_fk",
+			pg.ConstraintName == "onboarding_invitations_company_fk",
+			pg.ConstraintName == "onboarding_invitations_site_fk":
+			return &ValidationError{Fields: FieldErrors{"scope_id": "not_found"}}
+		case pg.ConstraintName == "ura_department_fk",
+			pg.ConstraintName == "onboarding_invitations_department_fk":
+			return &ValidationError{Fields: FieldErrors{"department_id": "not_found"}}
 		case pg.Code == "55P03" || pg.Code == "40P01":
 			return fmt.Errorf("%w: %w", ErrBusy, err)
 		}

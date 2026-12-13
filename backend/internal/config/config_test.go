@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"strings"
 	"testing"
@@ -221,6 +224,32 @@ func TestSecret_NeverPrinted(t *testing.T) {
 		if strings.Contains(out, "s3cret-value") {
 			t.Errorf("format %s leaked the password: %s", format, out)
 		}
+	}
+
+	rawJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("json.Marshal(cfg) error = %v", err)
+	}
+	if strings.Contains(string(rawJSON), "s3cret-value") || strings.Contains(string(rawJSON), "dev-secret-value") {
+		t.Errorf("json.Marshal leaked secret: %s", rawJSON)
+	}
+	if !strings.Contains(string(rawJSON), `"[redacted]"`) {
+		t.Errorf("json.Marshal missing [redacted]: %s", rawJSON)
+	}
+
+	textBytes, err := cfg.DB.Password.MarshalText()
+	if err != nil || string(textBytes) != "[redacted]" {
+		t.Errorf("MarshalText = %q, %v; want [redacted]", textBytes, err)
+	}
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+	logger.Info("config loaded", slog.Any("password", cfg.DB.Password), slog.Any("cfg", cfg))
+	if strings.Contains(logBuf.String(), "s3cret-value") || strings.Contains(logBuf.String(), "dev-secret-value") {
+		t.Errorf("slog.JSONHandler leaked secret: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), `[redacted]`) {
+		t.Errorf("slog.JSONHandler missing [redacted]: %s", logBuf.String())
 	}
 }
 
