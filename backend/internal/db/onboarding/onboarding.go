@@ -334,6 +334,9 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 	// before making any external call to Keycloak.
 	var expiredSubjects []string
 	err = s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT public.lock_tenant_authz($1::uuid)`, tid.String()); err != nil {
+			return err
+		}
 		g, err := access.LoadGrants(ctx, tx, actor)
 		if err != nil {
 			return err
@@ -595,13 +598,13 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 		}
 
 		if invitedUserID != nil {
-			var loggedIn bool
+			var lastLogin *time.Time
 			if err := tx.QueryRow(ctx, `
-				SELECT last_login_at IS NOT NULL FROM public.users WHERE id = $1`, *invitedUserID,
-			).Scan(&loggedIn); err != nil && !errors.Is(err, db.ErrNoRows) {
+				SELECT last_login_at FROM public.users WHERE id = $1 FOR UPDATE`, *invitedUserID,
+			).Scan(&lastLogin); err != nil && !errors.Is(err, db.ErrNoRows) {
 				return err
 			}
-			if loggedIn {
+			if lastLogin != nil {
 				return ErrNotPending
 			}
 		}
@@ -619,11 +622,15 @@ func (s *Store) RevokeInvitation(ctx context.Context, actor, id uuid.UUID) (Invi
 				DELETE FROM public.user_role_assignments WHERE user_id = $1`, *invitedUserID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `
+			tag, err := tx.Exec(ctx, `
 				UPDATE public.users
 				   SET status = 'disabled', updated_at = now()
-				 WHERE id = $1 AND last_login_at IS NULL`, *invitedUserID); err != nil {
+				 WHERE id = $1 AND last_login_at IS NULL`, *invitedUserID)
+			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrNotPending
 			}
 		}
 		if subject != nil {

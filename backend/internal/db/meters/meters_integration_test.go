@@ -97,13 +97,11 @@ func cleanup() {
 			// History cannot be deleted, not even by the owner: a test tenant
 			// is the one place where the guards are lifted, for this transaction.
 			for _, sql := range []string{
+				`ALTER TABLE public.meter_readings DISABLE TRIGGER meter_readings_append_only`,
+				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
 				`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
-				`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
-				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
-				`ALTER TABLE public.meter_readings DISABLE TRIGGER meter_readings_append_only`,
 				`DELETE FROM public.meter_readings WHERE tenant_id = public.current_tenant_id()`,
-				`ALTER TABLE public.meter_readings ENABLE TRIGGER meter_readings_append_only`,
 				`UPDATE public.users SET employee_id = NULL WHERE tenant_id = public.current_tenant_id()`,
 			} {
 				if _, err := tx.Exec(ctx, sql); err != nil {
@@ -120,9 +118,17 @@ func cleanup() {
 			if _, err := tx.Exec(ctx, `DELETE FROM public.tenants WHERE id = public.current_tenant_id()`); err != nil {
 				return err
 			}
-			// DDL commits with the transaction: put the guard back.
-			_, err := tx.Exec(ctx, `ALTER TABLE public.asset_events ENABLE TRIGGER asset_events_append_only`)
-			return err
+			// DDL commits with the transaction: put the guards back.
+			for _, sql := range []string{
+				`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
+				`ALTER TABLE public.asset_events ENABLE TRIGGER asset_events_append_only`,
+				`ALTER TABLE public.meter_readings ENABLE TRIGGER meter_readings_append_only`,
+			} {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cleanup:", err)

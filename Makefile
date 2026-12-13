@@ -55,7 +55,7 @@ test: web/node_modules ## Test backend and web
 	cd web && npm test
 
 test-integration: env ## Tenant isolation tests against the compose PostgreSQL (needs `make up`)
-	cd backend && go test -race -count=1 -tags integration ./...
+	cd backend && go test -race -count=1 -p 1 -tags integration ./...
 
 build: web/node_modules ## Build backend binary and web bundle
 	cd backend && go build -o bin/api ./cmd/api

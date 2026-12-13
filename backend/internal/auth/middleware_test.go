@@ -110,22 +110,31 @@ func TestMiddlewareRejectsMissingOrMalformedCredentials(t *testing.T) {
 func TestMiddlewareMapsResolverErrors(t *testing.T) {
 	idp := newFakeIdP(t)
 	tests := []struct {
-		err  error
-		want int
+		name     string
+		err      error
+		want     int
+		wantCode string
 	}{
-		{ErrUnknownTenant, http.StatusUnauthorized},
-		{ErrTenantMismatch, http.StatusUnauthorized},
-		{ErrTenantInactive, http.StatusForbidden},
-		{ErrUserInactive, http.StatusForbidden},
-		{fmt.Errorf("users: %w", ErrUserInactive), http.StatusForbidden},
-		{errors.New("database down"), http.StatusInternalServerError},
+		{"unknown tenant", ErrUnknownTenant, http.StatusUnauthorized, "unauthorized"},
+		{"tenant mismatch", ErrTenantMismatch, http.StatusUnauthorized, "unauthorized"},
+		{"tenant inactive", ErrTenantInactive, http.StatusForbidden, "forbidden"},
+		{"user inactive", ErrUserInactive, http.StatusForbidden, "forbidden"},
+		{"wrapped user inactive", fmt.Errorf("users: %w", ErrUserInactive), http.StatusForbidden, "forbidden"},
+		{"deadline exceeded", context.DeadlineExceeded, http.StatusServiceUnavailable, "unavailable"},
+		{"context canceled", context.Canceled, http.StatusServiceUnavailable, "unavailable"},
+		{"unavailable", ErrUnavailable, http.StatusServiceUnavailable, "unavailable"},
+		{"wrapped unavailable", fmt.Errorf("users: %w", ErrUnavailable), http.StatusServiceUnavailable, "unavailable"},
+		{"unexpected db error", errors.New("database down"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.err.Error(), func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			h, reached := newTestHandler(t, idp, &stubResolver{err: tt.err})
 			rec := serve(h, "Bearer "+idp.token(t, validClaims()))
 			if rec.Code != tt.want || *reached {
 				t.Fatalf("status = %d, reached = %v; want %d, false", rec.Code, *reached, tt.want)
+			}
+			if !strings.Contains(rec.Body.String(), `"`+tt.wantCode+`"`) {
+				t.Fatalf("body = %q, want error code %q", rec.Body.String(), tt.wantCode)
 			}
 			if strings.Contains(rec.Body.String(), "database") {
 				t.Fatalf("response leaks the reason: %s", rec.Body.String())

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,12 +29,16 @@ const testTenant = "0b9f1a52-4a43-4a8e-9d55-2d1f2b2c9a01"
 // real store does, and is tested against PostgreSQL); err stands for "the
 // asset is not in the caller's scope".
 type fakeAttachments struct {
-	err     error
-	rows    map[uuid.UUID]attachments.Attachment
-	created []attachments.Upload
+	mu           sync.Mutex
+	err          error
+	markReadyErr error
+	rows         map[uuid.UUID]attachments.Attachment
+	created      []attachments.Upload
 }
 
 func (f *fakeAttachments) put(a attachments.Attachment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.rows == nil {
 		f.rows = map[uuid.UUID]attachments.Attachment{}
 	}
@@ -39,6 +46,8 @@ func (f *fakeAttachments) put(a attachments.Attachment) {
 }
 
 func (f *fakeAttachments) List(context.Context, authz.Scoped, uuid.UUID) ([]attachments.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out []attachments.Attachment
 	for _, a := range f.rows {
 		if a.Status == attachments.StatusReady {
@@ -49,6 +58,8 @@ func (f *fakeAttachments) List(context.Context, authz.Scoped, uuid.UUID) ([]atta
 }
 
 func (f *fakeAttachments) Get(_ context.Context, _ authz.Scoped, _, id uuid.UUID) (attachments.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	a, ok := f.rows[id]
 	if f.err != nil {
 		return attachments.Attachment{}, f.err
@@ -60,6 +71,8 @@ func (f *fakeAttachments) Get(_ context.Context, _ authz.Scoped, _, id uuid.UUID
 }
 
 func (f *fakeAttachments) Create(_ context.Context, actor, assetID uuid.UUID, up attachments.Upload) (attachments.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return attachments.Attachment{}, f.err
 	}
@@ -70,11 +83,19 @@ func (f *fakeAttachments) Create(_ context.Context, actor, assetID uuid.UUID, up
 		FileName: up.FileName, ContentType: up.ContentType, Size: up.Size, Status: attachments.StatusPending,
 		UploadedBy: actor, CreatedAt: time.Now(),
 	}
-	f.put(a)
+	if f.rows == nil {
+		f.rows = map[uuid.UUID]attachments.Attachment{}
+	}
+	f.rows[a.ID] = a
 	return a, nil
 }
 
 func (f *fakeAttachments) MarkReady(_ context.Context, _, _, id uuid.UUID) (attachments.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.markReadyErr != nil {
+		return attachments.Attachment{}, f.markReadyErr
+	}
 	a, ok := f.rows[id]
 	if !ok {
 		return attachments.Attachment{}, attachments.ErrNotFound
@@ -85,7 +106,23 @@ func (f *fakeAttachments) MarkReady(_ context.Context, _, _, id uuid.UUID) (atta
 	return a, nil
 }
 
+func (f *fakeAttachments) DeletePending(_ context.Context, _, _, id uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return false, f.err
+	}
+	a, ok := f.rows[id]
+	if !ok || a.Status != attachments.StatusPending {
+		return false, nil
+	}
+	delete(f.rows, id)
+	return true, nil
+}
+
 func (f *fakeAttachments) Delete(_ context.Context, _, _, id uuid.UUID) (attachments.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	a, ok := f.rows[id]
 	if !ok || f.err != nil {
 		return attachments.Attachment{}, errors.Join(f.err, attachments.ErrNotFound)
@@ -176,10 +213,13 @@ func TestCreateAttachmentReturnsBoundUploadURL(t *testing.T) {
 	if len(env.files.Uploads) != 1 {
 		t.Fatalf("%d upload URLs signed, want 1", len(env.files.Uploads))
 	}
-	for _, o := range env.files.Uploads {
-		if o.ContentType != "image/png" || o.Size != 2048 {
-			t.Errorf("url bound to %+v, want image/png 2048", o)
-		}
+	wantStaging := storage.AssetStagingKey(uuid.MustParse(testTenant), assetID, got.Attachment.ID)
+	o, ok := env.files.Uploads[wantStaging]
+	if !ok {
+		t.Fatalf("upload URL not signed for staging key %q; got %v", wantStaging, env.files.Uploads)
+	}
+	if o.ContentType != "image/png" || o.Size != 2048 {
+		t.Errorf("url bound to %+v, want image/png 2048", o)
 	}
 }
 
@@ -241,6 +281,29 @@ func pending(env attachEnv, ctype, name string, size int64) attachments.Attachme
 	return a
 }
 
+func stagingKeyFor(a attachments.Attachment) string {
+	return storage.AssetStagingKey(uuid.MustParse(testTenant), a.AssetID, a.ID)
+}
+
+func makeZipBytes(t *testing.T, entries map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range entries {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("create zip entry %q: %v", name, err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatalf("write zip entry %q: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	return buf.Bytes()
+}
+
 func TestCompleteChecksTheStoredObject(t *testing.T) {
 	manage := tenantGrants(authz.AssetManage)
 	pngLen := int64(len(pngBytes))
@@ -249,10 +312,17 @@ func TestCompleteChecksTheStoredObject(t *testing.T) {
 	t.Run("good upload becomes ready", func(t *testing.T) {
 		env := newEnv()
 		a := pending(env, "image/png", "a.png", pngLen)
-		env.files.Put(a.Key, "image/png", pngBytes)
+		skey := stagingKeyFor(a)
+		env.files.Put(skey, "image/png", pngBytes)
 		rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
 		if rec.Code != http.StatusOK || env.att.rows[a.ID].Status != attachments.StatusReady {
 			t.Fatalf("status = %d, row = %+v", rec.Code, env.att.rows[a.ID])
+		}
+		if !env.files.Has(a.Key) {
+			t.Error("verified object was not copied to final key")
+		}
+		if env.files.Has(skey) {
+			t.Error("staging object was not removed after promotion")
 		}
 	})
 	t.Run("not uploaded yet stays pending", func(t *testing.T) {
@@ -276,16 +346,144 @@ func TestCompleteChecksTheStoredObject(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := newEnv()
 			a := pending(env, "image/png", "a.png", tc.declared)
-			env.files.Put(a.Key, tc.storedType, tc.stored)
+			skey := stagingKeyFor(a)
+			env.files.Put(skey, tc.storedType, tc.stored)
 			rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
 			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), tc.field) {
 				t.Fatalf("status = %d body %s, want 422 on %s", rec.Code, rec.Body, tc.field)
 			}
-			if env.files.Has(a.Key) {
+			if env.files.Has(skey) || env.files.Has(a.Key) {
 				t.Error("refused object was not deleted from storage")
 			}
 			if _, ok := env.att.rows[a.ID]; ok {
 				t.Error("refused upload kept its record")
+			}
+		})
+	}
+}
+
+func TestCompletePromotesStagingAndBlocksOverwrite(t *testing.T) {
+	manage := tenantGrants(authz.AssetManage)
+	read := tenantGrants(authz.AssetRead)
+	env := newEnv()
+	a := pending(env, "image/png", "photo.png", int64(len(pngBytes)))
+	skey := stagingKeyFor(a)
+	env.files.Put(skey, "image/png", pngBytes)
+
+	rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete status = %d body %s", rec.Code, rec.Body)
+	}
+	if !env.files.Has(a.Key) || env.files.Has(skey) {
+		t.Fatalf("after complete: final=%v staging=%v, want true/false", env.files.Has(a.Key), env.files.Has(skey))
+	}
+
+	// Simulate reusing the presigned PUT URL to overwrite the staging key with hostile bytes.
+	tampered := []byte("<html><script>alert(1)</script></html>")
+	env.files.Put(skey, "image/png", tampered)
+
+	// Download must point to the immutable final key, whose bytes remain untouched.
+	dl := serveAttachments(t, read, env, http.MethodGet, attPath("/attachments/"+a.ID.String()+"/download"), "")
+	if dl.Code != http.StatusOK {
+		t.Fatalf("download status = %d body %s", dl.Code, dl.Body)
+	}
+	if strings.Contains(dl.Body.String(), ".pending") || !strings.Contains(dl.Body.String(), a.Key) {
+		t.Errorf("download URL = %s, want final key %q", dl.Body.String(), a.Key)
+	}
+	stored, err := env.files.Read(t.Context(), a.Key, int64(len(pngBytes))+10)
+	if err != nil {
+		t.Fatalf("read final key: %v", err)
+	}
+	if !bytes.Equal(stored, pngBytes) {
+		t.Error("final key bytes were modified by post-complete staging overwrite")
+	}
+}
+
+func TestCompleteValidatesOOXML(t *testing.T) {
+	const (
+		docxType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+		xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	)
+	manage := tenantGrants(authz.AssetManage)
+
+	validDocx := makeZipBytes(t, map[string]string{
+		"[Content_Types].xml": `<Types/>`,
+		"word/document.xml":   `<w:document/>`,
+	})
+	validXlsx := makeZipBytes(t, map[string]string{
+		"[Content_Types].xml": `<Types/>`,
+		"xl/workbook.xml":     `<workbook/>`,
+	})
+
+	for name, tc := range map[string]struct {
+		ctype string
+		file  string
+		data  []byte
+	}{
+		"valid docx": {docxType, "doc.docx", validDocx},
+		"valid xlsx": {xlsxType, "sheet.xlsx", validXlsx},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv()
+			a := pending(env, tc.ctype, tc.file, int64(len(tc.data)))
+			a.Kind = attachments.KindDocument
+			env.att.put(a)
+			env.files.Put(stagingKeyFor(a), tc.ctype, tc.data)
+			rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+			if rec.Code != http.StatusOK || env.att.rows[a.ID].Status != attachments.StatusReady {
+				t.Fatalf("status = %d body %s", rec.Code, rec.Body)
+			}
+			if !env.files.Has(a.Key) || env.files.Has(stagingKeyFor(a)) {
+				t.Error("expected verified OOXML to be promoted to final key")
+			}
+		})
+	}
+
+	rejectCases := map[string]struct {
+		ctype string
+		file  string
+		data  []byte
+	}{
+		"arbitrary zip as docx": {
+			docxType, "fake.docx",
+			makeZipBytes(t, map[string]string{"evil.txt": "nope"}),
+		},
+		"docx disguised as xlsx": {
+			xlsxType, "wrong.xlsx", validDocx,
+		},
+		"macro workbook": {
+			xlsxType, "macro.xlsx",
+			makeZipBytes(t, map[string]string{
+				"[Content_Types].xml": `<Types/>`,
+				"xl/workbook.xml":     `<workbook/>`,
+				"xl/vbaProject.bin":   "macro",
+			}),
+		},
+		"xxe docx": {
+			docxType, "xxe.docx",
+			makeZipBytes(t, map[string]string{
+				"[Content_Types].xml": `<Types/>`,
+				"word/document.xml":   `<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><w:document/>`,
+			}),
+		},
+	}
+	for name, tc := range rejectCases {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv()
+			a := pending(env, tc.ctype, tc.file, int64(len(tc.data)))
+			a.Kind = attachments.KindDocument
+			env.att.put(a)
+			skey := stagingKeyFor(a)
+			env.files.Put(skey, tc.ctype, tc.data)
+			rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "content_mismatch") {
+				t.Fatalf("status = %d body %s, want 422 content_mismatch", rec.Code, rec.Body)
+			}
+			if env.files.Has(skey) || env.files.Has(a.Key) {
+				t.Error("rejected OOXML object was not deleted")
+			}
+			if _, ok := env.att.rows[a.ID]; ok {
+				t.Error("rejected OOXML kept its DB row")
 			}
 		})
 	}
@@ -330,10 +528,12 @@ func TestDeleteAttachmentRemovesTheObject(t *testing.T) {
 	a := pending(env, "image/png", "a.png", 10)
 	a.Status = attachments.StatusReady
 	env.att.put(a)
+	skey := stagingKeyFor(a)
 	env.files.Put(a.Key, "image/png", pngBytes)
+	env.files.Put(skey, "image/png", pngBytes)
 	rec := serveAttachments(t, tenantGrants(authz.AssetManage), env, http.MethodDelete, attPath("/attachments/"+a.ID.String()), "")
-	if rec.Code != http.StatusNoContent || env.files.Has(a.Key) {
-		t.Errorf("status = %d, object kept = %v", rec.Code, env.files.Has(a.Key))
+	if rec.Code != http.StatusNoContent || env.files.Has(a.Key) || env.files.Has(skey) {
+		t.Errorf("status = %d, final kept = %v, staging kept = %v", rec.Code, env.files.Has(a.Key), env.files.Has(skey))
 	}
 }
 
@@ -380,4 +580,153 @@ func TestLabelQRIsIdentityOnly(t *testing.T) {
 	if strings.Contains(got, a.Name) || strings.Contains(got, *a.Cost) {
 		t.Errorf("QR text %q carries data beyond the id", got)
 	}
+}
+
+// hookedStorage wraps *storage.Memory to simulate TOCTOU swaps or concurrent
+// mutations right before specific storage calls.
+type hookedStorage struct {
+	*storage.Memory
+	onHead func()
+	onCopy func()
+}
+
+func (h *hookedStorage) Head(ctx context.Context, key string, n int) ([]byte, error) {
+	if h.onHead != nil {
+		h.onHead()
+	}
+	return h.Memory.Head(ctx, key, n)
+}
+
+func (h *hookedStorage) Copy(ctx context.Context, srcKey, dstKey, ifMatchETag string) error {
+	if h.onCopy != nil {
+		h.onCopy()
+	}
+	return h.Memory.Copy(ctx, srcKey, dstKey, ifMatchETag)
+}
+
+func serveAttachmentsWithFiles(t *testing.T, g authz.Grants, att Attachments, files storage.FileStorage, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	quiet := slog.New(slog.DiscardHandler)
+	authn := auth.Middleware(
+		fixedVerifier{auth.Identity{Subject: "s", Tenant: tenant.MustParse(testTenant)}},
+		fixedResolver{auth.User{ID: actorID}},
+		quiet,
+	)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
+		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, files, "https://app.test", quiet)
+	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer x")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCompleteRejectsTOCTOUSwapWith409(t *testing.T) {
+	manage := tenantGrants(authz.AssetManage)
+	env := newEnv()
+	a := pending(env, "image/png", "photo.png", int64(len(pngBytes)))
+	skey := stagingKeyFor(a)
+	env.files.Put(skey, "image/png", pngBytes)
+
+	// Swap staging bytes with hostile payload of the same size right before Copy.
+	tampered := append([]byte("<html><script>alert(1)</script>"), make([]byte, len(pngBytes)-31)...)
+	hooked := &hookedStorage{
+		Memory: env.files,
+		onCopy: func() {
+			env.files.Put(skey, "image/png", tampered)
+		},
+	}
+
+	rec := serveAttachmentsWithFiles(t, manage, env.att, hooked, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "file_changed") {
+		t.Fatalf("status = %d body %s, want 409 file_changed", rec.Code, rec.Body)
+	}
+	if env.files.Has(a.Key) {
+		t.Error("final key must not be created when staging object changed before Copy")
+	}
+}
+
+func TestCompleteConcurrentSafety(t *testing.T) {
+	manage := tenantGrants(authz.AssetManage)
+
+	t.Run("parallel complete calls both succeed and keep READY object", func(t *testing.T) {
+		env := newEnv()
+		a := pending(env, "image/png", "photo.png", int64(len(pngBytes)))
+		env.files.Put(stagingKeyFor(a), "image/png", pngBytes)
+
+		var wg sync.WaitGroup
+		codes := make([]int, 2)
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				rec := serveAttachments(t, manage, env, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+				codes[idx] = rec.Code
+			}(i)
+		}
+		wg.Wait()
+
+		for i, code := range codes {
+			if code != http.StatusOK {
+				t.Errorf("goroutine %d status = %d, want 200", i, code)
+			}
+		}
+		if env.att.rows[a.ID].Status != attachments.StatusReady {
+			t.Errorf("row status = %s, want READY", env.att.rows[a.ID].Status)
+		}
+		if !env.files.Has(a.Key) {
+			t.Error("final key missing after concurrent complete")
+		}
+	})
+
+	t.Run("reject never deletes a READY row", func(t *testing.T) {
+		env := newEnv()
+		a := pending(env, "image/png", "photo.png", int64(len(pngBytes)))
+		skey := stagingKeyFor(a)
+		// Put bad bytes in staging so Head/SniffOK rejects, while another request marks the row READY.
+		bad := append([]byte("<html>not a png"), make([]byte, len(pngBytes)-15)...)
+		env.files.Put(skey, "image/png", bad)
+		env.files.Put(a.Key, "image/png", pngBytes)
+
+		hooked := &hookedStorage{
+			Memory: env.files,
+			onHead: func() {
+				_, _ = env.att.MarkReady(t.Context(), actorID, assetID, a.ID)
+			},
+		}
+		rec := serveAttachmentsWithFiles(t, manage, env.att, hooked, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422", rec.Code)
+		}
+		if got, ok := env.att.rows[a.ID]; !ok || got.Status != attachments.StatusReady {
+			t.Fatalf("READY row was deleted or modified: ok=%v row=%+v", ok, got)
+		}
+		if !env.files.Has(a.Key) {
+			t.Error("READY final key was deleted")
+		}
+	})
+
+	t.Run("MarkReady error does not delete finalKey when row is already READY", func(t *testing.T) {
+		env := newEnv()
+		a := pending(env, "image/png", "photo.png", int64(len(pngBytes)))
+		env.files.Put(stagingKeyFor(a), "image/png", pngBytes)
+
+		hooked := &hookedStorage{
+			Memory: env.files,
+			onCopy: func() {
+				// Simulate concurrent complete marking row READY, followed by a transient DB error in our MarkReady.
+				_, _ = env.att.MarkReady(t.Context(), actorID, assetID, a.ID)
+				env.att.mu.Lock()
+				env.att.markReadyErr = context.DeadlineExceeded
+				env.att.mu.Unlock()
+			},
+		}
+		rec := serveAttachmentsWithFiles(t, manage, env.att, hooked, http.MethodPost, attPath("/attachments/"+a.ID.String()+"/complete"), "")
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		if !env.files.Has(a.Key) {
+			t.Error("finalKey was deleted even though attachment row is READY")
+		}
+	})
 }

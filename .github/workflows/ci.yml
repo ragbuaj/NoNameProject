@@ -151,7 +151,7 @@ jobs:
       - name: Tenant isolation tests (real PostgreSQL)
         run: |
           set -a; . ./.env; set +a
-          cd backend && go test -race -count=1 -tags integration ./...
+          cd backend && go test -race -count=1 -p 1 -tags integration ./...
 
       - name: Backend reaches the database
         run: |

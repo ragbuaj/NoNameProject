@@ -236,6 +236,28 @@ func (s *Store) MarkReady(ctx context.Context, actor, assetID, id uuid.UUID) (At
 	return a, nil
 }
 
+// DeletePending removes a pending attachment record, never touching a READY
+// attachment. It returns true if a pending row was deleted.
+// Errors: ErrNotFound (when the asset is outside scope).
+func (s *Store) DeletePending(ctx context.Context, _, assetID, id uuid.UUID) (bool, error) {
+	var deleted bool
+	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if err := assetInScope(ctx, tx, manageScope(ctx), assetID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM public.attachments WHERE id = $1 AND asset_id = $2 AND status = 'PENDING'`, id, assetID)
+		if err != nil {
+			return err
+		}
+		deleted = tag.RowsAffected() == 1
+		return nil
+	})
+	if err != nil {
+		return false, wrap(err)
+	}
+	return deleted, nil
+}
+
 // Delete removes an attachment record and returns it, so the caller can
 // delete the object. A finished attachment leaves an asset event and an
 // audit row; a pending one (an abandoned or refused upload) leaves none.

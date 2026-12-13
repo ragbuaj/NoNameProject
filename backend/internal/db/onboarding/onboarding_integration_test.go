@@ -538,6 +538,75 @@ func TestRevokeInvitationAuthzAndCleanup(t *testing.T) {
 	}
 }
 
+func TestExpiredInvitationBlocksLoginAndRemainsRevocable(t *testing.T) {
+	adminID := createAdminUser(t, tenantA, "exp-admin@example.test")
+	viewerRole := builtinRoleID(t, tenantA, "viewer")
+	fake := &fakeIDP{}
+	store := NewStore(appDB, access.NewResolver(appDB), fake, "https://app.test")
+
+	expSub := "exp-sub-" + uuid.NewString()
+	fake.nextSubject = expSub
+	inv, err := store.InviteUser(ctxOf(tenantA), adminID, InviteInput{
+		Email:       "expired-login@example.test",
+		DisplayName: "Expired Invite",
+		RoleID:      viewerRole,
+		Scope:       authz.Scope{Type: authz.ScopeTenant, DepartmentMode: authz.DeptAll},
+	})
+	if err != nil {
+		t.Fatalf("InviteUser error = %v", err)
+	}
+
+	ownerExec(t, tenantA, `
+		UPDATE public.onboarding_invitations
+		   SET expires_at = now() - interval '1 hour'
+		 WHERE id = $1`, inv.ID)
+
+	// Expired pending invitation must be refused at login without updating last_login_at or status.
+	userStore := users.NewStore(appDB, false)
+	if _, err := userStore.Resolve(ctxOf(tenantA), auth.Identity{
+		Issuer:  testIssuer,
+		Subject: expSub,
+		Tenant:  tenantA,
+		Email:   "expired-login@example.test",
+		Name:    "Expired Invite",
+	}); !errors.Is(err, auth.ErrUserInactive) {
+		t.Fatalf("Resolve on expired invitation = %v, want auth.ErrUserInactive", err)
+	}
+
+	var invStatus string
+	var lastLogin *time.Time
+	if err := asOwner(context.Background(), tenantA, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(context.Background(),
+			`SELECT status FROM public.onboarding_invitations WHERE id = $1`, inv.ID,
+		).Scan(&invStatus); err != nil {
+			return err
+		}
+		return tx.QueryRow(context.Background(),
+			`SELECT last_login_at FROM public.users WHERE id = $1`, *inv.InvitedUserID,
+		).Scan(&lastLogin)
+	}); err != nil {
+		t.Fatalf("verify expired state: %v", err)
+	}
+	if invStatus != statusPending {
+		t.Errorf("invitation status = %q, want %q", invStatus, statusPending)
+	}
+	if lastLogin != nil {
+		t.Errorf("last_login_at = %v, want nil", lastLogin)
+	}
+
+	// An expired pending invitation that was never accepted must still be revocable.
+	revoked, err := store.RevokeInvitation(ctxOf(tenantA), adminID, inv.ID)
+	if err != nil {
+		t.Fatalf("RevokeInvitation on expired pending invitation = %v", err)
+	}
+	if revoked.Status != statusRevoked {
+		t.Errorf("revoked status = %q, want %q", revoked.Status, statusRevoked)
+	}
+	if !slices.Contains(fake.deleted(), expSub) {
+		t.Errorf("expected DeleteUser(%q) after revoking expired invitation, got %v", expSub, fake.deleted())
+	}
+}
+
 func TestCrossTenantIsolation(t *testing.T) {
 	adminA := createAdminUser(t, tenantA, "iso-a@example.test")
 	adminB := createAdminUser(t, tenantB, "iso-b@example.test")

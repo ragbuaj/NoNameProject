@@ -28,6 +28,8 @@ var (
 	ErrInvalidKey = errors.New("storage: invalid object key")
 	// ErrTooLarge: the object is bigger than the caller allows.
 	ErrTooLarge = errors.New("storage: object too large")
+	// ErrPreconditionFailed: a conditional operation's precondition (such as If-Match ETag) failed.
+	ErrPreconditionFailed = errors.New("storage: precondition failed")
 )
 
 // Lifetimes of presigned URLs. Short on purpose: a leaked URL stops working
@@ -52,6 +54,11 @@ type FileStorage interface {
 	// Read returns the whole object for processing on the server (imports).
 	// ErrTooLarge if it is bigger than max bytes; nothing past max is read.
 	Read(ctx context.Context, key string, max int64) ([]byte, error)
+	// Copy duplicates srcKey to dstKey server-side within the same bucket.
+	// When ifMatchETag is non-empty, the copy succeeds only if srcKey's
+	// current ETag matches ifMatchETag; otherwise it returns ErrPreconditionFailed.
+	// Returns ErrNotFound if srcKey does not exist.
+	Copy(ctx context.Context, srcKey, dstKey, ifMatchETag string) error
 	// Delete removes the object. Deleting a missing object is not an error.
 	Delete(ctx context.Context, key string) error
 }
@@ -84,12 +91,21 @@ type Presigned struct {
 type ObjectInfo struct {
 	Size        int64
 	ContentType string
+	ETag        string
 }
 
 // AssetObjectKey builds the key of one asset attachment. It is made only of
 // ids, so the user's file name can never reach it.
 func AssetObjectKey(tenantID, assetID, attachmentID uuid.UUID) string {
 	return fmt.Sprintf("tenants/%s/assets/%s/attachments/%s", tenantID, assetID, attachmentID)
+}
+
+// AssetStagingKey builds the temporary upload key of one asset attachment.
+// Uploads land here first; once verified, the object is copied to
+// AssetObjectKey and this key is removed so the presigned PUT URL cannot
+// overwrite the verified object.
+func AssetStagingKey(tenantID, assetID, attachmentID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/assets/%s/attachments/%s.pending", tenantID, assetID, attachmentID)
 }
 
 // CheckKey refuses a key that is not inside the tenant's prefix, or that

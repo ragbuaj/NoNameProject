@@ -133,12 +133,13 @@ func cleanup() {
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
 			for _, sql := range []string{
+				// History cannot be deleted, not even by the owner: a test tenant
+				// is the one place where the guard is lifted, for this transaction.
+				// Disable asset_events before audit_log to match production write lock order.
+				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
 				`DELETE FROM public.audit_log WHERE tenant_id = public.current_tenant_id()`,
 				`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
-				// History cannot be deleted, not even by the owner: a test tenant
-				// is the one place where the guard is lifted, for this transaction.
-				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`UPDATE public.users SET employee_id = NULL WHERE tenant_id = public.current_tenant_id()`,
 			} {
 				if _, err := tx.Exec(ctx, sql); err != nil {
