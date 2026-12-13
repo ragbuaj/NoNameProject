@@ -30,6 +30,12 @@ var unscoped = map[string]string{
 	"employees.LinkableUsers":         "accounts are tenant-level; route needs tenant-wide user.manage",
 	"onboarding.GetStatus":            "tenant-level onboarding summary; route needs tenant-wide tenant.settings.manage",
 	"onboarding.ListInvitations":      "tenant-level user invitations; route needs tenant-wide user.manage",
+	"approvals.ListRules":             "tenant-level approval matrix; route needs tenant-wide approval_rule.manage",
+	"approvals.GetRule":               "tenant-level approval matrix; route needs tenant-wide approval_rule.manage",
+	"approvals.ListDelegations":       "actor-scoped to delegator/delegate, or tenant-wide when route verifies approval_rule.manage",
+	"approvals.GetRequest":            "actor-scoped to requester/approver/delegate, or tenant-wide when route verifies approval_rule.manage",
+	"approvals.ListRequests":          "actor-scoped to requester/approver/delegate, or tenant-wide when route verifies approval_rule.manage",
+	"approvals.ListInbox":             "actor-scoped to pending requests where the signed-in user is an eligible approver or delegate",
 }
 
 var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)

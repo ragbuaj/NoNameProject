@@ -22,10 +22,21 @@ import (
 
 // selfRoutes are the only routes open to any signed-in user. Adding one here
 // is a deliberate decision: it must expose nothing but the caller's own data.
-var selfRoutes = []string{"GET /api/v1/me", "GET /api/v1/me/permissions"}
+var selfRoutes = []string{
+	"GET /api/v1/me",
+	"GET /api/v1/me/permissions",
+	"GET /api/v1/approval-delegations",
+	"POST /api/v1/approval-delegations",
+	"POST /api/v1/approval-delegations/{id}/revoke",
+	"GET /api/v1/approvals/inbox",
+	"GET /api/v1/approvals/requests",
+	"GET /api/v1/approvals/requests/{id}",
+	"POST /api/v1/approvals/requests/{id}/approve",
+	"POST /api/v1/approvals/requests/{id}/reject",
+}
 
 func registeredRoutes() []registered {
-	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler)).list
+	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler)).list
 }
 
 // Every registered route refuses a user without grants, so a new route
@@ -38,7 +49,7 @@ func TestEveryRouteDeniesWithoutGrants(t *testing.T) {
 		quiet,
 	)
 	org, emp, cat, loc, ven := &fakeOrg{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}
-	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, cat, loc, ven, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, storage.NewMemory(), "https://app.test", quiet)
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, cat, loc, ven, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, storage.NewMemory(), "https://app.test", quiet)
 	list := registeredRoutes()
 	if len(list) < 30 {
 		t.Fatalf("only %d routes registered; is the registry bypassed?", len(list))

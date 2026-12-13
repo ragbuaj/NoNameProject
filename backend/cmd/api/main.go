@@ -12,10 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/riverqueue/river"
+
 	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/access"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/attachments"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
@@ -92,13 +95,19 @@ func run() error {
 		}
 	}
 
-	// Bulk imports run as River jobs on the same PostgreSQL (ADR-0007). The
-	// workers start with the process and are stopped after the HTTP server.
+	// Bulk imports and approval SLA timers run as River jobs on the same
+	// PostgreSQL (ADR-0007). The workers start with the process and are
+	// stopped after the HTTP server.
 	importStore := imports.NewStore(database)
-	jobs, err := database.NewJobs(imports.Workers(imports.NewRunner(importStore, files, log)), log)
+	approvalStore := approvals.NewStore(database, nil)
+	workers := river.NewWorkers()
+	imports.RegisterWorkers(workers, imports.NewRunner(importStore, files, log))
+	approvals.RegisterWorkers(workers, approvalStore, log)
+	jobs, err := database.NewJobs(workers, log)
 	if err != nil {
 		return err
 	}
+	approvalStore.SetJobs(jobs)
 	if err := jobs.Start(ctx); err != nil {
 		return err
 	}
@@ -122,7 +131,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
