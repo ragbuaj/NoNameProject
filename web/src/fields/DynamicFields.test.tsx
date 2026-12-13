@@ -77,6 +77,32 @@ describe('DynamicFields', () => {
     const errEl = document.getElementById(describedBy!)
     expect(errEl).toHaveTextContent('Wajib diisi.')
   })
+
+  it('allows selecting a choice option literally named __none__', async () => {
+    const user = userEvent.setup()
+    const customDefs: FieldDef[] = [
+      { key: 'code', label: 'Kode khusus', type: 'choice', required: false, options: ['__none__', 'A'] },
+    ]
+    let picked: FormValues = {}
+    function CustomHarness() {
+      const [values, setValues] = useState<FormValues>({})
+      return (
+        <DynamicFields
+          defs={customDefs}
+          values={values}
+          errors={{}}
+          onChange={(v) => {
+            picked = v
+            setValues(v)
+          }}
+        />
+      )
+    }
+    render(<CustomHarness />)
+    await user.click(screen.getByLabelText(/^Kode khusus/))
+    await user.click(screen.getByRole('option', { name: '__none__' }))
+    expect(picked.code).toBe('__none__')
+  })
 })
 
 describe('values', () => {

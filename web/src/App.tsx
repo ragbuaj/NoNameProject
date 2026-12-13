@@ -9,15 +9,15 @@ import { Shell } from '@/shell/Shell'
 export default function App() {
   return (
     <TooltipProvider>
-      <ToastProvider>
-        <LocaleProvider>
+      <LocaleProvider>
+        <ToastProvider>
           <RouterProvider>
             <PermissionsProvider>
               <Shell />
             </PermissionsProvider>
           </RouterProvider>
-        </LocaleProvider>
-      </ToastProvider>
+        </ToastProvider>
+      </LocaleProvider>
     </TooltipProvider>
   )
 }

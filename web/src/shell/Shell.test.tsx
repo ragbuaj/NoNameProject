@@ -146,6 +146,7 @@ describe('desktop shell', () => {
     expect(document.documentElement.lang).toBe('en')
     expect(window.localStorage.getItem('nonameproject.locale')).toBe('en')
     expect(await screen.findByText('Language switched')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeInTheDocument()
   })
 
   it('translates sidebar navigation, header title, and Home page content to English when switching locale to EN', async () => {

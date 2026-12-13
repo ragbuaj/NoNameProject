@@ -43,7 +43,9 @@ function Field({
 }
 
 // Large enough to tap, and 16px text so phones do not zoom in (spec 10.1).
-const NONE = '__none__'
+const EMPTY_CHOICE = 'empty'
+const encodeChoice = (v: string) => `v:${v}`
+const decodeChoice = (v: string) => (v === EMPTY_CHOICE ? '' : v.slice(2))
 const inputSizeClass = 'h-11 bg-card text-base md:h-9 md:text-sm'
 
 const messagesId: Record<string, string> = {
@@ -120,9 +122,9 @@ export function DynamicFields({ defs, values, onChange, errors = {}, disabled }:
                   }
                   return (
                     <Select
-                      value={value || NONE}
+                      value={value ? encodeChoice(value) : EMPTY_CHOICE}
                       disabled={disabled}
-                      onValueChange={(v) => set(v === NONE ? '' : v)}
+                      onValueChange={(v) => set(decodeChoice(v))}
                     >
                       <SelectTrigger
                         {...p}
@@ -132,9 +134,9 @@ export function DynamicFields({ defs, values, onChange, errors = {}, disabled }:
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NONE}>{l('— Pilih —', '— Select —')}</SelectItem>
+                        <SelectItem value={EMPTY_CHOICE}>{l('— Pilih —', '— Select —')}</SelectItem>
                         {options.map((o) => (
-                          <SelectItem key={o.value} value={o.value}>
+                          <SelectItem key={o.value} value={encodeChoice(o.value)}>
                             {o.label}
                           </SelectItem>
                         ))}

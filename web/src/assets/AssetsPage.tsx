@@ -22,6 +22,7 @@ import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/components/ui/toast'
 import { useLoad } from '@/components/useLoad'
 import { useT, type Locale, type TranslationVars } from '@/i18n'
+import { orgApi } from '@/org/api'
 import { useIsMobile } from '@/shell/hooks'
 
 import {
@@ -211,6 +212,36 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   const sortable = columns.filter((c) => c.sortKey)
 
   const [categories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(token, s), [token]))
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    orgApi
+      .listCompanies(getToken(), ctrl.signal)
+      .then((companies) =>
+        Promise.all(
+          companies.map((c) => orgApi.listSites(getToken(), c.id, ctrl.signal).catch(() => [])),
+        ),
+      )
+      .then((groups) => {
+        const allSites = groups.flat()
+        if (allSites.length === 0) return
+        setSeenSites((prev) => {
+          let changed = false
+          const next = { ...prev }
+          for (const s of allSites) {
+            if (next[s.id] !== s.name) {
+              next[s.id] = s.name
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      })
+      .catch(() => {
+        // Best-effort: users without organization read permission fall back to sites seen in asset pages.
+      })
+    return () => ctrl.abort()
+  }, [getToken])
 
   useEffect(() => {
     const ctrl = new AbortController()

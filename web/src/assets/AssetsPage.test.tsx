@@ -175,6 +175,29 @@ describe('AssetsPage list', () => {
     expect(within(table).getByText('Good')).toBeInTheDocument()
     expect(within(table).getByText('1 component')).toBeInTheDocument()
   })
+
+  it('includes sites outside loaded asset pages in the site filter', async () => {
+    routes['GET /api/v1/companies'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'co-1', code: 'PT', name: 'PT Maju', is_active: true, version: 1 }] },
+    })
+    routes['GET /api/v1/sites?company_id=co-1'] = () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: 'site-1', company_id: 'co-1', parent_site_id: null, code: 'JKT', name: 'Jakarta', is_active: true, version: 1 },
+          { id: 'site-2', company_id: 'co-1', parent_site_id: null, code: 'SBY', name: 'Surabaya', is_active: true, version: 1 },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await screen.findByText('1–1 dari 1 aset')
+
+    await user.click(screen.getByRole('button', { name: /^Site/ }))
+    expect(await screen.findByRole('checkbox', { name: 'Surabaya' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Jakarta' })).toBeInTheDocument()
+  })
 })
 
 describe('AssetsPage detail', () => {
