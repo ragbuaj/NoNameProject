@@ -26,7 +26,7 @@ type Pinger interface {
 //     closed by default (401 without a valid token). Organization master
 //     data (companies, sites, departments) is served from org, employees from emp,
 //     asset categories from cat, locations from loc, assets from ast.
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, att Attachments, met Meters, imp Imports, ob Onboarding, app Approvals, wr WorkRequests, files storage.FileStorage, webBase string, log *slog.Logger) http.Handler {
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, att Attachments, met Meters, imp Imports, ob Onboarding, app Approvals, wr WorkRequests, wo WorkOrders, files storage.FileStorage, webBase string, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
 	}
@@ -69,6 +69,9 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	if wr == nil {
 		panic("httpapi: NewRouter needs the work request store")
 	}
+	if wo == nil {
+		panic("httpapi: NewRouter needs the work order store")
+	}
 	if files == nil {
 		panic("httpapi: NewRouter needs the file storage")
 	}
@@ -77,7 +80,7 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, files, webBase, log).mux))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, wo, files, webBase, log).mux))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

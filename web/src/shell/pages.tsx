@@ -28,6 +28,7 @@ const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) 
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
 const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
 const loadVendorsPage = () => import('@/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
+const loadWorkOrdersPage = () => import('@/workorders/WorkOrdersPage').then((m) => ({ default: m.WorkOrdersPage }))
 const loadWorkRequestsPage = () => import('@/workrequests/WorkRequestsPage').then((m) => ({ default: m.WorkRequestsPage }))
 
 type CheckState = 'loading' | 'up' | 'down'
@@ -404,6 +405,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('page.signedOut.workRequests')} hideHeader>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadWorkRequestsPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'wo':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadWorkOrdersPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'org':
