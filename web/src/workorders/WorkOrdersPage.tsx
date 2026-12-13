@@ -1029,6 +1029,24 @@ function WorkOrderDetailModal({
                   <span className="font-medium">{detail.asset_name}</span>
                 </dd>
               </div>
+              {detail.job_template_code && (
+                <div className="grid gap-0.5 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    {t('wo.detail.template')}
+                  </dt>
+                  <dd className="text-sm text-foreground">
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      {detail.job_template_code}
+                    </span>
+                    {detail.job_template_name ? (
+                      <>
+                        {' — '}
+                        <span className="font-medium">{detail.job_template_name}</span>
+                      </>
+                    ) : null}
+                  </dd>
+                </div>
+              )}
               <div className="grid gap-0.5 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
                 <dt className="text-xs font-medium text-muted-foreground">{t('wo.detail.site')}</dt>
                 <dd className="text-sm text-foreground">{detail.site_name || '—'}</dd>
@@ -1907,6 +1925,13 @@ export function WorkOrdersPage({ token }: { token: string }) {
   const [formOpen, setFormOpen] = useState(false)
   const [editingWo, setEditingWo] = useState<WorkOrderDetail | null>(null)
   const [prefillRequest, setPrefillRequest] = useState<WorkRequest | null>(null)
+  const [dismissedTemplateId, setDismissedTemplateId] = useState<string | null>(null)
+  const urlTemplateId = useMemo(
+    () => new URLSearchParams(currentSearch).get('templateId'),
+    [currentSearch],
+  )
+  const activeUrlTemplateId =
+    canCreate && urlTemplateId && urlTemplateId !== dismissedTemplateId ? urlTemplateId : null
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     new URLSearchParams(currentSearch).get('id'),
   )
@@ -1925,6 +1950,11 @@ export function WorkOrdersPage({ token }: { token: string }) {
     },
     [router],
   )
+
+  const handleTemplateLoadError = useCallback(() => {
+    if (urlTemplateId) setDismissedTemplateId(urlTemplateId)
+    clearQueryParam('templateId')
+  }, [urlTemplateId, clearQueryParam])
 
   // Keep selectedId in sync with URL ?id= (supports browser Back/Forward and external links)
   useEffect(() => {
@@ -2518,18 +2548,22 @@ export function WorkOrdersPage({ token }: { token: string }) {
 
       {canCreate && (
         <WorkOrderFormModal
-          open={formOpen}
+          open={formOpen || Boolean(activeUrlTemplateId)}
           onOpenChange={(next) => {
             setFormOpen(next)
             if (!next) {
               setEditingWo(null)
               setPrefillRequest(null)
+              if (urlTemplateId) setDismissedTemplateId(urlTemplateId)
               clearQueryParam('createFromRequest')
+              clearQueryParam('templateId')
             }
           }}
           token={token}
           editing={editingWo}
           fromWorkRequest={prefillRequest}
+          initialTemplateId={editingWo || prefillRequest ? null : activeUrlTemplateId}
+          onTemplateLoadError={handleTemplateLoadError}
           onSaved={(saved) => {
             refreshAll()
             if (selectedId === saved.id) {

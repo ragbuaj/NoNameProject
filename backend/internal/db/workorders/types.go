@@ -127,6 +127,9 @@ type WorkOrder struct {
 	ID                        uuid.UUID
 	WONo                      string
 	WorkRequestID             *uuid.UUID
+	JobTemplateID             *uuid.UUID
+	JobTemplateCode           string
+	JobTemplateName           string
 	AssetID                   uuid.UUID
 	AssetCode                 string
 	AssetName                 string
@@ -352,6 +355,7 @@ type LaborInput struct {
 // CreateInput holds fields for creating a new work order (DRAFT for normal, DIKERJAKAN for emergency).
 type CreateInput struct {
 	WorkRequestID            *uuid.UUID
+	JobTemplateID            *uuid.UUID
 	AssetID                  uuid.UUID
 	Title                    string
 	Description              string
@@ -413,6 +417,17 @@ type TransitionInput struct {
 
 // Validate normalizes and validates CreateInput.
 func (in *CreateInput) Validate() error {
+	return in.validateCreate(false)
+}
+
+// ValidateBeforeTemplate validates CreateInput before a job template is applied.
+// It allows template-defaulted fields (wo_type, priority, estimated_cost) to be
+// omitted without mutating empty defaults or running cost reconciliation yet.
+func (in *CreateInput) ValidateBeforeTemplate() error {
+	return in.validateCreate(true)
+}
+
+func (in *CreateInput) validateCreate(allowTemplateDefaults bool) error {
 	fields := map[string]string{}
 
 	if in.AssetID == uuid.Nil {
@@ -420,6 +435,9 @@ func (in *CreateInput) Validate() error {
 	}
 	if in.WorkRequestID != nil && *in.WorkRequestID == uuid.Nil {
 		fields["work_request_id"] = "invalid"
+	}
+	if in.JobTemplateID != nil && *in.JobTemplateID == uuid.Nil {
+		fields["job_template_id"] = "invalid"
 	}
 
 	in.EmergencyReason = strings.TrimSpace(in.EmergencyReason)
@@ -442,10 +460,13 @@ func (in *CreateInput) Validate() error {
 		&in.Title, &in.Description, &in.WOType, &in.Priority,
 		&in.ExecutorType, in.AssignedEmployeeID, in.VendorID,
 		in.ScheduledStart, in.ScheduledEnd,
-		in.EstimatedDurationMinutes, &in.EstimatedCost, &in.HoldTimeoutHours, true,
+		in.EstimatedDurationMinutes, &in.EstimatedCost, &in.HoldTimeoutHours,
+		!allowTemplateDefaults, allowTemplateDefaults,
 	)
 	validatePlanItems(fields, in.Tasks, in.Parts, in.Tools, in.Labor)
-	reconcileEstimatedCost(fields, &in.EstimatedCost, costProvided, in.Parts, in.Labor)
+	if !allowTemplateDefaults {
+		reconcileEstimatedCost(fields, &in.EstimatedCost, costProvided, in.Parts, in.Labor)
+	}
 
 	if len(fields) > 0 {
 		return &ValidationError{Fields: fields}
@@ -467,7 +488,7 @@ func (in *UpdatePlanInput) Validate() error {
 		&in.Title, &in.Description, &in.WOType, &in.Priority,
 		&in.ExecutorType, in.AssignedEmployeeID, in.VendorID,
 		in.ScheduledStart, in.ScheduledEnd,
-		in.EstimatedDurationMinutes, &in.EstimatedCost, &in.HoldTimeoutHours, false,
+		in.EstimatedDurationMinutes, &in.EstimatedCost, &in.HoldTimeoutHours, false, false,
 	)
 	validatePlanItems(fields, in.Tasks, in.Parts, in.Tools, in.Labor)
 	reconcileEstimatedCost(fields, &in.EstimatedCost, costProvided, in.Parts, in.Labor)
@@ -527,6 +548,7 @@ func validateHeaderFields(
 	estimatedCost *string,
 	holdTimeoutHours *int32,
 	defaultHoldTimeout bool,
+	allowTemplateDefaults bool,
 ) {
 	*title = strings.TrimSpace(*title)
 	switch {
@@ -548,19 +570,29 @@ func validateHeaderFields(
 		}
 	}
 
-	if !woType.Valid() {
+	if allowTemplateDefaults {
+		if *woType != "" && !woType.Valid() {
+			fields["wo_type"] = "invalid"
+		}
+	} else if !woType.Valid() {
 		fields["wo_type"] = "invalid"
 	}
 
 	if *priority == "" {
-		*priority = PriorityMedium
+		if !allowTemplateDefaults {
+			*priority = PriorityMedium
+		}
 	} else if !priority.Valid() {
 		fields["priority"] = "invalid"
 	}
 
-	if *executorType == "" {
-		*executorType = ExecutorInternal
-	} else if !executorType.Valid() {
+	effectiveExec := *executorType
+	if effectiveExec == "" {
+		effectiveExec = ExecutorInternal
+		if !allowTemplateDefaults {
+			*executorType = ExecutorInternal
+		}
+	} else if !effectiveExec.Valid() {
 		fields["executor_type"] = "invalid"
 	}
 
@@ -570,10 +602,10 @@ func validateHeaderFields(
 	if vendorID != nil && *vendorID == uuid.Nil {
 		fields["vendor_id"] = "invalid"
 	}
-	if *executorType == ExecutorInternal && vendorID != nil {
+	if effectiveExec == ExecutorInternal && vendorID != nil {
 		fields["vendor_id"] = "forbidden_for_internal"
 	}
-	if *executorType == ExecutorVendor && assignedEmployeeID != nil {
+	if effectiveExec == ExecutorVendor && assignedEmployeeID != nil {
 		fields["assigned_employee_id"] = "forbidden_for_vendor"
 	}
 
@@ -587,7 +619,9 @@ func validateHeaderFields(
 
 	trimmedCost := strings.TrimSpace(*estimatedCost)
 	if trimmedCost == "" {
-		*estimatedCost = "0.00"
+		if !allowTemplateDefaults {
+			*estimatedCost = "0.00"
+		}
 	} else if _, norm, ok := parseMoney(trimmedCost); !ok {
 		fields["estimated_cost"] = "invalid"
 	} else {

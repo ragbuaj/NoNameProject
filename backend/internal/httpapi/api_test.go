@@ -23,7 +23,7 @@ func denyAll(http.Handler) http.Handler {
 }
 
 func TestEveryAPIPathRequiresAuth(t *testing.T) {
-	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
+	h := NewRouter(fakePinger{}, denyAll, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler))
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/me"},
 		{http.MethodGet, "/api/"},
@@ -37,6 +37,11 @@ func TestEveryAPIPathRequiresAuth(t *testing.T) {
 		{http.MethodPatch, "/api/v1/work-orders/00000000-0000-0000-0000-000000000001"},
 		{http.MethodPost, "/api/v1/work-orders/00000000-0000-0000-0000-000000000001/submit"},
 		{http.MethodPost, "/api/v1/work-orders/00000000-0000-0000-0000-000000000001/transition"},
+		{http.MethodGet, "/api/v1/job-templates"},
+		{http.MethodPost, "/api/v1/job-templates"},
+		{http.MethodGet, "/api/v1/job-templates/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPatch, "/api/v1/job-templates/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPost, "/api/v1/job-templates/00000000-0000-0000-0000-000000000001/active"},
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
@@ -63,7 +68,7 @@ func TestMeReturnsSignedInUser(t *testing.T) {
 		fixedResolver{auth.User{ID: uid, Email: "alice@demo-a.test", DisplayName: "Alice"}},
 		quiet,
 	)
-	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, storage.NewMemory(), "https://app.test", quiet)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, storage.NewMemory(), "https://app.test", quiet)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me", nil)
 	req.Header.Set("Authorization", "Bearer x")

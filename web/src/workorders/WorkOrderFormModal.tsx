@@ -28,6 +28,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/components/ui/toast'
 import { employeeApi, type Employee } from '@/employees/api'
 import { useT } from '@/i18n'
+import {
+  jobTemplateApi,
+  jobTemplateErrorMessage,
+  type JobTemplateDetail,
+  type JobTemplateSummary,
+} from '@/jobtemplates/api'
 import { cn } from '@/lib/utils'
 import { ApiError } from '@/org/api'
 import { BottomSheet } from '@/shell/BottomSheet'
@@ -98,8 +104,11 @@ export interface WorkOrderFormModalProps {
   editing?: WorkOrderDetail | null
   /** Optional verified work request to prefill when creating. */
   fromWorkRequest?: WorkRequest | null
+  /** Optional job template ID to prefill when creating (e.g. from /wo?templateId=<id>). */
+  initialTemplateId?: string | null
   onSaved: (wo: WorkOrderDetail, meta: { reapprovalTriggered: boolean }) => void
   onConflictReloaded?: (fresh: WorkOrderDetail) => void
+  onTemplateLoadError?: () => void
 }
 
 function isoDateOnly(iso: string | null | undefined): string {
@@ -124,7 +133,8 @@ const UNASSIGNED = '__none__'
 
 export function WorkOrderFormModal(props: WorkOrderFormModalProps) {
   if (!props.open) return null
-  const modalKey = props.editing?.id ?? props.fromWorkRequest?.id ?? 'create'
+  const modalKey =
+    props.editing?.id ?? props.fromWorkRequest?.id ?? props.initialTemplateId ?? 'create'
   return <WorkOrderFormModalContent key={modalKey} {...props} />
 }
 
@@ -134,8 +144,10 @@ function WorkOrderFormModalContent({
   token,
   editing,
   fromWorkRequest,
+  initialTemplateId,
   onSaved,
   onConflictReloaded,
+  onTemplateLoadError,
 }: WorkOrderFormModalProps) {
   const { locale, t, formatNumber } = useT()
   const { toast } = useToast()
@@ -152,6 +164,21 @@ function WorkOrderFormModalContent({
     localeRef.current = locale
   }, [locale])
 
+  const onTemplateLoadErrorRef = useRef(onTemplateLoadError)
+  useEffect(() => {
+    onTemplateLoadErrorRef.current = onTemplateLoadError
+  }, [onTemplateLoadError])
+
+  const toastRef = useRef(toast)
+  useEffect(() => {
+    toastRef.current = toast
+  }, [toast])
+
+  const tRef = useRef(t)
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
+
   const submitAbortRef = useRef<AbortController | null>(null)
   useEffect(() => {
     return () => {
@@ -164,6 +191,7 @@ function WorkOrderFormModalContent({
 
   const formRef = useRef<HTMLFormElement>(null)
   const formId = useId()
+  const templateSelectId = useId()
   const assetInputId = useId()
   const assetErrId = useId()
   const titleId = useId()
@@ -215,6 +243,21 @@ function WorkOrderFormModalContent({
 
   const [employees, setEmployees] = useState<Employee[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
+  const [templates, setTemplates] = useState<JobTemplateSummary[]>([])
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    () => (!editing && initialTemplateId ? initialTemplateId : ''),
+  )
+  const [appliedTemplateCode, setAppliedTemplateCode] = useState<string>('')
+  const [templateLoading, setTemplateLoading] = useState<boolean>(
+    () => Boolean(!editing && initialTemplateId),
+  )
+  const templateAbortRef = useRef<AbortController | null>(null)
+  const appliedInitialIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    return () => {
+      templateAbortRef.current?.abort()
+    }
+  }, [])
 
   const [title, setTitle] = useState(() => editing?.title ?? fromWorkRequest?.title ?? '')
   const [description, setDescription] = useState(
@@ -360,6 +403,150 @@ function WorkOrderFormModalContent({
 
     return () => ctrl.abort()
   }, [open, getToken])
+
+  const applyTemplateDetail = useCallback(
+    (tpl: JobTemplateDetail) => {
+      setWoType(tpl.wo_type)
+      setPriority(tpl.default_priority)
+      if (tpl.estimated_duration_minutes != null && tpl.estimated_duration_minutes > 0) {
+        setDurationMinutes(String(tpl.estimated_duration_minutes))
+      }
+      if (tpl.description) {
+        setDescription(tpl.description)
+      }
+      setTasks(
+        (tpl.tasks ?? []).map((item) => ({
+          key: nextKey('tpl-task'),
+          title: item.title,
+          description: item.description ?? '',
+        })),
+      )
+      setParts(
+        (tpl.parts ?? []).map((item) => ({
+          key: nextKey('tpl-part'),
+          part_name: item.part_name,
+          part_code: item.part_code ?? '',
+          planned_qty: item.planned_qty ?? '1',
+          unit: item.unit ?? 'pcs',
+          unit_cost: item.unit_cost ?? '0',
+          notes: item.notes ?? '',
+        })),
+      )
+      setTools(
+        (tpl.tools ?? []).map((item) => ({
+          key: nextKey('tpl-tool'),
+          tool_name: item.tool_name,
+          planned_qty: String(item.planned_qty ?? 1),
+          notes: item.notes ?? '',
+        })),
+      )
+      setCostTouched(false)
+      setAppliedTemplateCode(tpl.code)
+    },
+    [nextKey],
+  )
+
+  const handleSelectTemplate = useCallback(
+    async (value: string) => {
+      templateAbortRef.current?.abort()
+      templateAbortRef.current = null
+      if (value === UNASSIGNED) {
+        setSelectedTemplateId('')
+        setAppliedTemplateCode('')
+        setTemplateLoading(false)
+        return
+      }
+      setSelectedTemplateId(value)
+      const ctrl = new AbortController()
+      templateAbortRef.current = ctrl
+      setTemplateLoading(true)
+      try {
+        const tpl = await jobTemplateApi.get(getToken(), value, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        applyTemplateDetail(tpl)
+      } catch (err) {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
+        setSelectedTemplateId('')
+        setAppliedTemplateCode('')
+        toastRef.current({
+          title: tRef.current('wo.form.templateLoadFailed'),
+          description: jobTemplateErrorMessage(err, localeRef.current),
+          variant: 'danger',
+        })
+      } finally {
+        if (templateAbortRef.current === ctrl) {
+          templateAbortRef.current = null
+          setTemplateLoading(false)
+        }
+      }
+    },
+    [getToken, applyTemplateDetail],
+  )
+
+  // Load active job templates when creating a WO
+  useEffect(() => {
+    if (!open || isEdit) return
+    const ctrl = new AbortController()
+    jobTemplateApi
+      .list(getToken(), { active_only: true, limit: 100 }, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setTemplates(res.items)
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTemplates([])
+      })
+    return () => ctrl.abort()
+  }, [open, isEdit, getToken])
+
+  // Auto-apply initialTemplateId if opened via /wo?templateId=<id>
+  useEffect(() => {
+    if (!open || isEdit || !initialTemplateId) return
+    if (appliedInitialIdRef.current === initialTemplateId) return
+    appliedInitialIdRef.current = initialTemplateId
+
+    templateAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    templateAbortRef.current = ctrl
+    setTemplateLoading(true)
+    let completed = false
+
+    jobTemplateApi
+      .get(getToken(), initialTemplateId, ctrl.signal)
+      .then((tpl) => {
+        if (ctrl.signal.aborted) return
+        completed = true
+        setSelectedTemplateId(tpl.id)
+        applyTemplateDetail(tpl)
+      })
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
+        completed = true
+        setSelectedTemplateId('')
+        setAppliedTemplateCode('')
+        toastRef.current({
+          title: tRef.current('wo.form.templateLoadFailed'),
+          description: jobTemplateErrorMessage(err, localeRef.current),
+          variant: 'danger',
+        })
+        onTemplateLoadErrorRef.current?.()
+      })
+      .finally(() => {
+        if (templateAbortRef.current === ctrl) {
+          templateAbortRef.current = null
+          setTemplateLoading(false)
+        }
+      })
+
+    return () => {
+      if (templateAbortRef.current === ctrl) {
+        ctrl.abort()
+        templateAbortRef.current = null
+        if (!completed && appliedInitialIdRef.current === initialTemplateId) {
+          appliedInitialIdRef.current = null
+        }
+      }
+    }
+  }, [open, isEdit, initialTemplateId, getToken, applyTemplateDetail])
 
   // Compute total estimated cost from parts + labor
   const computedCost = useMemo(() => {
@@ -649,6 +836,7 @@ function WorkOrderFormModalContent({
           {
             asset_id: pickedAsset!.id,
             work_request_id: fromWorkRequest?.id ?? null,
+            job_template_id: selectedTemplateId || null,
             ...planFields,
             emergency_reason: isEmergency ? emergencyReason.trim() : undefined,
           },
@@ -850,6 +1038,54 @@ function WorkOrderFormModalContent({
 
       {step === 1 && (
         <div className="space-y-4">
+          {/* Optional Job Template selector (create mode only) */}
+          {!isEdit && (
+            <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3">
+              <Label htmlFor={templateSelectId}>
+                {t('wo.form.templateLabel')}
+                <FieldRequirement />
+              </Label>
+              <Select
+                value={selectedTemplateId || UNASSIGNED}
+                onValueChange={(v) => {
+                  void handleSelectTemplate(v)
+                }}
+                disabled={submitting || templateLoading}
+              >
+                <SelectTrigger
+                  id={templateSelectId}
+                  className="min-h-11 w-full bg-card text-base sm:min-h-9 sm:text-sm"
+                >
+                  <SelectValue placeholder={t('wo.form.templatePlaceholder')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNASSIGNED}>{t('wo.form.templateNone')}</SelectItem>
+                  {selectedTemplateId &&
+                    !templates.some((tpl) => tpl.id === selectedTemplateId) && (
+                      <SelectItem value={selectedTemplateId}>
+                        {appliedTemplateCode || selectedTemplateId}
+                      </SelectItem>
+                    )}
+                  {templates.map((tpl) => (
+                    <SelectItem key={tpl.id} value={tpl.id}>
+                      {tpl.code} — {tpl.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {templateLoading && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('wo.form.templateLoading')}
+                </p>
+              )}
+              {!templateLoading && appliedTemplateCode && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('wo.form.templateApplied', { code: appliedTemplateCode })}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Asset selector */}
           <div className="space-y-1.5">
             {pickedAsset ? (

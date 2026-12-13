@@ -36,6 +36,8 @@ var unscoped = map[string]string{
 	"approvals.GetRequest":            "actor-scoped to requester/approver/delegate, or tenant-wide when route verifies approval_rule.manage",
 	"approvals.ListRequests":          "actor-scoped to requester/approver/delegate, or tenant-wide when route verifies approval_rule.manage",
 	"approvals.ListInbox":             "actor-scoped to pending requests where the signed-in user is an eligible approver or delegate",
+	"jobtemplates.ListTemplates":      "tenant-level reference data; route needs work_order.read, work_order.manage, or masterdata.manage",
+	"jobtemplates.GetTemplate":        "tenant-level reference data; route needs work_order.read, work_order.manage, or masterdata.manage",
 }
 
 var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)

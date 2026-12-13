@@ -125,6 +125,9 @@ type workOrderJSON struct {
 	ID                        uuid.UUID                     `json:"id"`
 	WONo                      string                        `json:"wo_no"`
 	WorkRequestID             *uuid.UUID                    `json:"work_request_id"`
+	JobTemplateID             *uuid.UUID                    `json:"job_template_id"`
+	JobTemplateCode           string                        `json:"job_template_code"`
+	JobTemplateName           string                        `json:"job_template_name"`
 	AssetID                   uuid.UUID                     `json:"asset_id"`
 	AssetCode                 string                        `json:"asset_code"`
 	AssetName                 string                        `json:"asset_name"`
@@ -180,6 +183,9 @@ func toWorkOrderJSON(w workorders.WorkOrder) workOrderJSON {
 		ID:                        w.ID,
 		WONo:                      w.WONo,
 		WorkRequestID:             w.WorkRequestID,
+		JobTemplateID:             w.JobTemplateID,
+		JobTemplateCode:           w.JobTemplateCode,
+		JobTemplateName:           w.JobTemplateName,
 		AssetID:                   w.AssetID,
 		AssetCode:                 w.AssetCode,
 		AssetName:                 w.AssetName,
@@ -352,6 +358,7 @@ type woLaborInputBody struct {
 
 type createWorkOrderBody struct {
 	WorkRequestID            *string            `json:"work_request_id"`
+	JobTemplateID            *string            `json:"job_template_id"`
 	AssetID                  *string            `json:"asset_id"`
 	Title                    *string            `json:"title"`
 	Description              *string            `json:"description"`
@@ -817,6 +824,7 @@ func (h workOrderHandlers) create(w http.ResponseWriter, r *http.Request, actor 
 		in.AssetID = parsed
 	}
 	in.WorkRequestID = parseOptionalUUIDField(errs, "work_request_id", body.WorkRequestID)
+	in.JobTemplateID = parseOptionalUUIDField(errs, "job_template_id", body.JobTemplateID)
 	in.Title = deref(body.Title)
 	in.Description = deref(body.Description)
 	if body.WOType != nil {
@@ -845,9 +853,15 @@ func (h workOrderHandlers) create(w http.ResponseWriter, r *http.Request, actor 
 	}
 	in.Tasks, in.Parts, in.Tools, in.Labor = parsePlanInputs(errs, body.Tasks, body.Parts, body.Tools, body.Labor)
 
-	if err := in.Validate(); err != nil {
+	var validateErr error
+	if in.JobTemplateID != nil {
+		validateErr = in.ValidateBeforeTemplate()
+	} else {
+		validateErr = in.Validate()
+	}
+	if validateErr != nil {
 		var valErr *workorders.ValidationError
-		if errors.As(err, &valErr) {
+		if errors.As(validateErr, &valErr) {
 			errs = merge(errs, organization.FieldErrors(valErr.Fields))
 		}
 	}
@@ -1078,6 +1092,10 @@ func (h workOrderHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		writeErr(w, http.StatusConflict, "approval_escalated")
 	case errors.Is(err, workorders.ErrRetroactiveApprovalRequired):
 		writeErr(w, http.StatusConflict, "retroactive_approval_required")
+	case errors.Is(err, workorders.ErrTemplateNotFound):
+		writeErr(w, http.StatusConflict, "template_not_found")
+	case errors.Is(err, workorders.ErrTemplateInactive):
+		writeErr(w, http.StatusConflict, "template_inactive")
 	case errors.Is(err, workorders.ErrEmployeeInactive):
 		writeErr(w, http.StatusConflict, "employee_inactive")
 	case errors.Is(err, workorders.ErrVendorInactive):

@@ -92,6 +92,9 @@ export interface WorkOrderSummary {
   id: string
   wo_no: string
   work_request_id: string | null
+  job_template_id?: string | null
+  job_template_code?: string
+  job_template_name?: string
   asset_id: string
   asset_code: string
   asset_name: string
@@ -253,6 +256,7 @@ export interface WorkOrderPlanFields {
 export interface CreateWorkOrderInput extends WorkOrderPlanFields {
   asset_id: string
   work_request_id?: string | null
+  job_template_id?: string | null
   emergency_reason?: string
 }
 
@@ -649,6 +653,16 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
       return en
         ? 'The selected vendor does not have the Service provider role.'
         : 'Vendor yang dipilih tidak memiliki peran penyedia jasa.'
+    }
+    if (err.code === 'template_not_found') {
+      return en
+        ? 'The selected job template was not found.'
+        : 'Template pekerjaan yang dipilih tidak ditemukan.'
+    }
+    if (err.code === 'template_inactive') {
+      return en
+        ? 'The selected job template is inactive. Choose an active template.'
+        : 'Template pekerjaan yang dipilih sudah tidak aktif. Pilih template yang aktif.'
     }
     if (err.code === 'reason_required') {
       return en

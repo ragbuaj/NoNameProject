@@ -19,6 +19,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/jobtemplates"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/workorders"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/workrequests"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
@@ -110,6 +111,7 @@ func cleanup() {
 			}
 			for _, table := range []string{
 				"wo_status_history", "wo_labor", "wo_tools", "wo_parts", "wo_tasks", "work_orders",
+				"job_template_tools", "job_template_parts", "job_template_tasks", "job_templates",
 				"approval_actions", "approval_request_steps", "approval_requests",
 				"approval_delegations", "approval_rule_steps", "approval_rules",
 				"work_request_photos", "work_requests", "asset_events", "assets",
@@ -895,5 +897,100 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 	}
 	if repApproved.Total != 1 || len(repApproved.Items) != 1 || repApproved.Items[0].ID != emg.ID {
 		t.Fatalf("unexpected filtered report items: total=%d items=%+v", repApproved.Total, repApproved.Items)
+	}
+}
+
+func TestWorkOrderFromJobTemplate(t *testing.T) {
+	ctx := tenant.WithID(t.Context(), tenantA)
+	f := seedFixture(t, tenantA)
+
+	jtStore := jobtemplates.NewStore(appDB)
+	woStore := workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil)
+
+	assetScopeAll := siteScope(authz.WOCreate, f.companyID, f.site1ID, assets.Data("a"))
+	readScopeAll := siteScope(authz.WORead, f.companyID, f.site1ID, workorders.Data("w"))
+
+	tmpl, err := jtStore.CreateTemplate(ctx, f.plannerID, jobtemplates.CreateInput{
+		Code:                     "PM-PUMP-" + uuid.NewString()[:6],
+		Name:                     "Servis Pompa Berkala",
+		Description:              "Checklist servis rutin pompa air",
+		CategoryID:               &f.catID,
+		WOType:                   jobtemplates.TypeMaintenance,
+		DefaultPriority:          jobtemplates.PriorityHigh,
+		EstimatedDurationMinutes: 90,
+		Tasks: []jobtemplates.TaskInput{
+			{Title: "Cek kebocoran seal"},
+			{Title: "Lumasi bearing pompa"},
+		},
+		Parts: []jobtemplates.PartInput{
+			{PartName: "Mechanical Seal", PartCode: "SEAL-01", PlannedQty: "2", Unit: "pcs", UnitCost: "150000"},
+			{PartName: "Grease Bearing", PartCode: "GRS-01", PlannedQty: "0.5", Unit: "kg", UnitCost: "100000"},
+		},
+		Tools: []jobtemplates.ToolInput{
+			{ToolName: "Kunci Ring Pas", PlannedQty: 2},
+			{ToolName: "Grease Gun", PlannedQty: 1},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateTemplate: %v", err)
+	}
+
+	// Create WO from active template with defaults.
+	wo, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID:       f.asset1ID,
+		JobTemplateID: &tmpl.ID,
+		Title:         "PM Pompa Utama Q1",
+	})
+	if err != nil {
+		t.Fatalf("Create WO from template: %v", err)
+	}
+	if wo.JobTemplateID == nil || *wo.JobTemplateID != tmpl.ID {
+		t.Fatalf("JobTemplateID = %v, want %v", wo.JobTemplateID, tmpl.ID)
+	}
+	if wo.JobTemplateCode != tmpl.Code || wo.JobTemplateName != tmpl.Name {
+		t.Fatalf("template code/name = (%q, %q), want (%q, %q)", wo.JobTemplateCode, wo.JobTemplateName, tmpl.Code, tmpl.Name)
+	}
+	if wo.WOType != workorders.TypeMaintenance || wo.Priority != workorders.PriorityHigh ||
+		wo.Description != tmpl.Description || wo.EstimatedDurationMinutes != 90 {
+		t.Fatalf("template defaults not applied: type=%s prio=%s desc=%q dur=%d",
+			wo.WOType, wo.Priority, wo.Description, wo.EstimatedDurationMinutes)
+	}
+	// Expected cost: 2 * 150000 + 0.5 * 100000 = 350000.00
+	if wo.EstimatedCost != "350000.00" {
+		t.Fatalf("EstimatedCost = %q, want 350000.00", wo.EstimatedCost)
+	}
+	if len(wo.Tasks) != 2 || len(wo.Parts) != 2 || len(wo.Tools) != 2 {
+		t.Fatalf("copied plan counts: tasks=%d parts=%d tools=%d", len(wo.Tasks), len(wo.Parts), len(wo.Tools))
+	}
+
+	// Verify Get returns template code/name too.
+	fetched, err := woStore.Get(ctx, readScopeAll, wo.ID)
+	if err != nil {
+		t.Fatalf("Get WO: %v", err)
+	}
+	if fetched.JobTemplateCode != tmpl.Code || fetched.JobTemplateName != tmpl.Name {
+		t.Fatalf("Get template code/name = (%q, %q)", fetched.JobTemplateCode, fetched.JobTemplateName)
+	}
+
+	// Deactivate template -> creating a new WO from it must fail with ErrTemplateInactive.
+	if _, err := jtStore.SetActive(ctx, f.plannerID, tmpl.ID, tmpl.Version, false); err != nil {
+		t.Fatalf("SetActive(false): %v", err)
+	}
+	if _, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID:       f.asset1ID,
+		JobTemplateID: &tmpl.ID,
+		Title:         "PM Dari Template Nonaktif",
+	}); !errors.Is(err, workorders.ErrTemplateInactive) {
+		t.Fatalf("Create from inactive template = %v, want ErrTemplateInactive", err)
+	}
+
+	// Unknown template ID -> ErrTemplateNotFound.
+	missingID := uuid.New()
+	if _, err := woStore.Create(ctx, assetScopeAll, f.plannerID, workorders.CreateInput{
+		AssetID:       f.asset1ID,
+		JobTemplateID: &missingID,
+		Title:         "PM Dari Template Hilang",
+	}); !errors.Is(err, workorders.ErrTemplateNotFound) {
+		t.Fatalf("Create from missing template = %v, want ErrTemplateNotFound", err)
 	}
 }

@@ -102,7 +102,7 @@ Untuk kondisi kritis yang membutuhkan tindakan segera tanpa menunggu persetujuan
 |---|---|---|---|
 | `GET` | `/api/v1/work-orders` | `wo.read` | Daftar WO dalam cakupan `wo.read`; filter opsional `status`, `priority`, `wo_type`, `executor_type`, `asset_id`, `site_id`, `work_request_id`, `assigned_employee_id`, `vendor_id`, `is_emergency`, `retroactive_approval_status`, `search` (atau `q`), `limit` (1..200), `offset`. Mengembalikan `{ items, total }`. |
 | `GET` | `/api/v1/work-orders/emergency-report` | `wo.read` | Laporan audit WO darurat dalam cakupan `wo.read`; filter opsional `site_id`, `from`, `to` (RFC3339), `retroactive_approval_status`, `limit` (1..200), `offset`. Mengembalikan `{ summary, by_site, items, total }`. |
-| `POST` | `/api/v1/work-orders` | `wo.create` | Buat WO baru (`DRAFT` untuk normal, atau `DIKERJAKAN` + `retroactive_approval_status = REQUIRED` jika `is_emergency: true` dengan `emergency_reason`) beserta rencana kerja (`tasks`, `parts`, `tools`, `labor`). Aset target harus dalam cakupan `wo.create` (`201`). |
+| `POST` | `/api/v1/work-orders` | `wo.create` | Buat WO baru (`DRAFT` untuk normal, atau `DIKERJAKAN` + `retroactive_approval_status = REQUIRED` jika `is_emergency: true` dengan `emergency_reason`) beserta rencana kerja (`tasks`, `parts`, `tools`, `labor`) dan opsional `job_template_id` (lihat [template-pekerjaan.md](template-pekerjaan.md)). Aset target harus dalam cakupan `wo.create` (`201`). |
 | `GET` | `/api/v1/work-orders/{id}` | `wo.read` | Detail WO lengkap termasuk `allowed_transitions`, `tasks`, `parts`, `tools`, `labor`, dan `status_history` (`200`). |
 | `PATCH` | `/api/v1/work-orders/{id}` | `wo.create` | Perbarui header & rencana kerja dengan cek `version`. Mengembalikan `{ work_order, reapproval_triggered }` (`200`). |
 | `POST` | `/api/v1/work-orders/{id}/submit` | `wo.create` | Ajukan WO `DRAFT` ke `MENUNGGU_APPROVAL` (`WORK_ORDER`), atau ajukan approval retroaktif (`EMERGENCY_WO`) untuk WO darurat berstatus `REQUIRED`/`REJECTED` (`{ version }` → `200`). |
@@ -127,6 +127,8 @@ Untuk kondisi kritis yang membutuhkan tindakan segera tanpa menunggu persetujuan
 | `ErrNoApprovalRule` | `409` | `no_approval_rule` |
 | `ErrApprovalEscalated` | `409` | `approval_escalated` |
 | `ErrRetroactiveApprovalRequired` | `409` | `retroactive_approval_required` |
+| `ErrTemplateNotFound` | `409` | `template_not_found` |
+| `ErrTemplateInactive` | `409` | `template_inactive` |
 | `ErrEmployeeInactive` | `409` | `employee_inactive` |
 | `ErrVendorInactive` | `409` | `vendor_inactive` |
 | `ErrVendorWrongRole` | `409` | `vendor_wrong_role` |
