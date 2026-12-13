@@ -171,6 +171,11 @@ function Section({ children }: { children: ReactNode }) {
 
 export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = false }: Props) {
   const { locale, t, l } = useT()
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
   const editing = initial !== null
   const [step, setStep] = useState(0)
   const [name, setName] = useState(initial?.name ?? '')
@@ -202,32 +207,32 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
   // it. For a new one the server decides.
   const costVisible = !editing || initial.acquisition_cost !== undefined
 
-  const [categories, reloadCategories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(token, s), [token]))
-  const [companies, reloadCompanies] = useLoad(useCallback((s: AbortSignal) => orgApi.listCompanies(token, s), [token]))
+  const [categories, reloadCategories] = useLoad(useCallback((s: AbortSignal) => categoryApi.list(getToken(), s), [getToken]))
+  const [companies, reloadCompanies] = useLoad(useCallback((s: AbortSignal) => orgApi.listCompanies(getToken(), s), [getToken]))
   // A new asset starts in the only company there is.
   const companyId = pickedCompany || (companies.kind === 'ok' && companies.data.length === 1 ? companies.data[0].id : '')
-  const [conditions] = useLoad(useCallback((s: AbortSignal) => configApi.listConditions(token, s), [token]))
+  const [conditions] = useLoad(useCallback((s: AbortSignal) => configApi.listConditions(getToken(), s), [getToken]))
   const [suppliers] = useLoad(
-    useCallback((s: AbortSignal) => vendorApi.list(token, { role: 'SUPPLIER', active: 'true', query: '' }, null, s), [token]),
+    useCallback((s: AbortSignal) => vendorApi.list(getToken(), { role: 'SUPPLIER', active: 'true', query: '' }, null, s), [getToken]),
   )
   const [services] = useLoad(
-    useCallback((s: AbortSignal) => vendorApi.list(token, { role: 'SERVICE', active: 'true', query: '' }, null, s), [token]),
+    useCallback((s: AbortSignal) => vendorApi.list(getToken(), { role: 'SERVICE', active: 'true', query: '' }, null, s), [getToken]),
   )
   const [sites] = useLoad(
-    useCallback((s: AbortSignal) => (companyId ? orgApi.listSites(token, companyId, s) : Promise.resolve([])), [token, companyId]),
+    useCallback((s: AbortSignal) => (companyId ? orgApi.listSites(getToken(), companyId, s) : Promise.resolve([])), [getToken, companyId]),
   )
   const [departments] = useLoad(
-    useCallback((s: AbortSignal) => (companyId ? orgApi.listDepartments(token, companyId, s) : Promise.resolve([])), [token, companyId]),
+    useCallback((s: AbortSignal) => (companyId ? orgApi.listDepartments(getToken(), companyId, s) : Promise.resolve([])), [getToken, companyId]),
   )
   const [employees] = useLoad(
     useCallback(
       (s: AbortSignal) =>
-        companyId ? employeeApi.list(token, { companyId, active: 'true', query: '' }, null, s).then((p) => p.items) : Promise.resolve([]),
-      [token, companyId],
+        companyId ? employeeApi.list(getToken(), { companyId, active: 'true', query: '' }, null, s).then((p) => p.items) : Promise.resolve([]),
+      [getToken, companyId],
     ),
   )
   const [locations] = useLoad(
-    useCallback((s: AbortSignal) => (siteId ? locationApi.list(token, siteId, s) : Promise.resolve([])), [token, siteId]),
+    useCallback((s: AbortSignal) => (siteId ? locationApi.list(getToken(), siteId, s) : Promise.resolve([])), [getToken, siteId]),
   )
 
   const category = categories.kind === 'ok' ? categories.data.find((c) => c.id === categoryId) : undefined
@@ -332,6 +337,7 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (editing && categories.kind === 'loading') return
     const all = { ...validateStep1(), ...validateStep0() }
     if (Object.keys(all).length > 0) {
       setErrors(all)
@@ -569,6 +575,8 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
                 {(p) => (
                   <DatePicker
                     id={p.id}
+                    aria-invalid={p['aria-invalid']}
+                    aria-describedby={p['aria-describedby']}
                     value={acquiredAt}
                     onChange={(v) => {
                       setAcquiredAt(v)
@@ -688,7 +696,7 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
             </Button>
           )}
           {(isLastStep || editing) && (
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || (editing && categories.kind === 'loading')}>
               {busy ? t('common.saving') : t('common.save')}
             </Button>
           )}

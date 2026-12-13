@@ -122,31 +122,60 @@ export function accessFieldMessage(code: string | undefined, locale: Locale = 'i
   return locale === 'en' ? 'Invalid value.' : 'Isian tidak valid.'
 }
 
-/** Indonesian text for an error of the role API that is not about one field. */
-export function accessErrorMessage(err: unknown, permissionLabel: (code: string) => string = (c) => c): string {
+/** Localized text for an error of the role API that is not about one field. */
+export function accessErrorMessage(
+  err: unknown,
+  permissionLabel: (code: string) => string = (c) => c,
+  locale: Locale = 'id',
+): string {
   if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'forbidden':
-        return 'Anda tidak punya hak mengelola role dan penugasan (butuh "Kelola role & penugasan" untuk seluruh tenant).'
-      case 'escalation': {
-        const missing = err.permissions.map(permissionLabel).join(', ')
-        return `Anda tidak bisa memberi atau mencabut hak yang tidak Anda miliki${missing ? `: ${missing}` : ''}.`
+    if (locale === 'en') {
+      switch (err.code) {
+        case 'forbidden':
+          return 'You do not have permission to manage roles and assignments (requires tenant-wide "Manage roles & assignments").'
+        case 'escalation': {
+          const missing = err.permissions.map(permissionLabel).join(', ')
+          return `You cannot grant or revoke permissions you do not hold${missing ? `: ${missing}` : ''}.`
+        }
+        case 'builtin_locked':
+          return 'Built-in roles cannot be edited or deleted. Duplicate it first to create your own version.'
+        case 'in_use':
+          return 'This role is still assigned to users. Revoke their assignments first.'
+        case 'last_admin':
+          return 'At least one active Tenant Admin must remain.'
+        case 'sensitive_scope':
+          return 'This role contains sensitive permissions (users, roles, approvals, settings), so it can only be assigned tenant-wide without a department filter.'
+        case 'duplicate':
+          return 'An identical assignment already exists.'
+        case 'name_taken':
+          return 'Please review the highlighted fields.'
+        case 'busy':
+          return 'This role is being modified by someone else. Please try again shortly.'
       }
-      case 'builtin_locked':
-        return 'Role bawaan tidak bisa diubah atau dihapus. Duplikat dulu untuk membuat versi sendiri.'
-      case 'in_use':
-        return 'Role ini masih dipakai pengguna. Cabut penugasannya dulu.'
-      case 'last_admin':
-        return 'Harus tetap ada minimal satu Admin Tenant aktif.'
-      case 'sensitive_scope':
-        return 'Role ini berisi hak sensitif (pengguna, role, approval, pengaturan), jadi hanya boleh diberikan untuk seluruh tenant tanpa filter departemen.'
-      case 'duplicate':
-        return 'Penugasan yang sama sudah ada.'
-      case 'name_taken':
-        return 'Periksa kembali isian yang ditandai.'
-      case 'busy':
-        return 'Role sedang diubah orang lain. Coba lagi sebentar.'
+    } else {
+      switch (err.code) {
+        case 'forbidden':
+          return 'Anda tidak punya hak mengelola role dan penugasan (butuh "Kelola role & penugasan" untuk seluruh tenant).'
+        case 'escalation': {
+          const missing = err.permissions.map(permissionLabel).join(', ')
+          return `Anda tidak bisa memberi atau mencabut hak yang tidak Anda miliki${missing ? `: ${missing}` : ''}.`
+        }
+        case 'builtin_locked':
+          return 'Role bawaan tidak bisa diubah atau dihapus. Duplikat dulu untuk membuat versi sendiri.'
+        case 'in_use':
+          return 'Role ini masih dipakai pengguna. Cabut penugasannya dulu.'
+        case 'last_admin':
+          return 'Harus tetap ada minimal satu Admin Tenant aktif.'
+        case 'sensitive_scope':
+          return 'Role ini berisi hak sensitif (pengguna, role, approval, pengaturan), jadi hanya boleh diberikan untuk seluruh tenant tanpa filter departemen.'
+        case 'duplicate':
+          return 'Penugasan yang sama sudah ada.'
+        case 'name_taken':
+          return 'Periksa kembali isian yang ditandai.'
+        case 'busy':
+          return 'Role sedang diubah orang lain. Coba lagi sebentar.'
+      }
     }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

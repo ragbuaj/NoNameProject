@@ -71,6 +71,8 @@ export function Combobox({
     filtered.length === 0
       ? -1
       : Math.min(Math.max(activeIndex, 0), filtered.length - 1)
+  const activeOptionId =
+    safeActiveIndex >= 0 ? `${listboxId}-opt-${safeActiveIndex}` : undefined
 
   const handleOpenChange = (nextOpen: boolean) => {
     setQuery('')
@@ -154,7 +156,7 @@ export function Combobox({
           e.preventDefault()
           searchInputRef.current?.focus()
         }}
-        className="w-(--radix-popover-trigger-width) min-w-[220px] p-1.5"
+        className="w-(--radix-popover-trigger-width) min-w-[220px] max-w-[calc(100vw-24px)] p-1.5"
       >
         <div className="relative mb-1.5 flex items-center">
           <Search
@@ -165,10 +167,15 @@ export function Combobox({
             ref={searchInputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setActiveIndex(0)
+            }}
             onKeyDown={handleSearchKeyDown}
             placeholder={resolvedSearchPlaceholder}
             aria-label={resolvedSearchPlaceholder}
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
             className="h-8 bg-card pl-8 text-[13px]"
           />
         </div>
@@ -185,6 +192,7 @@ export function Combobox({
               return (
                 <button
                   key={opt.value}
+                  id={`${listboxId}-opt-${idx}`}
                   type="button"
                   role="option"
                   aria-selected={isSelected}

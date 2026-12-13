@@ -22,10 +22,21 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
   const { locale, t, l } = useT()
   const fetcher = useCallback((signal: AbortSignal) => configApi.listConditions(getToken(), signal), [getToken])
   const [state, reload] = useLoad(fetcher)
-  const [open, setOpen] = useState<Condition | 'new' | null>(null)
+  const [open, setOpen] = useState<{ seq: number; target: Condition | 'new' } | null>(null)
+  const seqRef = useRef(0)
 
-  const done = () => {
+  const openForm = (target: Condition | 'new') => {
+    seqRef.current += 1
+    setOpen({ seq: seqRef.current, target })
+  }
+
+  const closeForm = () => {
+    seqRef.current += 1
     setOpen(null)
+  }
+
+  const done = (seq: number) => {
+    if (seqRef.current === seq) setOpen(null)
     reload()
   }
 
@@ -41,7 +52,7 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
         </CardDescription>
         {canManage && (
           <CardAction>
-            <Button size="sm" onClick={() => setOpen('new')}>
+            <Button size="sm" onClick={() => openForm('new')}>
               <Plus aria-hidden="true" />
               {l('Tambah kondisi', 'Add condition')}
             </Button>
@@ -70,7 +81,7 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
                     variant="outline"
                     className="ml-auto"
                     aria-label={l(`Ubah ${c.name}`, `Edit ${c.name}`)}
-                    onClick={() => setOpen(c)}
+                    onClick={() => openForm(c)}
                   >
                     <Pencil className="size-3" aria-hidden="true" />
                     {t('common.edit')}
@@ -82,11 +93,11 @@ export function ConditionsSection({ getToken, canManage }: { getToken: () => str
         )}
         {open && (
           <ConditionForm
-            key={open === 'new' ? 'new' : open.id}
+            key={open.seq}
             getToken={getToken}
-            target={open}
-            onDone={done}
-            onCancel={() => setOpen(null)}
+            target={open.target}
+            onDone={() => done(open.seq)}
+            onCancel={closeForm}
           />
         )}
       </CardContent>
@@ -151,7 +162,7 @@ function ConditionForm({
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      const msg = configErrorMessage(err)
+      const msg = configErrorMessage(err, locale)
       setMessage(msg)
       toast({ title: labels.errorTitle, description: msg, variant: 'danger' })
       setBusy(false)
@@ -307,7 +318,7 @@ function ConditionForm({
         <Button type="submit" size="sm" disabled={busy}>
           {t('common.save')}
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>
           {t('common.cancel')}
         </Button>
         {initial && (

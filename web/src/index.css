@@ -196,6 +196,20 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  @media (pointer: coarse) {
+    /* Touch targets of at least 44px. */
+    button:not([role='checkbox'], [role='switch']),
+    select,
+    input:not([type='checkbox'], [type='radio'], [type='file']),
+    [role='button'] {
+      min-height: 44px;
+    }
+    main a {
+      display: inline-block;
+      min-height: 44px;
+      line-height: 44px;
+    }
+  }
 }
 
 .tabular-nums {
@@ -209,20 +223,6 @@
   select,
   textarea {
     font-size: 16px;
-  }
-}
-@media (pointer: coarse) {
-  /* Touch targets of at least 44px. */
-  button,
-  select,
-  input:not([type='checkbox'], [type='radio'], [type='file']),
-  [role='button'] {
-    min-height: 44px;
-  }
-  main a {
-    display: inline-block;
-    min-height: 44px;
-    line-height: 44px;
   }
 }
 

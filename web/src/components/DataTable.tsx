@@ -208,15 +208,21 @@ export function DataTable<T>({
       {renderCard && (
         <div className="space-y-2 md:hidden">
           {cardsHeader}
-          <ul className="space-y-2" aria-busy={loading}>
-            {firstLoad
-              ? Array.from({ length: 3 }, (_, i) => (
-                  <li key={i}>
-                    <Skeleton className="h-20 w-full" />
-                  </li>
-                ))
-              : rows?.map((row) => <li key={rowKey(row)}>{renderCard(row)}</li>)}
-          </ul>
+          {!firstLoad && rows && rows.length === 0 && emptyText !== undefined ? (
+            <div className="rounded-lg border border-border bg-card px-4 py-8 text-center text-xs text-muted-foreground">
+              {emptyText || t('table.empty')}
+            </div>
+          ) : (
+            <ul className="space-y-2" aria-busy={loading}>
+              {firstLoad
+                ? Array.from({ length: 3 }, (_, i) => (
+                    <li key={i}>
+                      <Skeleton className="h-20 w-full" />
+                    </li>
+                  ))
+                : rows?.map((row) => <li key={rowKey(row)}>{renderCard(row)}</li>)}
+            </ul>
+          )}
         </div>
       )}
     </>

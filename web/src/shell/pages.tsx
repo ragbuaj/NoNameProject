@@ -273,6 +273,15 @@ interface PageCtx {
   go: (to: string) => void
 }
 
+function decodeAssetId(path: string): string | null {
+  if (!path.startsWith(ASSETS + '/')) return null
+  try {
+    return decodeURIComponent(path.slice(ASSETS.length + 1))
+  } catch {
+    return null
+  }
+}
+
 /** Renders the screen of route `id`. */
 export function Page({ id, path, go }: PageCtx & { id: string }) {
   const { t } = useT()
@@ -284,7 +293,7 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
     case 'account':
       return <AccountScreen />
     case 'assets': {
-      const assetId = path.startsWith(ASSETS + '/') ? decodeURIComponent(path.slice(ASSETS.length + 1)) : null
+      const assetId = decodeAssetId(path)
       return (
         <AuthedPage kicker={t('page.kicker.assets')} heading={t(r.titleKey)} signedOut={t('page.signedOut.assets')} hideHeader>
           {(token) => <AssetsPage token={token} assetId={assetId} onOpen={(next) => go(next ? `${ASSETS}/${encodeURIComponent(next)}` : ASSETS)} />}

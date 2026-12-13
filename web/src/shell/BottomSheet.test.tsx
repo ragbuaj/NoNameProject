@@ -58,4 +58,20 @@ describe('BottomSheet', () => {
     rerender(<Harness open={false} />)
     expect(screen.getByRole('button', { name: 'Pembuka' })).toHaveFocus()
   })
+
+  it('locks body scroll while open and restores previous overflow on close', () => {
+    document.body.style.overflow = 'auto'
+    const { rerender } = render(
+      <BottomSheet open title="Menu" onClose={() => undefined}>
+        <button>Satu</button>
+      </BottomSheet>,
+    )
+    expect(document.body.style.overflow).toBe('hidden')
+    rerender(
+      <BottomSheet open={false} title="Menu" onClose={() => undefined}>
+        <button>Satu</button>
+      </BottomSheet>,
+    )
+    expect(document.body.style.overflow).toBe('auto')
+  })
 })

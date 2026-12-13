@@ -136,12 +136,20 @@ export function configFieldMessage(field: string, code: string | undefined, loca
   return fieldMessage(code, locale)
 }
 
-export function configErrorMessage(err: unknown): string {
+export function configErrorMessage(err: unknown, locale: Locale = 'id'): string {
   if (err instanceof ApiError) {
-    if (err.code === 'in_use')
-      return 'Masih dipakai data lain atau punya turunan, jadi tidak bisa dihapus. Nonaktifkan saja, atau hapus turunannya dulu.'
-    if (err.code === 'busy') return 'Sedang dipakai proses lain. Coba lagi sebentar.'
-    if (err.code === 'code_taken') return 'Periksa kembali isian yang ditandai.'
+    if (locale === 'en') {
+      if (err.code === 'in_use') {
+        return 'Still in use by other records or has child items, so it cannot be deleted. Deactivate it instead, or delete its children first.'
+      }
+      if (err.code === 'busy') return 'Currently being used by another process. Please try again shortly.'
+      if (err.code === 'code_taken') return 'Please review the highlighted fields.'
+    } else {
+      if (err.code === 'in_use')
+        return 'Masih dipakai data lain atau punya turunan, jadi tidak bisa dihapus. Nonaktifkan saja, atau hapus turunannya dulu.'
+      if (err.code === 'busy') return 'Sedang dipakai proses lain. Coba lagi sebentar.'
+      if (err.code === 'code_taken') return 'Periksa kembali isian yang ditandai.'
+    }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

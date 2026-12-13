@@ -42,6 +42,18 @@ export function OrganizationPage({ token }: { token: string }) {
   // (right after a delete, until the list reloads).
   const [selectedId, setSelectedId] = useState<string | null | undefined>(undefined)
   const [mode, setMode] = useState<'view' | 'new' | 'edit'>('view')
+  const [newBusy, setNewBusy] = useState(false)
+  const seqRef = useRef(0)
+
+  const openNew = () => {
+    seqRef.current += 1
+    setMode('new')
+  }
+  const closeNew = () => {
+    if (newBusy) return
+    seqRef.current += 1
+    setMode('view')
+  }
 
   const list = companies.kind === 'ok' ? companies.data : []
   const company = selectedId === undefined ? (list[0] ?? null) : (list.find((c) => c.id === selectedId) ?? null)
@@ -53,7 +65,7 @@ export function OrganizationPage({ token }: { token: string }) {
           <CardTitle>{t('master.company')}</CardTitle>
           <CardDescription>{l('Pilih entitas untuk mengelola site dan departemen.', 'Select an entity to manage its sites and departments.')}</CardDescription>
           <CardAction>
-            <Button size="sm" variant="outline" onClick={() => setMode('new')}>
+            <Button size="sm" variant="outline" onClick={openNew}>
               <Plus aria-hidden="true" /> {t('common.add')}
             </Button>
           </CardAction>
@@ -72,6 +84,7 @@ export function OrganizationPage({ token }: { token: string }) {
                     aria-current={company?.id === c.id ? 'true' : undefined}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted aria-[current=true]:border-[var(--accent-border)] aria-[current=true]:bg-accent aria-[current=true]:font-semibold aria-[current=true]:text-[#153E70]"
                     onClick={() => {
+                      seqRef.current += 1
                       setSelectedId(c.id)
                       setMode('view')
                     }}
@@ -93,7 +106,7 @@ export function OrganizationPage({ token }: { token: string }) {
         </CardContent>
       </Card>
 
-      <Dialog open={mode === 'new'} onOpenChange={(open) => { if (!open) setMode('view') }}>
+      <Dialog open={mode === 'new'} onOpenChange={(open) => { if (!open) closeNew() }}>
         <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{l('Perusahaan baru', 'New company')}</DialogTitle>
@@ -105,17 +118,23 @@ export function OrganizationPage({ token }: { token: string }) {
               hideTitle
               initial={emptyInput}
               submitLabel={t('common.save')}
-              onCancel={() => setMode('view')}
+              onCancel={closeNew}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setNewBusy(true)
                 try {
                   const created = await orgApi.createCompany(getToken(), input)
-                  setSelectedId(created.id)
-                  setMode('view')
+                  if (seqRef.current === seq) {
+                    setSelectedId(created.id)
+                    setMode('view')
+                  }
                   reloadCompanies()
                   toast({ title: l('Perusahaan ditambahkan', 'Company added'), description: created.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menambahkan perusahaan', 'Failed to add company'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menambahkan perusahaan', 'Failed to add company'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setNewBusy(false)
                 }
               }}
             />
@@ -160,7 +179,15 @@ function CompanyDetail({
   const { locale, t, l } = useT()
   const { toast } = useToast()
   const [tab, setTab] = useState<'sites' | 'departments'>('sites')
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
   const statusCode = company.is_active ? 'AKTIF' : 'NONAKTIF'
+
+  const closeEdit = () => {
+    if (busy) return
+    seqRef.current += 1
+    onEdit(false)
+  }
 
   return (
     <Card>
@@ -175,13 +202,20 @@ function CompanyDetail({
           {t('master.code')} <span className="font-mono text-foreground">{company.code}</span>
         </CardDescription>
         <CardAction>
-          <Button size="sm" variant="outline" onClick={() => onEdit(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              seqRef.current += 1
+              onEdit(true)
+            }}
+          >
             <Pencil className="size-3.5" aria-hidden="true" /> {l('Ubah perusahaan', 'Edit company')}
           </Button>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Dialog open={editing} onOpenChange={(open) => { if (!open) onEdit(false) }}>
+        <Dialog open={editing} onOpenChange={(open) => { if (!open) closeEdit() }}>
           <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{l('Ubah perusahaan', 'Edit company')}</DialogTitle>
@@ -195,11 +229,13 @@ function CompanyDetail({
                 hideTitle
                 initial={{ code: company.code, name: company.name, is_active: company.is_active }}
                 submitLabel={t('common.save')}
-                onCancel={() => onEdit(false)}
+                onCancel={closeEdit}
                 onSubmit={async (input) => {
+                  const seq = seqRef.current
+                  setBusy(true)
                   try {
                     await orgApi.updateCompany(getToken(), company, input)
-                    onEdit(false)
+                    if (seqRef.current === seq) onEdit(false)
                     onChanged()
                     toast({
                       title: company.is_active && !input.is_active
@@ -209,19 +245,25 @@ function CompanyDetail({
                       variant: 'success',
                     })
                   } catch (err) {
-                    toast({ title: l('Gagal memperbarui perusahaan', 'Failed to update company'), description: errorMessage(err), variant: 'danger' })
+                    toast({ title: l('Gagal memperbarui perusahaan', 'Failed to update company'), description: errorMessage(err, locale), variant: 'danger' })
                     throw err
+                  } finally {
+                    setBusy(false)
                   }
                 }}
                 deleteLabel={l('Hapus perusahaan', 'Delete company')}
                 onDelete={async () => {
+                  const seq = seqRef.current
+                  setBusy(true)
                   try {
                     await orgApi.deleteCompany(getToken(), company)
-                    onDeleted()
+                    if (seqRef.current === seq) onDeleted()
                     toast({ title: l('Perusahaan dihapus', 'Company deleted'), description: company.name, variant: 'success' })
                   } catch (err) {
-                    toast({ title: l('Gagal menghapus perusahaan', 'Failed to delete company'), description: errorMessage(err), variant: 'danger' })
+                    toast({ title: l('Gagal menghapus perusahaan', 'Failed to delete company'), description: errorMessage(err, locale), variant: 'danger' })
                     throw err
+                  } finally {
+                    setBusy(false)
                   }
                 }}
               />
@@ -253,6 +295,18 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
   const [sites, reload] = useLoad(fetchSites)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [modal, setModal] = useState<'new' | 'edit' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
+
+  const openModal = (next: 'new' | 'edit') => {
+    seqRef.current += 1
+    setModal(next)
+  }
+  const closeModal = () => {
+    if (busy) return
+    seqRef.current += 1
+    setModal(null)
+  }
 
   const list = useMemo(() => (sites.kind === 'ok' ? sites.data : []), [sites])
   const roots = useMemo(() => buildTree(list, parentOfSite), [list])
@@ -268,11 +322,11 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
           <h3 className="text-sm font-semibold text-foreground">{l('Pohon site', 'Site tree')}</h3>
           <div className="flex flex-wrap items-center gap-2">
             {selected && (
-              <Button size="sm" variant="outline" onClick={() => setModal('edit')}>
+              <Button size="sm" variant="outline" onClick={() => openModal('edit')}>
                 <Pencil className="size-3.5" aria-hidden="true" /> {l('Ubah site', 'Edit site')}
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => setModal('new')}>
+            <Button size="sm" variant="outline" onClick={() => openModal('new')}>
               <Plus aria-hidden="true" /> {l('Tambah site', 'Add site')}
             </Button>
           </div>
@@ -310,13 +364,16 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
               roots={roots}
               selectedId={selectedId}
               label={l(`Site ${company.name}`, `Sites of ${company.name}`)}
-              onSelect={(id) => setSelectedId(id)}
+              onSelect={(id) => {
+                seqRef.current += 1
+                setSelectedId(id)
+              }}
             />
           </div>
         )}
       </section>
 
-      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) setModal(null) }}>
+      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) closeModal() }}>
         <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{modal === 'new' ? createTitle : l('Ubah site', 'Edit site')}</DialogTitle>
@@ -337,17 +394,23 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
               hideTitle
               sites={list}
               initial={{ ...emptyInput, parent_site_id: selected?.id ?? null }}
-              onCancel={() => setModal(null)}
+              onCancel={closeModal}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   const created = await orgApi.createSite(getToken(), company.id, input)
-                  setModal(null)
-                  setSelectedId(created.id)
+                  if (seqRef.current === seq) {
+                    setModal(null)
+                    setSelectedId(created.id)
+                  }
                   reload()
                   toast({ title: l('Site ditambahkan', 'Site added'), description: created.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menambahkan site', 'Failed to add site'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menambahkan site', 'Failed to add site'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />
@@ -364,11 +427,13 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
                 is_active: selected.is_active,
                 parent_site_id: selected.parent_site_id,
               }}
-              onCancel={() => setModal(null)}
+              onCancel={closeModal}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await orgApi.updateSite(getToken(), selected, input)
-                  setModal(null)
+                  if (seqRef.current === seq) setModal(null)
                   reload()
                   toast({
                     title: selected.is_active && !input.is_active
@@ -378,20 +443,28 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
                     variant: 'success',
                   })
                 } catch (err) {
-                  toast({ title: l('Gagal memperbarui site', 'Failed to update site'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal memperbarui site', 'Failed to update site'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
               onDelete={async () => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await orgApi.deleteSite(getToken(), selected)
-                  setModal(null)
-                  setSelectedId(null)
+                  if (seqRef.current === seq) {
+                    setModal(null)
+                    setSelectedId(null)
+                  }
                   reload()
                   toast({ title: l('Site dihapus', 'Site deleted'), description: selected.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menghapus site', 'Failed to delete site'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menghapus site', 'Failed to delete site'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />
@@ -472,7 +545,19 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
   )
   const [departments, reload] = useLoad(fetchDepartments)
   const [editing, setEditing] = useState<Department | 'new' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
   const list = departments.kind === 'ok' ? departments.data : []
+
+  const openEditing = (next: Department | 'new') => {
+    seqRef.current += 1
+    setEditing(next)
+  }
+  const closeEditing = () => {
+    if (busy) return
+    seqRef.current += 1
+    setEditing(null)
+  }
 
   const columns: Column<Department>[] = [
     {
@@ -509,7 +594,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
               id: 'edit',
               label: t('common.edit'),
               icon: <Pencil className="size-3.5" aria-hidden="true" />,
-              onSelect: () => setEditing(d),
+              onSelect: () => openEditing(d),
             },
           ]}
         />
@@ -522,7 +607,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
       <section aria-label={l('Daftar departemen', 'Department list')} className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground">{t('master.department')}</h3>
-          <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
+          <Button size="sm" variant="outline" onClick={() => openEditing('new')}>
             <Plus aria-hidden="true" /> {l('Tambah departemen', 'Add department')}
           </Button>
         </div>
@@ -543,7 +628,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
         )}
       </section>
 
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null) }}>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) closeEditing() }}>
         <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing === 'new' ? l('Departemen baru', 'New department') : l('Ubah departemen', 'Edit department')}</DialogTitle>
@@ -561,16 +646,20 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
               hideTitle
               initial={emptyInput}
               submitLabel={t('common.save')}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditing}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await orgApi.createDepartment(getToken(), company.id, input)
-                  setEditing(null)
+                  if (seqRef.current === seq) setEditing(null)
                   reload()
                   toast({ title: l('Departemen ditambahkan', 'Department added'), description: input.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menambahkan departemen', 'Failed to add department'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menambahkan departemen', 'Failed to add department'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />
@@ -581,11 +670,13 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
               hideTitle
               initial={{ code: editing.code, name: editing.name, is_active: editing.is_active }}
               submitLabel={t('common.save')}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditing}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await orgApi.updateDepartment(getToken(), editing, input)
-                  setEditing(null)
+                  if (seqRef.current === seq) setEditing(null)
                   reload()
                   toast({
                     title: editing.is_active && !input.is_active
@@ -595,20 +686,26 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
                     variant: 'success',
                   })
                 } catch (err) {
-                  toast({ title: l('Gagal memperbarui departemen', 'Failed to update department'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal memperbarui departemen', 'Failed to update department'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
               deleteLabel={l('Hapus departemen', 'Delete department')}
               onDelete={async () => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await orgApi.deleteDepartment(getToken(), editing)
-                  setEditing(null)
+                  if (seqRef.current === seq) setEditing(null)
                   reload()
                   toast({ title: l('Departemen dihapus', 'Department deleted'), description: editing.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menghapus departemen', 'Failed to delete department'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menghapus departemen', 'Failed to delete department'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />

@@ -37,7 +37,7 @@ export function AccountLink({
   const [userId, setUserId] = useState('')
   const [userError, setUserError] = useState<string | undefined>(undefined)
   const [focusErrorTick, setFocusErrorTick] = useState(0)
-  const [message, setMessage] = useState<string | null>(null)
+  const [message, setMessage] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   // Bumped to fetch the account list again after it turned out stale.
   const [attempt, setAttempt] = useState(0)
@@ -59,7 +59,7 @@ export function AccountLink({
       .then(setUsers)
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setMessage(employeeErrorMessage(err))
+        setMessage(err)
       })
     return () => ctrl.abort()
   }, [canPick, getToken, attempt])
@@ -76,8 +76,8 @@ export function AccountLink({
       setUsers([])
       toast({ title: labels.successTitle, description: labels.successDesc, variant: 'success' })
     } catch (err) {
-      const msg = employeeErrorMessage(err)
-      setMessage(msg)
+      const msg = employeeErrorMessage(err, locale)
+      setMessage(err)
       toast({ title: labels.errorTitle, description: msg, variant: 'danger' })
       const code = err instanceof ApiError ? err.code : ''
       if (code === 'employee_linked' || code === 'employee_inactive') onStale(employee.id)
@@ -208,9 +208,9 @@ export function AccountLink({
           </div>
         </>
       )}
-      {message && (
+      {message !== null && (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
-          {message}
+          {employeeErrorMessage(message, locale)}
         </p>
       )}
     </section>

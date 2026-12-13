@@ -83,50 +83,67 @@ function Field({
   )
 }
 
-function Readings({ token, assetId, meter }: { token: string; assetId: string; meter: Meter }) {
+function Readings({ getToken, assetId, meter }: { getToken: () => string; assetId: string; meter: Meter }) {
   const { locale, t, l } = useT()
   const [items, setItems] = useState<MeterReading[]>([])
   const [next, setNext] = useState<number | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  const genRef = useRef(0)
+  const moreCtrlRef = useRef<AbortController | null>(null)
 
   // Remounted by the card whenever the meter's latest reading changes.
   useEffect(() => {
+    const gen = ++genRef.current
+    moreCtrlRef.current?.abort()
     const ctrl = new AbortController()
     meterApi
-      .readings(token, assetId, meter.id, null, ctrl.signal)
+      .readings(getToken(), assetId, meter.id, null, ctrl.signal)
       .then((p) => {
+        if (genRef.current !== gen) return
         setItems(p.items)
         setNext(p.next_cursor)
+        setError(null)
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err, locale))
+        if (genRef.current !== gen) return
+        setError(err)
         setLoading(false)
       })
-    return () => ctrl.abort()
-  }, [token, assetId, meter.id, locale])
+    return () => {
+      ctrl.abort()
+      moreCtrlRef.current?.abort()
+    }
+  }, [getToken, assetId, meter.id])
 
   const more = async (cursor: number) => {
+    const gen = genRef.current
+    moreCtrlRef.current?.abort()
+    const ctrl = new AbortController()
+    moreCtrlRef.current = ctrl
     setLoading(true)
     try {
-      const p = await meterApi.readings(token, assetId, meter.id, cursor)
+      const p = await meterApi.readings(getToken(), assetId, meter.id, cursor, ctrl.signal)
+      if (genRef.current !== gen) return
       setItems((cur) => [...cur, ...p.items])
       setNext(p.next_cursor)
       setError(null)
     } catch (err) {
-      setError(assetErrorMessage(err, locale))
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (genRef.current !== gen) return
+      setError(err)
     } finally {
-      setLoading(false)
+      if (genRef.current === gen) setLoading(false)
     }
   }
 
   return (
     <div className="space-y-2">
-      {error && (
+      {error !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {assetErrorMessage(error, locale)}
         </p>
       )}
       <ol
@@ -164,7 +181,7 @@ function Readings({ token, assetId, meter }: { token: string; assetId: string; m
 
 type DialogMode = 'record' | 'reset' | null
 
-function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: string; assetId: string; meter: Meter; canManage: boolean; onChanged: () => void }) {
+function MeterCard({ getToken, assetId, meter, canManage, onChanged }: { getToken: () => string; assetId: string; meter: Meter; canManage: boolean; onChanged: () => void }) {
   const { locale, t, l } = useT()
   const [dialogMode, setDialogMode] = useState<DialogMode>(null)
   const [showHistory, setShowHistory] = useState(false)
@@ -226,8 +243,8 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
     setBusy(true)
     try {
       const wasReset = dialogMode === 'reset'
-      if (wasReset) await meterApi.reset(token, assetId, meter.id, v, reason.trim())
-      else await meterApi.record(token, assetId, meter.id, v)
+      if (wasReset) await meterApi.reset(getToken(), assetId, meter.id, v, reason.trim())
+      else await meterApi.record(getToken(), assetId, meter.id, v)
       closeDialog()
       toast({
         title: wasReset ? l('Meter direset.', 'Meter reset.') : l('Pembacaan dicatat.', 'Reading recorded.'),
@@ -296,9 +313,9 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
           )}
         </div>
       </div>
-      {showHistory && <Readings key={latest?.id} token={token} assetId={assetId} meter={meter} />}
+      {showHistory && <Readings key={latest?.id} getToken={getToken} assetId={assetId} meter={meter} />}
 
-      <Dialog open={dialogMode !== null} onOpenChange={(isOpen) => { if (!isOpen) closeDialog() }}>
+      <Dialog open={dialogMode !== null} onOpenChange={(isOpen) => { if (!isOpen && !busy) closeDialog() }}>
         <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
@@ -386,12 +403,12 @@ function MeterCard({ token, assetId, meter, canManage, onChanged }: { token: str
 }
 
 function AddMeter({
-  token,
+  getToken,
   assetId,
   onDone,
   onCancel,
 }: {
-  token: string
+  getToken: () => string
   assetId: string
   onDone: () => void
   onCancel: () => void
@@ -437,7 +454,7 @@ function AddMeter({
     }
     setBusy(true)
     try {
-      await meterApi.create(token, assetId, { name: name.trim(), unit: unit.trim(), ...(initial.trim() ? { initial_value: initial.trim() } : {}) })
+      await meterApi.create(getToken(), assetId, { name: name.trim(), unit: unit.trim(), ...(initial.trim() ? { initial_value: initial.trim() } : {}) })
       toast({
         title: l('Meter berhasil ditambahkan', 'Meter added'),
         description: `${name.trim()} (${unit.trim()})`,
@@ -537,8 +554,14 @@ interface Props {
 /** Meters of one asset (operating hours, km) with their latest reading and the readings log. */
 export function MetersSection({ token, assetId, canManage }: Props) {
   const { locale, t, l } = useT()
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
+
   const [items, setItems] = useState<Meter[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [reload, setReload] = useState(0)
   const [adding, setAdding] = useState(false)
   const headingId = useId()
@@ -546,17 +569,17 @@ export function MetersSection({ token, assetId, canManage }: Props) {
   useEffect(() => {
     const ctrl = new AbortController()
     meterApi
-      .list(token, assetId, ctrl.signal)
+      .list(getToken(), assetId, ctrl.signal)
       .then((list) => {
         setItems(list)
         setError(null)
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err, locale))
+        setError(err)
       })
     return () => ctrl.abort()
-  }, [token, assetId, reload, locale])
+  }, [getToken, assetId, reload])
 
   const changed = useCallback(() => setReload((n) => n + 1), [])
 
@@ -572,17 +595,17 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           </Button>
         )}
       </div>
-      {error && (
+      {error !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {assetErrorMessage(error, locale)}
         </p>
       )}
-      {items === null && !error && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+      {items === null && error === null && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
       {items?.length === 0 && <p className="text-sm text-muted-foreground">{l('Belum ada meter.', 'No meters yet.')}</p>}
       {items && items.length > 0 && (
         <ul className="divide-y divide-border rounded-lg border border-border bg-card">
           {items.map((m) => (
-            <MeterCard key={m.id} token={token} assetId={assetId} meter={m} canManage={canManage} onChanged={changed} />
+            <MeterCard key={m.id} getToken={getToken} assetId={assetId} meter={m} canManage={canManage} onChanged={changed} />
           ))}
         </ul>
       )}
@@ -597,7 +620,7 @@ export function MetersSection({ token, assetId, canManage }: Props) {
           </DialogHeader>
           {adding && canManage && (
             <AddMeter
-              token={token}
+              getToken={getToken}
               assetId={assetId}
               onCancel={() => setAdding(false)}
               onDone={() => {

@@ -11,7 +11,7 @@ import { configErrorMessage } from './api'
 
 /** Pengaturan → Konfigurasi tenant: asset code format, conditions, failure codes. */
 export function TenantConfigPage({ token }: { token: string }) {
-  const { l } = useT()
+  const { locale, l } = useT()
   // Calls read the latest access token through getToken, which never changes
   // identity, so a token renewal does not refetch or reset an open form.
   const tokenRef = useRef(token)
@@ -21,7 +21,7 @@ export function TenantConfigPage({ token }: { token: string }) {
   const getToken = useCallback(() => tokenRef.current, [])
 
   const [canManage, setCanManage] = useState(false)
-  const [permError, setPermError] = useState<string | null>(null)
+  const [permError, setPermError] = useState<unknown>(null)
 
   // Only decides what to show; the server checks every write.
   useEffect(() => {
@@ -33,19 +33,19 @@ export function TenantConfigPage({ token }: { token: string }) {
         setPermError(null)
       })
       .catch((err: unknown) => {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) setPermError(configErrorMessage(err))
+        if (!(err instanceof DOMException && err.name === 'AbortError')) setPermError(err)
       })
     return () => ctrl.abort()
   }, [getToken])
 
   return (
     <div className="space-y-5">
-      {permError && (
+      {permError !== null && (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-sm text-destructive">
-          {permError}
+          {configErrorMessage(permError, locale)}
         </p>
       )}
-      {!canManage && !permError && (
+      {!canManage && permError === null && (
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-sm text-muted-foreground">
           <Eye className="size-4 shrink-0" aria-hidden="true" />
           <span>{l('Anda bisa melihat konfigurasi ini, tetapi tidak mengubahnya.', 'You can view this configuration, but you cannot edit it.')}</span>

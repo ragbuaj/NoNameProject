@@ -55,6 +55,19 @@ describe('DatePicker', () => {
     expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument()
   })
+
+  it('renders clear button as a sibling outside the trigger button and clears without opening popover', async () => {
+    const onChange = vi.fn()
+    render(<DatePicker value="2026-05-15" onChange={onChange} ariaLabel="Tanggal beli" clearable />)
+
+    const trigger = screen.getByRole('button', { name: 'Tanggal beli' })
+    const clearBtn = screen.getByRole('button', { name: 'Hapus tanggal' })
+    expect(trigger.contains(clearBtn)).toBe(false)
+
+    await userEvent.click(clearBtn)
+    expect(onChange).toHaveBeenCalledWith('')
+    expect(screen.queryByRole('dialog', { name: 'Pilih tanggal' })).not.toBeInTheDocument()
+  })
 })
 
 describe('Combobox', () => {
@@ -78,7 +91,16 @@ describe('Combobox', () => {
 
     await userEvent.click(trigger)
     const search = screen.getByPlaceholderText('Cari...')
+    const listbox = screen.getByRole('listbox')
+    expect(search).toHaveAttribute('aria-controls', listbox.id)
+    expect(search).toHaveAttribute('aria-activedescendant', `${listbox.id}-opt-0`)
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(search).toHaveAttribute('aria-activedescendant', `${listbox.id}-opt-1`)
+
     await userEvent.type(search, 'Bengkel')
+    expect(search).toHaveAttribute('aria-activedescendant', `${listbox.id}-opt-0`)
+    expect(screen.getByRole('option', { name: 'Bengkel Selatan' })).toHaveAttribute('id', `${listbox.id}-opt-0`)
     await userEvent.keyboard('{Enter}')
 
     expect(onChange).toHaveBeenCalledWith('bengkel-c')
@@ -106,6 +128,16 @@ describe('Stepper', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: /Informasi Dasar/i }))
     expect(onStepChange).toHaveBeenCalledWith(0)
+  })
+
+  it('translates nav aria-label when locale is en', () => {
+    window.localStorage.setItem('nonameproject.locale', 'en')
+    render(
+      <LocaleProvider>
+        <Stepper currentStep={0} steps={[{ id: 'a', label: 'Step A' }]} />
+      </LocaleProvider>
+    )
+    expect(screen.getByRole('navigation', { name: 'Form steps' })).toBeInTheDocument()
   })
 })
 
@@ -198,6 +230,10 @@ describe('NotificationBell', () => {
 
     const btn = screen.getByRole('button', { name: /Notifikasi \(1 belum dibaca\)/i })
     await userEvent.click(btn)
+    const allTab = screen.getByRole('tab', { name: /Semua/i })
+    const allPanelId = allTab.getAttribute('aria-controls')
+    expect(allPanelId).toBeTruthy()
+    expect(document.getElementById(allPanelId!)).toHaveAttribute('role', 'tabpanel')
     expect(screen.getByText('Pengajuan baru')).toBeInTheDocument()
     expect(screen.getByText('Perbaikan selesai')).toBeInTheDocument()
 

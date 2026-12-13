@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, Link2, Pencil, Search, Unlink } from 'lucide-react'
 
 import { LoadStatus } from '@/components/load'
@@ -50,12 +50,12 @@ const when = (iso: string, locale: Locale) =>
   new Date(iso).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 
 /** Components of an asset, one level down, with a way to open each. */
-function Components({ token, asset, onOpen }: { token: string; asset: Asset; onOpen: (id: string) => void }) {
+function Components({ getToken, asset, onOpen }: { getToken: () => string; asset: Asset; onOpen: (id: string) => void }) {
   const { locale, l } = useT()
   const [state, reload] = useLoad(
     useCallback(
-      (s: AbortSignal) => assetApi.list(token, { ...emptyFilter, parentId: asset.id, sort: 'code' }, 0, s),
-      [token, asset.id],
+      (s: AbortSignal) => assetApi.list(getToken(), { ...emptyFilter, parentId: asset.id, sort: 'code' }, 0, s),
+      [getToken, asset.id],
     ),
   )
   return (
@@ -97,43 +97,60 @@ function Components({ token, asset, onOpen }: { token: string; asset: Asset; onO
   )
 }
 
-function History({ token, id }: { token: string; id: string }) {
+function History({ getToken, id }: { getToken: () => string; id: string }) {
   const { locale, t, l } = useT()
   const [items, setItems] = useState<AssetEvent[]>([])
   const [next, setNext] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  const genRef = useRef(0)
+  const moreCtrlRef = useRef<AbortController | null>(null)
 
   // The parent remounts this with a new key on every write, so the history
   // is fetched again.
   useEffect(() => {
+    const gen = ++genRef.current
+    moreCtrlRef.current?.abort()
     const ctrl = new AbortController()
     assetApi
-      .events(token, id, null, ctrl.signal)
+      .events(getToken(), id, null, ctrl.signal)
       .then((p) => {
+        if (genRef.current !== gen) return
         setItems(p.items)
         setNext(p.next_cursor)
+        setError(null)
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(assetErrorMessage(err, locale))
+        if (genRef.current !== gen) return
+        setError(err)
         setLoading(false)
       })
-    return () => ctrl.abort()
-  }, [token, id, locale])
+    return () => {
+      ctrl.abort()
+      moreCtrlRef.current?.abort()
+    }
+  }, [getToken, id])
 
   const more = async (cursor: string) => {
+    const gen = genRef.current
+    moreCtrlRef.current?.abort()
+    const ctrl = new AbortController()
+    moreCtrlRef.current = ctrl
     setLoading(true)
     try {
-      const p = await assetApi.events(token, id, cursor)
+      const p = await assetApi.events(getToken(), id, cursor, ctrl.signal)
+      if (genRef.current !== gen) return
       setItems((cur) => [...cur, ...p.items])
       setNext(p.next_cursor)
       setError(null)
     } catch (err) {
-      setError(assetErrorMessage(err, locale))
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (genRef.current !== gen) return
+      setError(err)
     } finally {
-      setLoading(false)
+      if (genRef.current === gen) setLoading(false)
     }
   }
 
@@ -142,9 +159,9 @@ function History({ token, id }: { token: string; id: string }) {
       <h3 id="history-h" className="text-sm font-semibold text-foreground">
         {t('assets.tab.history')}
       </h3>
-      {error && (
+      {error !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {assetErrorMessage(error, locale)}
         </p>
       )}
       {items.length > 0 && (
@@ -175,11 +192,11 @@ function History({ token, id }: { token: string; id: string }) {
 }
 
 /** Picks the asset this one is installed in: search by name or code. */
-function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; onDone: (a: Asset) => void }) {
+function InstallPanel({ getToken, asset, onDone }: { getToken: () => string; asset: Asset; onDone: (a: Asset) => void }) {
   const { locale, l } = useT()
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Asset[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const { toast } = useToast()
   const inputId = useId()
@@ -189,27 +206,33 @@ function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; o
     const ctrl = new AbortController()
     const timer = setTimeout(() => {
       assetApi
-        .list(token, { ...emptyFilter, q, siteId: asset.site.id, sort: 'code' }, 0, ctrl.signal)
-        .then((p) => setFound(p.items.filter((a) => a.id !== asset.id)))
+        .list(getToken(), { ...emptyFilter, q, siteId: asset.site.id, sort: 'code' }, 0, ctrl.signal)
+        .then((p) => {
+          setFound(p.items.filter((a) => a.id !== asset.id))
+          setError(null)
+        })
         .catch((err: unknown) => {
-          if (!(err instanceof DOMException && err.name === 'AbortError')) setError(assetErrorMessage(err, locale))
+          if (!(err instanceof DOMException && err.name === 'AbortError')) setError(err)
         })
     }, 300)
     return () => {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [q, token, asset.id, asset.site.id, locale])
+  }, [q, getToken, asset.id, asset.site.id])
 
   const install = async (parent: Asset) => {
     setBusy(true)
     setError(null)
     try {
-      onDone(await assetApi.install(token, asset, parent.id))
+      onDone(await assetApi.install(getToken(), asset, parent.id))
     } catch (err) {
-      const msg = assetErrorMessage(err, locale)
-      setError(msg)
-      toast({ title: l('Gagal memasang komponen', 'Failed to install component'), description: msg, variant: 'danger' })
+      setError(err)
+      toast({
+        title: l('Gagal memasang komponen', 'Failed to install component'),
+        description: assetErrorMessage(err, locale),
+        variant: 'danger',
+      })
     } finally {
       setBusy(false)
     }
@@ -235,9 +258,9 @@ function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; o
           onChange={(e) => setQ(e.target.value)}
         />
       </div>
-      {error && (
+      {error !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {assetErrorMessage(error, locale)}
         </p>
       )}
       <ul className="divide-y divide-border">
@@ -259,7 +282,13 @@ function InstallPanel({ token, asset, onDone }: { token: string; asset: Asset; o
 /** One asset: its data, components, history, and the actions for who may manage. */
 export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
   const { locale, t, l, formatDate } = useT()
-  const [state, reload] = useLoad(useCallback((s: AbortSignal) => assetApi.get(token, id, s), [token, id]))
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
+
+  const [state, reload] = useLoad(useCallback((s: AbortSignal) => assetApi.get(getToken(), id, s), [getToken, id]))
   const [asset, setAsset] = useState<Asset | null>(null)
   const [mode, setMode] = useState<'view' | 'edit' | 'install'>('view')
   const [error, setError] = useState<string | null>(null)
@@ -285,7 +314,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
 
   const save = async (input: AssetInput) => {
     try {
-      const saved = await assetApi.update(token, a, input)
+      const saved = await assetApi.update(getToken(), a, input)
       setAsset(saved)
       setMode('view')
       toast({
@@ -307,7 +336,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
     setBusy(true)
     setError(null)
     try {
-      setAsset(await assetApi.remove(token, a, ''))
+      setAsset(await assetApi.remove(getToken(), a, ''))
       toast({ title: l('Komponen dilepas dari induknya.', 'Component detached from parent.'), variant: 'success' })
     } catch (err) {
       const msg = assetErrorMessage(err, locale)
@@ -396,7 +425,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
             )}
             {mode === 'install' && writable && (
               <InstallPanel
-                token={token}
+                getToken={getToken}
                 asset={a}
                 onDone={(saved) => {
                   setAsset(saved)
@@ -466,7 +495,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               </TabPanel>
 
               <TabPanel value="components">
-                <Components key={`components-${a.version}`} token={token} asset={a} onOpen={onOpen} />
+                <Components key={`components-${a.version}`} getToken={getToken} asset={a} onOpen={onOpen} />
               </TabPanel>
 
               <TabPanel value="meters">
@@ -478,7 +507,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               </TabPanel>
 
               <TabPanel value="history">
-                <History key={`history-${a.version}`} token={token} id={a.id} />
+                <History key={`history-${a.version}`} getToken={getToken} id={a.id} />
               </TabPanel>
             </Tabs>
           </CardContent>

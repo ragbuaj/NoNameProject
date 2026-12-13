@@ -132,7 +132,7 @@ export function EmployeeForm({
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      const msg = employeeErrorMessage(err)
+      const msg = employeeErrorMessage(err, locale)
       setMessage(msg)
       toast({
         title: employee ? l('Gagal memperbarui pegawai', 'Failed to update employee') : l('Gagal menambahkan pegawai', 'Failed to add employee'),

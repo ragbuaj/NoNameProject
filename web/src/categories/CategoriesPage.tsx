@@ -21,7 +21,7 @@ import { ApiError } from '@/org/api'
 import { categoryApi, categoryErrorMessage, type Category, type CategoryInput } from './api'
 import { CategoryForm } from './CategoryForm'
 
-type Load = { kind: 'loading' } | { kind: 'ok'; items: Category[] } | { kind: 'error'; message: string }
+type Load = { kind: 'loading' } | { kind: 'ok'; items: Category[] } | { kind: 'error'; error: unknown }
 
 const fieldTypeLabelsId: Record<FieldType, string> = {
   text: 'Teks',
@@ -71,10 +71,10 @@ export function CategoriesPage({ token }: { token: string }) {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setLoad({ kind: 'error', message: categoryErrorMessage(err, locale) })
+        setLoad({ kind: 'error', error: err })
       })
     return () => ctrl.abort()
-  }, [getToken, attempt, locale])
+  }, [getToken, attempt])
 
   const reload = () => setAttempt((n) => n + 1)
 
@@ -159,7 +159,7 @@ export function CategoriesPage({ token }: { token: string }) {
             {load.kind === 'error' && (
               <div className="space-y-2">
                 <p role="alert" className="text-sm text-destructive">
-                  {load.message}
+                  {categoryErrorMessage(load.error, locale)}
                 </p>
                 <Button size="sm" variant="outline" onClick={reload}>
                   {t('common.retry')}

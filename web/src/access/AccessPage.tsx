@@ -40,10 +40,10 @@ import {
   type User,
 } from './api'
 
-type Load<T> = { kind: 'loading' } | { kind: 'ok'; data: T } | { kind: 'error'; message: string }
+type Load<T> = { kind: 'loading' } | { kind: 'ok'; data: T } | { kind: 'error'; error: unknown }
 
 /** Loads with fetcher whenever it or the reload counter changes. */
-function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>, toMessage: (err: unknown) => string) {
+function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<Load<T>>({ kind: 'loading' })
   useEffect(() => {
@@ -52,16 +52,16 @@ function useLoad<T>(fetcher: (signal: AbortSignal) => Promise<T>, toMessage: (er
       .then((data) => setState({ kind: 'ok', data }))
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        setState({ kind: 'error', message: toMessage(err) })
+        setState({ kind: 'error', error: err })
       })
     return () => ctrl.abort()
-  }, [fetcher, attempt, toMessage])
+  }, [fetcher, attempt])
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
   return [state, reload] as const
 }
 
 function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void }) {
-  const { t } = useT()
+  const { locale, t } = useT()
   if (state.kind === 'loading') {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -74,7 +74,7 @@ function Status({ state, onRetry }: { state: Load<unknown>; onRetry: () => void 
       <Card>
         <CardContent className="space-y-3">
           <p role="alert" className="text-sm text-destructive">
-            {state.message}
+            {accessErrorMessage(state.error, undefined, locale)}
           </p>
           <Button size="sm" variant="outline" onClick={onRetry}>
             {t('common.retry')}
@@ -107,7 +107,7 @@ export function AccessPage({ token }: { token: string }) {
       ),
     [getToken],
   )
-  const [basics, reload] = useLoad(fetchBasics, accessErrorMessage)
+  const [basics, reload] = useLoad(fetchBasics)
 
   if (basics.kind !== 'ok') return <Status state={basics} onRetry={reload} />
   const { permissions, roles } = basics.data
@@ -162,9 +162,20 @@ function RolesPanel({
   onChanged: () => void
 }) {
   const { t, l } = useT()
-  const [modal, setModal] = useState<'new' | string | null>(null)
-  const activeRole = modal && modal !== 'new' ? (roles.find((r) => r.id === modal) ?? null) : null
-  const isNew = modal === 'new'
+  const [modal, setModal] = useState<{ seq: number; target: 'new' | string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
+  const openModal = (target: 'new' | string) => {
+    seqRef.current += 1
+    setModal({ seq: seqRef.current, target })
+  }
+  const closeModal = () => {
+    if (busy) return
+    seqRef.current += 1
+    setModal(null)
+  }
+  const activeRole = modal && modal.target !== 'new' ? (roles.find((r) => r.id === modal.target) ?? null) : null
+  const isNew = modal?.target === 'new'
   const readOnly = activeRole?.builtin_key != null
 
   return (
@@ -174,7 +185,7 @@ function RolesPanel({
           <CardTitle>{l('Role', 'Roles')}</CardTitle>
           <CardDescription>{l('Pilih role untuk melihat atau mengubah matriks izin.', 'Select a role to view or edit its permission matrix.')}</CardDescription>
           <CardAction>
-            <Button size="sm" onClick={() => setModal('new')}>
+            <Button size="sm" onClick={() => openModal('new')}>
               <Plus aria-hidden="true" /> {l('Role baru', 'New role')}
             </Button>
           </CardAction>
@@ -188,7 +199,7 @@ function RolesPanel({
                 <li key={r.id}>
                   <button
                     type="button"
-                    onClick={() => setModal(r.id)}
+                    onClick={() => openModal(r.id)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50"
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -220,7 +231,7 @@ function RolesPanel({
         </CardContent>
       </Card>
 
-      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) setModal(null) }}>
+      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) closeModal() }}>
         <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <div className="flex flex-wrap items-center gap-2">
@@ -247,22 +258,23 @@ function RolesPanel({
                     : l('Atur nama, keterangan, dan matriks hak akses untuk role ini.', 'Configure name, description, and permission matrix for this role.')}
             </DialogDescription>
           </DialogHeader>
-          {(isNew || activeRole) && (
+          {modal && (isNew || activeRole) && (
             <RoleEditor
               // Remount on another role or a newer version, so a draft is never
               // sent with a version it was not based on (that would overwrite
               // someone else's change instead of failing with version_conflict).
-              key={isNew ? 'new' : `${activeRole!.id}-${activeRole!.version}`}
+              key={isNew ? `new:${modal.seq}` : `${modal.seq}:${activeRole!.id}-${activeRole!.version}`}
               getToken={getToken}
               permissions={permissions}
               role={isNew ? null : activeRole}
-              onCancel={() => setModal(null)}
+              onBusyChange={setBusy}
+              onCancel={closeModal}
               onSaved={() => {
-                setModal(null)
+                if (seqRef.current === modal.seq) setModal(null)
                 onChanged()
               }}
               onDeleted={() => {
-                setModal(null)
+                if (seqRef.current === modal.seq) setModal(null)
                 onChanged()
               }}
             />
@@ -277,6 +289,7 @@ function RoleEditor({
   getToken,
   permissions,
   role,
+  onBusyChange,
   onCancel,
   onSaved,
   onDeleted,
@@ -284,6 +297,7 @@ function RoleEditor({
   getToken: () => string
   permissions: Permission[]
   role: Role | null
+  onBusyChange?: (busy: boolean) => void
   onCancel: () => void
   onSaved: (role: Role) => void
   onDeleted: (id: string) => void
@@ -332,12 +346,13 @@ function RoleEditor({
 
   const run = async (action: () => Promise<void>, errorTitle: string) => {
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     setFields({})
     try {
       await action()
     } catch (err) {
-      const msg = accessErrorMessage(err, label)
+      const msg = accessErrorMessage(err, label, locale)
       setError(msg)
       if (err instanceof ApiError) {
         setFields(err.fields)
@@ -346,6 +361,7 @@ function RoleEditor({
       toast({ title: errorTitle, description: msg, variant: 'danger' })
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
     }
   }
 
@@ -675,11 +691,23 @@ function AssignmentsPanel({
     [getToken],
   )
   const { toast } = useToast()
-  const [state, reload] = useLoad(fetcher, accessErrorMessage)
+  const [state, reload] = useLoad(fetcher)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [creatingSeq, setCreatingSeq] = useState<number | null>(null)
+  const [creatingBusy, setCreatingBusy] = useState(false)
+  const seqRef = useRef(0)
   const label = useMemo(() => labeler(permissions), [permissions])
+
+  const openCreating = () => {
+    seqRef.current += 1
+    setCreatingSeq(seqRef.current)
+  }
+  const closeCreating = () => {
+    if (creatingBusy) return
+    seqRef.current += 1
+    setCreatingSeq(null)
+  }
 
   const scopeTypeBadge: Record<ScopeType, { label: string; variant: 'accent' | 'info' | 'success' }> = {
     TENANT: { label: formatStatusLabel('TENANT', locale), variant: 'accent' },
@@ -735,7 +763,7 @@ function AssignmentsPanel({
       reload()
       onChanged() // role user counts
     } catch (err) {
-      const msg = accessErrorMessage(err, label)
+      const msg = accessErrorMessage(err, label, locale)
       setError(msg)
       toast({ title: l('Gagal mencabut penugasan', 'Failed to revoke assignment'), description: msg, variant: 'danger' })
     } finally {
@@ -816,7 +844,7 @@ function AssignmentsPanel({
             )}
           </CardDescription>
           <CardAction>
-            <Button size="sm" onClick={() => setCreating(true)}>
+            <Button size="sm" onClick={openCreating}>
               <Plus aria-hidden="true" /> {l('Tambah penugasan', 'Add assignment')}
             </Button>
           </CardAction>
@@ -840,7 +868,7 @@ function AssignmentsPanel({
         </CardContent>
       </Card>
 
-      <Dialog open={creating} onOpenChange={setCreating}>
+      <Dialog open={creatingSeq !== null} onOpenChange={(open) => { if (!open) closeCreating() }}>
         <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{l('Tambah penugasan', 'Add assignment')}</DialogTitle>
@@ -851,16 +879,18 @@ function AssignmentsPanel({
               )}
             </DialogDescription>
           </DialogHeader>
-          {creating && (
+          {creatingSeq !== null && (
             <AssignmentForm
+              key={creatingSeq}
               getToken={getToken}
               permissions={permissions}
               roles={roles}
               users={users}
               org={org}
-              onCancel={() => setCreating(false)}
+              onBusyChange={setCreatingBusy}
+              onCancel={closeCreating}
               onCreated={() => {
-                setCreating(false)
+                if (seqRef.current === creatingSeq) setCreatingSeq(null)
                 reload()
                 onChanged()
               }}
@@ -878,6 +908,7 @@ function AssignmentForm({
   roles,
   users,
   org,
+  onBusyChange,
   onCancel,
   onCreated,
 }: {
@@ -886,6 +917,7 @@ function AssignmentForm({
   roles: Role[]
   users: User[]
   org: OrgData
+  onBusyChange?: (busy: boolean) => void
   onCancel: () => void
   onCreated: () => void
 }) {
@@ -949,6 +981,7 @@ function AssignmentForm({
       return
     }
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     setFields({})
     try {
@@ -976,7 +1009,7 @@ function AssignmentForm({
       })
       onCreated()
     } catch (err) {
-      const msg = accessErrorMessage(err, label)
+      const msg = accessErrorMessage(err, label, locale)
       setError(msg)
       if (err instanceof ApiError) {
         setFields(err.fields)
@@ -985,6 +1018,7 @@ function AssignmentForm({
       toast({ title: l('Gagal menambahkan penugasan', 'Failed to add assignment'), description: msg, variant: 'danger' })
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
     }
   }
 

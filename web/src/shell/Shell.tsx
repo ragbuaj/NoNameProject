@@ -26,7 +26,6 @@ import { Link } from './router'
 import { useRouter } from './routerContext'
 import { matchRoute, mobileTabs } from './routes'
 
-const SHEET_QUERY = 'sheet=menu'
 const SIDEBAR_STORAGE_KEY = 'nonameproject.sidebarCollapsed'
 
 function readSidebarCollapsed(): boolean {
@@ -270,11 +269,21 @@ function MobileShell({ notifications }: { notifications: NotificationControls })
   const isTabRoot = Boolean(route && tabIds.has(route.id) && path === route.path)
   const sheetOpen = new URLSearchParams(search).get('sheet') === 'menu'
 
-  const openSheet = () => go(`${path}?${SHEET_QUERY}`, { state: { sheet: true } })
+  const openSheet = () => {
+    const params = new URLSearchParams(search)
+    params.set('sheet', 'menu')
+    go(`${path}?${params.toString()}`, { state: { sheet: true } })
+  }
   const closeSheet = () => {
     // Opened by a push: step back so history stays clean; opened by a link: just drop the query.
-    if ((window.history.state as { sheet?: boolean } | null)?.sheet) window.history.back()
-    else go(path, { replace: true })
+    if ((window.history.state as { sheet?: boolean } | null)?.sheet) {
+      window.history.back()
+    } else {
+      const params = new URLSearchParams(search)
+      params.delete('sheet')
+      const nextSearch = params.toString()
+      go(nextSearch ? `${path}?${nextSearch}` : path, { replace: true })
+    }
   }
   const back = () => (window.history.length > 1 ? window.history.back() : go('/'))
 
@@ -355,7 +364,7 @@ function MobileShell({ notifications }: { notifications: NotificationControls })
         </ul>
       </nav>
       <BottomSheet open={sheetOpen} title={t('nav.menu')} onClose={closeSheet}>
-        <MenuList onNavigate={() => undefined} />
+        <MenuList onNavigate={(to) => go(to, { replace: true })} />
       </BottomSheet>
     </div>
   )

@@ -137,6 +137,18 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
   const [locations, reload] = useLoad(fetchLocations)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [modal, setModal] = useState<'new' | 'edit' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const seqRef = useRef(0)
+
+  const openModal = (next: 'new' | 'edit') => {
+    seqRef.current += 1
+    setModal(next)
+  }
+  const closeModal = () => {
+    if (busy) return
+    seqRef.current += 1
+    setModal(null)
+  }
 
   const list = useMemo(() => (locations.kind === 'ok' ? locations.data : []), [locations])
   const roots = useMemo(() => buildTree(list, parentOfLocation), [list])
@@ -155,7 +167,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
             )}
           </CardDescription>
           <CardAction>
-            <Button size="sm" variant="outline" disabled={locations.kind !== 'ok'} onClick={() => setModal('new')}>
+            <Button size="sm" variant="outline" disabled={locations.kind !== 'ok'} onClick={() => openModal('new')}>
               <Plus aria-hidden="true" /> {l('Tambah lokasi', 'Add location')}
             </Button>
           </CardAction>
@@ -193,7 +205,10 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                       )}
                     </span>
                   )}
-                  onSelect={(id) => setSelectedId(id)}
+                  onSelect={(id) => {
+                    seqRef.current += 1
+                    setSelectedId(id)
+                  }}
                 />
               </div>
             )}
@@ -232,7 +247,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 </div>
                 <Separator />
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setModal('edit')}>
+                  <Button size="sm" variant="outline" onClick={() => openModal('edit')}>
                     <Pencil className="size-3.5" aria-hidden="true" /> {l('Ubah lokasi', 'Edit location')}
                   </Button>
                 </div>
@@ -244,7 +259,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
         </CardContent>
       </Card>
 
-      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) setModal(null) }}>
+      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) closeModal() }}>
         <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{modal === 'new' ? l('Lokasi baru', 'New location') : l('Ubah lokasi', 'Edit location')}</DialogTitle>
@@ -274,17 +289,23 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 type: selected ? 'RUANGAN' : 'GEDUNG',
                 parent_location_id: selected?.id ?? null,
               }}
-              onCancel={() => setModal(null)}
+              onCancel={closeModal}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   const created = await locationApi.create(getToken(), site.id, input)
-                  setModal(null)
-                  setSelectedId(created.id)
+                  if (seqRef.current === seq) {
+                    setModal(null)
+                    setSelectedId(created.id)
+                  }
                   reload()
                   toast({ title: l('Lokasi ditambahkan', 'Location added'), description: created.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menambahkan lokasi', 'Failed to add location'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menambahkan lokasi', 'Failed to add location'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />
@@ -302,11 +323,13 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                 type: selected.type,
                 parent_location_id: selected.parent_location_id,
               }}
-              onCancel={() => setModal(null)}
+              onCancel={closeModal}
               onSubmit={async (input) => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await locationApi.update(getToken(), selected, input)
-                  setModal(null)
+                  if (seqRef.current === seq) setModal(null)
                   reload()
                   toast({
                     title: selected.is_active && !input.is_active
@@ -316,20 +339,28 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
                     variant: 'success',
                   })
                 } catch (err) {
-                  toast({ title: l('Gagal memperbarui lokasi', 'Failed to update location'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal memperbarui lokasi', 'Failed to update location'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
               onDelete={async () => {
+                const seq = seqRef.current
+                setBusy(true)
                 try {
                   await locationApi.remove(getToken(), selected)
-                  setModal(null)
-                  setSelectedId(null)
+                  if (seqRef.current === seq) {
+                    setModal(null)
+                    setSelectedId(null)
+                  }
                   reload()
                   toast({ title: l('Lokasi dihapus', 'Location deleted'), description: selected.name, variant: 'success' })
                 } catch (err) {
-                  toast({ title: l('Gagal menghapus lokasi', 'Failed to delete location'), description: errorMessage(err), variant: 'danger' })
+                  toast({ title: l('Gagal menghapus lokasi', 'Failed to delete location'), description: errorMessage(err, locale), variant: 'danger' })
                   throw err
+                } finally {
+                  setBusy(false)
                 }
               }}
             />

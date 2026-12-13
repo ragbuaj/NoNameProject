@@ -90,24 +90,43 @@ export function employeeFieldMessage(field: string, code: string | undefined, lo
   return undefined
 }
 
-export function employeeErrorMessage(err: unknown): string {
+export function employeeErrorMessage(err: unknown, locale: Locale = 'id'): string {
   if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'forbidden':
-        return 'Anda tidak punya izin untuk tindakan ini. Mengubah tautan, departemen, atau status pegawai berakun mengubah akses akunnya.'
-      case 'user_inactive':
-        return 'Akun itu sudah dinonaktifkan.'
-      case 'number_taken':
-        return 'Periksa kembali isian yang ditandai.'
-      case 'employee_inactive':
-        return 'Pegawai nonaktif tidak bisa ditautkan.'
-      case 'employee_linked':
-        return 'Pegawai ini sudah tertaut ke akun lain. Muat ulang daftar.'
-      case 'user_linked':
-        return 'Akun itu sudah tertaut ke pegawai lain.'
-      case 'busy':
-        return 'Data sedang diubah orang lain. Coba lagi sebentar.'
+    if (locale === 'en') {
+      switch (err.code) {
+        case 'forbidden':
+          return 'You do not have permission for this action. Changing the link, department, or status of an employee with an account affects their account access.'
+        case 'user_inactive':
+          return 'That account has been deactivated.'
+        case 'number_taken':
+          return 'Please review the highlighted fields.'
+        case 'employee_inactive':
+          return 'Inactive employees cannot be linked.'
+        case 'employee_linked':
+          return 'This employee is already linked to another account. Reload the list.'
+        case 'user_linked':
+          return 'That account is already linked to another employee.'
+        case 'busy':
+          return 'This record is being modified by someone else. Please try again shortly.'
+      }
+    } else {
+      switch (err.code) {
+        case 'forbidden':
+          return 'Anda tidak punya izin untuk tindakan ini. Mengubah tautan, departemen, atau status pegawai berakun mengubah akses akunnya.'
+        case 'user_inactive':
+          return 'Akun itu sudah dinonaktifkan.'
+        case 'number_taken':
+          return 'Periksa kembali isian yang ditandai.'
+        case 'employee_inactive':
+          return 'Pegawai nonaktif tidak bisa ditautkan.'
+        case 'employee_linked':
+          return 'Pegawai ini sudah tertaut ke akun lain. Muat ulang daftar.'
+        case 'user_linked':
+          return 'Akun itu sudah tertaut ke pegawai lain.'
+        case 'busy':
+          return 'Data sedang diubah orang lain. Coba lagi sebentar.'
+      }
     }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }

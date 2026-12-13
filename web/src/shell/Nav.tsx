@@ -24,7 +24,7 @@ function Group({
   section: Section
   items: AppRoute[]
   collapsed?: boolean
-  onNavigate?: () => void
+  onNavigate?: (to: string) => void
 }) {
   const { path } = useRouter()
   const { t } = useT()
@@ -53,7 +53,15 @@ function Group({
               current={isCurrent(r, path)}
               aria-label={collapsed ? label : undefined}
               className={cn(linkClass, collapsed && 'justify-center px-0')}
-              onNavigate={onNavigate}
+              onClick={
+                onNavigate
+                  ? (e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+                      e.preventDefault()
+                      onNavigate(r.path)
+                    }
+                  : undefined
+              }
             >
               {r.icon && <r.icon className="size-[17px] shrink-0" aria-hidden="true" />}
               <span className={collapsed ? 'sr-only' : 'truncate'}>{label}</span>
@@ -90,7 +98,7 @@ export function SidebarNav({ collapsed = false }: { collapsed?: boolean }) {
 }
 
 /** Every menu entry as one list: the "Menu" sheet and the account screen on phones. */
-export function MenuList({ heading, onNavigate }: { heading?: string; onNavigate?: () => void }) {
+export function MenuList({ heading, onNavigate }: { heading?: string; onNavigate?: (to: string) => void }) {
   const { t } = useT()
   const visible = useVisibleRoutes((r) => Boolean(r.section))
   return (

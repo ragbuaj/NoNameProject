@@ -58,6 +58,20 @@ describe('DataTable', () => {
     expect(screen.getByText('kepala kartu')).toBeInTheDocument()
   })
 
+  it('renders emptyText in both desktop table and mobile card mode when rows is empty', () => {
+    render(
+      <DataTable
+        caption="x"
+        columns={columns}
+        rows={[]}
+        rowKey={(r) => r.id}
+        renderCard={(r) => <span>kartu {r.name}</span>}
+        emptyText="Belum ada aset"
+      />
+    )
+    expect(screen.getAllByText('Belum ada aset')).toHaveLength(2)
+  })
+
   it('renders optional toolbar and activeFilters slots', async () => {
     const onRemove = vi.fn()
     render(

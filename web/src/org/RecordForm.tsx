@@ -73,7 +73,7 @@ export function RecordForm<T extends CompanyInput>({
   validateExtra,
   extra,
 }: RecordFormProps<T>) {
-  const { t, l } = useT()
+  const { locale, t, l } = useT()
   const resolvedDeleteLabel = deleteLabel ?? t('common.delete')
   const [value, setValue] = useState<T>(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -127,7 +127,7 @@ export function RecordForm<T extends CompanyInput>({
         setErrors(err.fields)
         if (Object.keys(err.fields).length > 0) setFocusErrorTick((n) => n + 1)
       }
-      setMessage(errorMessage(err))
+      setMessage(errorMessage(err, locale))
     } finally {
       setBusy(false)
     }

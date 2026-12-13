@@ -276,7 +276,7 @@ export function assetErrorMessage(err: unknown, locale: Locale = 'id'): string {
       if (err.code === 'busy') return 'Aset sedang dipakai proses lain. Coba lagi sebentar.'
     }
   }
-  return errorMessage(err)
+  return errorMessage(err, locale)
 }
 
 export const eventLabels: Record<string, string> = {
