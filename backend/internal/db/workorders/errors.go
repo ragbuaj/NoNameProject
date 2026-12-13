@@ -46,6 +46,10 @@ var (
 	ErrApprovalEscalated = errors.New("workorders: approval escalated with no eligible approvers")
 	// ErrRetroactiveApprovalRequired: emergency work order cannot be closed before retroactive approval is approved.
 	ErrRetroactiveApprovalRequired = errors.New("workorders: retroactive approval required before closing")
+	// ErrTemplateNotFound: referenced job template does not exist in this tenant.
+	ErrTemplateNotFound = errors.New("workorders: job template not found")
+	// ErrTemplateInactive: referenced job template is not active.
+	ErrTemplateInactive = errors.New("workorders: job template is not active")
 	// ErrForbidden: caller is not allowed to perform this operation.
 	ErrForbidden = errors.New("workorders: forbidden")
 	// ErrBusy: lock timeout or deadlock; caller may retry.
@@ -74,6 +78,7 @@ func fieldErr(field, code string) error {
 
 var fkConstraintFields = map[string]string{
 	"work_orders_work_request_fk":      "work_request_id",
+	"work_orders_job_template_fk":      "job_template_id",
 	"work_orders_asset_fk":             "asset_id",
 	"work_orders_company_fk":           "company_id",
 	"work_orders_site_fk":              "site_id",
@@ -103,6 +108,8 @@ func isDomainError(err error) bool {
 		errors.Is(err, ErrNoApprovalRule) ||
 		errors.Is(err, ErrApprovalEscalated) ||
 		errors.Is(err, ErrRetroactiveApprovalRequired) ||
+		errors.Is(err, ErrTemplateNotFound) ||
+		errors.Is(err, ErrTemplateInactive) ||
 		errors.Is(err, ErrForbidden) ||
 		errors.Is(err, ErrBusy)
 }

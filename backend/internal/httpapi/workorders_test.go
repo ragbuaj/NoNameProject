@@ -58,11 +58,19 @@ func (f *fakeWorkOrders) Create(_ context.Context, _ authz.Scoped, actor uuid.UU
 		rs := workorders.RetroRequired
 		retroStatus = &rs
 	}
+	var jtCode, jtName string
+	if in.JobTemplateID != nil {
+		jtCode = "TPL-001"
+		jtName = "Preventive Pompa"
+	}
 	d := workorders.WorkOrderDetail{
 		WorkOrder: workorders.WorkOrder{
 			ID:                        id,
 			WONo:                      "WO-20260401-ABCD1234",
 			WorkRequestID:             in.WorkRequestID,
+			JobTemplateID:             in.JobTemplateID,
+			JobTemplateCode:           jtCode,
+			JobTemplateName:           jtName,
 			AssetID:                   in.AssetID,
 			AssetCode:                 "AST-001",
 			AssetName:                 "Pompa Air",
@@ -265,7 +273,7 @@ func serveWorkOrders(t *testing.T, g authz.Grants, wo *fakeWorkOrders, method, p
 		quiet,
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
-		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, wo, storage.NewMemory(), "https://app.test", quiet)
+		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, wo, &fakeJobTemplates{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	req.Header.Set("Content-Type", "application/json")
@@ -561,6 +569,8 @@ func TestWorkOrdersErrorMapping(t *testing.T) {
 		{"no_approval_rule", workorders.ErrNoApprovalRule, http.StatusConflict, "no_approval_rule", ""},
 		{"approval_escalated", workorders.ErrApprovalEscalated, http.StatusConflict, "approval_escalated", ""},
 		{"retroactive_approval_required", workorders.ErrRetroactiveApprovalRequired, http.StatusConflict, "retroactive_approval_required", ""},
+		{"template_not_found", workorders.ErrTemplateNotFound, http.StatusConflict, "template_not_found", ""},
+		{"template_inactive", workorders.ErrTemplateInactive, http.StatusConflict, "template_inactive", ""},
 		{"employee_inactive", workorders.ErrEmployeeInactive, http.StatusConflict, "employee_inactive", ""},
 		{"vendor_inactive", workorders.ErrVendorInactive, http.StatusConflict, "vendor_inactive", ""},
 		{"vendor_wrong_role", workorders.ErrVendorWrongRole, http.StatusConflict, "vendor_wrong_role", ""},
@@ -745,5 +755,74 @@ func TestWorkOrdersEmergencyAndReport(t *testing.T) {
 		"/api/v1/work-orders/emergency-report?from=2026-04-30T00:00:00Z&to=2026-04-01T00:00:00Z&retroactive_approval_status=BAD", "")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid report query = %d, want 400", rec.Code)
+	}
+}
+
+func TestWorkOrdersCreateWithJobTemplate(t *testing.T) {
+	wo := &fakeWorkOrders{}
+	grants := tenantGrants(authz.WORead, authz.WOCreate)
+	assetID := uuid.New()
+	templateID := uuid.New()
+
+	// Invalid job_template_id -> 422.
+	rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"job_template_id": "not-a-uuid",
+		"title": "PM Pompa",
+		"wo_type": "MAINTENANCE"
+	}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad job_template_id = %d (%s), want 422", rec.Code, rec.Body.String())
+	}
+	var errResp errorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatal(err)
+	}
+	if errResp.Fields["job_template_id"] != "invalid" {
+		t.Errorf("expected job_template_id=invalid, got %+v", errResp.Fields)
+	}
+
+	// Valid job_template_id -> 201 and echoed in JSON.
+	rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"job_template_id": "`+templateID.String()+`",
+		"title": "PM Pompa Bulanan",
+		"wo_type": "MAINTENANCE"
+	}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create with template = %d (%s), want 201", rec.Code, rec.Body.String())
+	}
+	if wo.lastCreate.JobTemplateID == nil || *wo.lastCreate.JobTemplateID != templateID {
+		t.Fatalf("lastCreate.JobTemplateID = %v, want %s", wo.lastCreate.JobTemplateID, templateID)
+	}
+	var created workOrderDetailJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.JobTemplateID == nil || *created.JobTemplateID != templateID ||
+		created.JobTemplateCode != "TPL-001" || created.JobTemplateName != "Preventive Pompa" {
+		t.Fatalf("unexpected template fields in response: %+v", created)
+	}
+
+	// Valid job_template_id with omitted wo_type, priority, estimated_cost, tasks, parts, tools -> 201
+	// and preserves empty fields so the store applies template defaults and cost reconciliation.
+	rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders", `{
+		"asset_id": "`+assetID.String()+`",
+		"job_template_id": "`+templateID.String()+`",
+		"title": "PM Pompa dari Template"
+	}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create with template defaults = %d (%s), want 201", rec.Code, rec.Body.String())
+	}
+	if wo.lastCreate.JobTemplateID == nil || *wo.lastCreate.JobTemplateID != templateID {
+		t.Fatalf("lastCreate.JobTemplateID = %v, want %s", wo.lastCreate.JobTemplateID, templateID)
+	}
+	if wo.lastCreate.WOType != "" || wo.lastCreate.Priority != "" || wo.lastCreate.EstimatedCost != "" {
+		t.Errorf("expected empty template-defaulted fields, got wo_type=%q priority=%q estimated_cost=%q",
+			wo.lastCreate.WOType, wo.lastCreate.Priority, wo.lastCreate.EstimatedCost)
+	}
+	if len(wo.lastCreate.Tasks) != 0 || len(wo.lastCreate.Parts) != 0 || len(wo.lastCreate.Tools) != 0 {
+		t.Errorf("expected empty plan slices, got tasks=%d parts=%d tools=%d",
+			len(wo.lastCreate.Tasks), len(wo.lastCreate.Parts), len(wo.lastCreate.Tools))
 	}
 }

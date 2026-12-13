@@ -557,3 +557,83 @@ func TestCalcRatioPct(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateInputValidateBeforeTemplate(t *testing.T) {
+	assetID := uuid.New()
+	templateID := uuid.New()
+
+	t.Run("allows omitted template-defaulted fields without mutating them", func(t *testing.T) {
+		in := CreateInput{
+			AssetID:       assetID,
+			JobTemplateID: &templateID,
+			Title:         "  PM Pompa Bulanan  ",
+		}
+		if err := in.ValidateBeforeTemplate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if in.Title != "PM Pompa Bulanan" {
+			t.Errorf("Title = %q, want trimmed", in.Title)
+		}
+		if in.WOType != "" {
+			t.Errorf("WOType = %q, want empty", in.WOType)
+		}
+		if in.Priority != "" {
+			t.Errorf("Priority = %q, want empty", in.Priority)
+		}
+		if in.EstimatedCost != "" {
+			t.Errorf("EstimatedCost = %q, want empty", in.EstimatedCost)
+		}
+		if in.HoldTimeoutHours != 0 {
+			t.Errorf("HoldTimeoutHours = %d, want 0", in.HoldTimeoutHours)
+		}
+
+		// Simulate template hydration followed by full Validate().
+		in.WOType = TypeMaintenance
+		in.Priority = PriorityHigh
+		in.Parts = []PartInput{
+			{PartName: "Seal Kit", PlannedQty: "2", UnitCost: "75000"},
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatalf("post-template Validate() error: %v", err)
+		}
+		if in.EstimatedCost != "150000.00" {
+			t.Errorf("EstimatedCost = %q, want 150000.00", in.EstimatedCost)
+		}
+		if in.HoldTimeoutHours != DefaultHoldTimeoutHours {
+			t.Errorf("HoldTimeoutHours = %d, want %d", in.HoldTimeoutHours, DefaultHoldTimeoutHours)
+		}
+		if in.ExecutorType != ExecutorInternal {
+			t.Errorf("ExecutorType = %q, want %q", in.ExecutorType, ExecutorInternal)
+		}
+	})
+
+	t.Run("rejects invalid explicit fields and executor mismatches before template", func(t *testing.T) {
+		vendorID := uuid.New()
+		in := CreateInput{
+			AssetID:          assetID,
+			JobTemplateID:    &templateID,
+			Title:            "PM Pompa",
+			WOType:           WOType("BOGUS"),
+			Priority:         Priority("BOGUS"),
+			EstimatedCost:    "-10",
+			HoldTimeoutHours: MaxHoldTimeoutHours + 1,
+			VendorID:         &vendorID,
+		}
+		err := in.ValidateBeforeTemplate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("expected ValidationError, got %v", err)
+		}
+		for field, want := range map[string]string{
+			"wo_type":            "invalid",
+			"priority":           "invalid",
+			"estimated_cost":     "invalid",
+			"hold_timeout_hours": "out_of_range",
+			"vendor_id":          "forbidden_for_internal",
+		} {
+			if ve.Fields[field] != want {
+				t.Errorf("Fields[%q] = %q, want %q (all: %+v)", field, ve.Fields[field], want, ve.Fields)
+			}
+		}
+	})
+}

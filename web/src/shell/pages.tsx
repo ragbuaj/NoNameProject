@@ -23,6 +23,7 @@ const loadAssetsPage = () => import('@/assets/AssetsPage').then((m) => ({ defaul
 const loadCategoriesPage = () => import('@/categories/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
 const loadEmployeesPage = () => import('@/employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
 const loadImportsPage = () => import('@/imports/ImportsPage').then((m) => ({ default: m.ImportsPage }))
+const loadJobTemplatesPage = () => import('@/jobtemplates/JobTemplatesPage').then((m) => ({ default: m.JobTemplatesPage }))
 const loadLocationsPage = () => import('@/locations/LocationsPage').then((m) => ({ default: m.LocationsPage }))
 const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
@@ -72,6 +73,7 @@ const moduleDescriptionKey: Record<string, string> = {
   employees: 'home.module.employees',
   categories: 'home.module.categories',
   vendors: 'home.module.vendors',
+  jobTemplates: 'home.module.jobTemplates',
   imports: 'home.module.imports',
   config: 'home.module.config',
   roles: 'home.module.roles',
@@ -441,6 +443,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('page.signedOut.vendors')}>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadVendorsPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'jobTemplates':
+      return (
+        <AuthedPage kicker={t('page.kicker.masterData')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadJobTemplatesPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'imports':

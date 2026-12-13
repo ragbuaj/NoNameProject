@@ -93,6 +93,7 @@ func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx)
 
 const selectWorkOrder = `
 SELECT w.id, w.wo_no, w.work_request_id,
+       w.job_template_id, COALESCE(jt.code, ''), COALESCE(jt.name, ''),
        w.asset_id, a.asset_code, a.name,
        w.company_id, w.site_id, s.name, w.department_id, COALESCE(d.name, ''),
        w.title, w.description, w.wo_type, w.priority,
@@ -110,6 +111,7 @@ SELECT w.id, w.wo_no, w.work_request_id,
   JOIN public.assets a ON a.id = w.asset_id
   JOIN public.sites s ON s.id = w.site_id
   JOIN public.users u ON u.id = w.created_by
+  LEFT JOIN public.job_templates jt ON jt.tenant_id = w.tenant_id AND jt.id = w.job_template_id
   LEFT JOIN public.departments d ON d.tenant_id = w.tenant_id AND d.id = w.department_id
   LEFT JOIN public.employees emp ON emp.id = w.assigned_employee_id
   LEFT JOIN public.vendors v ON v.id = w.vendor_id`
@@ -125,6 +127,7 @@ func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 	)
 	err := row.Scan(
 		&wo.ID, &wo.WONo, &wo.WorkRequestID,
+		&wo.JobTemplateID, &wo.JobTemplateCode, &wo.JobTemplateName,
 		&wo.AssetID, &wo.AssetCode, &wo.AssetName,
 		&wo.CompanyID, &wo.SiteID, &wo.SiteName, &wo.DepartmentID, &wo.DepartmentName,
 		&wo.Title, &wo.Description, &woType, &priority,
@@ -168,8 +171,14 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 	if actor == uuid.Nil {
 		return WorkOrderDetail{}, fieldErr("actor", "required")
 	}
-	if err := in.Validate(); err != nil {
-		return WorkOrderDetail{}, err
+	if in.JobTemplateID != nil {
+		if err := in.ValidateBeforeTemplate(); err != nil {
+			return WorkOrderDetail{}, err
+		}
+	} else {
+		if err := in.Validate(); err != nil {
+			return WorkOrderDetail{}, err
+		}
 	}
 
 	woNo, err := generateWONo(time.Now())
@@ -179,6 +188,15 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 
 	var out WorkOrderDetail
 	err = s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if in.JobTemplateID != nil {
+			if err := applyJobTemplateTx(ctx, tx, *in.JobTemplateID, &in); err != nil {
+				return err
+			}
+			if err := in.Validate(); err != nil {
+				return err
+			}
+		}
+
 		args := []any{in.AssetID}
 		cond := scope.SQL(func(v any) string {
 			args = append(args, v)
@@ -253,22 +271,22 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.work_orders (
-				wo_no, work_request_id, asset_id, company_id, site_id, department_id,
+				wo_no, work_request_id, job_template_id, asset_id, company_id, site_id, department_id,
 				title, description, wo_type, priority,
 				is_emergency, emergency_reason, retroactive_approval_status, status,
 				executor_type, assigned_employee_id, vendor_id,
 				scheduled_start, scheduled_end, estimated_duration_minutes,
 				estimated_cost, hold_timeout_hours, created_by
 			) VALUES (
-				$1, $2, $3, $4, $5, $6,
-				$7, $8, $9, $10,
-				$11, $12, $13, $14,
-				$15, $16, $17,
-				$18, $19, $20,
-				$21::numeric, $22, $23
+				$1, $2, $3, $4, $5, $6, $7,
+				$8, $9, $10, $11,
+				$12, $13, $14, $15,
+				$16, $17, $18,
+				$19, $20, $21,
+				$22::numeric, $23, $24
 			)
 			RETURNING id`,
-			woNo, in.WorkRequestID, in.AssetID, companyID, siteID, departmentID,
+			woNo, in.WorkRequestID, in.JobTemplateID, in.AssetID, companyID, siteID, departmentID,
 			in.Title, in.Description, string(in.WOType), string(in.Priority),
 			in.IsEmergency, in.EmergencyReason, retroStatus, string(initialStatus),
 			string(in.ExecutorType), in.AssignedEmployeeID, in.VendorID,
@@ -309,6 +327,9 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 		}
 		if in.WorkRequestID != nil {
 			auditData["work_request_id"] = in.WorkRequestID.String()
+		}
+		if in.JobTemplateID != nil {
+			auditData["job_template_id"] = in.JobTemplateID.String()
 		}
 		if err := audit.Record(ctx, tx, audit.Entry{
 			Actor:      actor,
@@ -1644,41 +1665,103 @@ func insertPlanItemsTx(
 	tools []ToolInput,
 	labor []LaborInput,
 ) error {
-	for _, t := range tasks {
+	if len(tasks) > 0 {
+		seqs := make([]int32, len(tasks))
+		titles := make([]string, len(tasks))
+		descs := make([]string, len(tasks))
+		for i, t := range tasks {
+			seqs[i] = t.Seq
+			titles[i] = t.Title
+			descs[i] = t.Description
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_tasks (work_order_id, seq, title, description)
-			VALUES ($1, $2, $3, $4)`,
-			workOrderID, t.Seq, t.Title, t.Description,
+			SELECT $1, u.seq, u.title, u.description
+			  FROM pg_catalog.unnest($2::integer[], $3::text[], $4::text[])
+			    AS u (seq, title, description)`,
+			workOrderID, seqs, titles, descs,
 		); err != nil {
 			return err
 		}
 	}
-	for _, p := range parts {
+	if len(parts) > 0 {
+		names := make([]string, len(parts))
+		codes := make([]string, len(parts))
+		stockIDs := make([]*uuid.UUID, len(parts))
+		compIDs := make([]*uuid.UUID, len(parts))
+		qtys := make([]string, len(parts))
+		units := make([]string, len(parts))
+		costs := make([]string, len(parts))
+		notes := make([]string, len(parts))
+		for i, p := range parts {
+			names[i] = p.PartName
+			codes[i] = p.PartCode
+			stockIDs[i] = p.StockItemID
+			compIDs[i] = p.AssetComponentID
+			qtys[i] = p.PlannedQty
+			units[i] = p.Unit
+			costs[i] = p.UnitCost
+			notes[i] = p.Notes
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_parts (
 				work_order_id, part_name, part_code, stock_item_id, asset_component_id,
 				planned_qty, unit, unit_cost, notes
-			) VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8::numeric, $9)`,
-			workOrderID, p.PartName, p.PartCode, p.StockItemID, p.AssetComponentID,
-			p.PlannedQty, p.Unit, p.UnitCost, p.Notes,
+			)
+			SELECT $1, u.part_name, u.part_code, u.stock_item_id, u.asset_component_id,
+			       u.planned_qty::numeric, u.unit, u.unit_cost::numeric, u.notes
+			  FROM pg_catalog.unnest(
+				$2::text[], $3::text[], $4::uuid[], $5::uuid[],
+				$6::text[], $7::text[], $8::text[], $9::text[]
+			  ) AS u (
+				part_name, part_code, stock_item_id, asset_component_id,
+				planned_qty, unit, unit_cost, notes
+			  )`,
+			workOrderID, names, codes, stockIDs, compIDs, qtys, units, costs, notes,
 		); err != nil {
 			return err
 		}
 	}
-	for _, t := range tools {
+	if len(tools) > 0 {
+		names := make([]string, len(tools))
+		assetIDs := make([]*uuid.UUID, len(tools))
+		qtys := make([]int32, len(tools))
+		notes := make([]string, len(tools))
+		for i, t := range tools {
+			names[i] = t.ToolName
+			assetIDs[i] = t.ToolAssetID
+			qtys[i] = t.PlannedQty
+			notes[i] = t.Notes
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_tools (work_order_id, tool_name, tool_asset_id, planned_qty, notes)
-			VALUES ($1, $2, $3, $4, $5)`,
-			workOrderID, t.ToolName, t.ToolAssetID, t.PlannedQty, t.Notes,
+			SELECT $1, u.tool_name, u.tool_asset_id, u.planned_qty, u.notes
+			  FROM pg_catalog.unnest($2::text[], $3::uuid[], $4::integer[], $5::text[])
+			    AS u (tool_name, tool_asset_id, planned_qty, notes)`,
+			workOrderID, names, assetIDs, qtys, notes,
 		); err != nil {
 			return err
 		}
 	}
-	for _, l := range labor {
+	if len(labor) > 0 {
+		empIDs := make([]*uuid.UUID, len(labor))
+		roles := make([]string, len(labor))
+		mins := make([]int32, len(labor))
+		rates := make([]string, len(labor))
+		notes := make([]string, len(labor))
+		for i, l := range labor {
+			empIDs[i] = l.EmployeeID
+			roles[i] = l.RoleLabel
+			mins[i] = l.PlannedMinutes
+			rates[i] = l.HourlyRate
+			notes[i] = l.Notes
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.wo_labor (work_order_id, employee_id, role_label, planned_minutes, hourly_rate, notes)
-			VALUES ($1, $2, $3, $4, $5::numeric, $6)`,
-			workOrderID, l.EmployeeID, l.RoleLabel, l.PlannedMinutes, l.HourlyRate, l.Notes,
+			SELECT $1, u.employee_id, u.role_label, u.planned_minutes, u.hourly_rate::numeric, u.notes
+			  FROM pg_catalog.unnest($2::uuid[], $3::text[], $4::integer[], $5::text[], $6::text[])
+			    AS u (employee_id, role_label, planned_minutes, hourly_rate, notes)`,
+			workOrderID, empIDs, roles, mins, rates, notes,
 		); err != nil {
 			return err
 		}
@@ -1856,4 +1939,110 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 	}
 
 	return detail, nil
+}
+
+func applyJobTemplateTx(ctx context.Context, tx db.Tx, templateID uuid.UUID, in *CreateInput) error {
+	var (
+		description     string
+		woType          string
+		defaultPriority string
+		estDuration     int32
+		isActive        bool
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT description, wo_type, default_priority, estimated_duration_minutes, is_active
+		  FROM public.job_templates
+		 WHERE id = $1
+		   FOR SHARE`, templateID).Scan(&description, &woType, &defaultPriority, &estDuration, &isActive); err != nil {
+		if errors.Is(err, db.ErrNoRows) {
+			return ErrTemplateNotFound
+		}
+		return err
+	}
+	if !isActive {
+		return ErrTemplateInactive
+	}
+
+	if strings.TrimSpace(in.Description) == "" {
+		in.Description = description
+	}
+	if in.WOType == "" {
+		in.WOType = WOType(woType)
+	}
+	if in.Priority == "" {
+		in.Priority = Priority(defaultPriority)
+	}
+	if in.EstimatedDurationMinutes == 0 {
+		in.EstimatedDurationMinutes = estDuration
+	}
+
+	if len(in.Tasks) == 0 {
+		rows, err := tx.Query(ctx, `
+			SELECT seq, title, description
+			  FROM public.job_template_tasks
+			 WHERE template_id = $1
+			 ORDER BY seq ASC, id ASC`, templateID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t TaskInput
+			if err := rows.Scan(&t.Seq, &t.Title, &t.Description); err != nil {
+				return err
+			}
+			in.Tasks = append(in.Tasks, t)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+
+	if len(in.Parts) == 0 {
+		rows, err := tx.Query(ctx, `
+			SELECT part_name, part_code, stock_item_id, planned_qty::text, unit, unit_cost::text, notes
+			  FROM public.job_template_parts
+			 WHERE template_id = $1
+			 ORDER BY created_at ASC, id ASC`, templateID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p PartInput
+			if err := rows.Scan(
+				&p.PartName, &p.PartCode, &p.StockItemID, &p.PlannedQty, &p.Unit, &p.UnitCost, &p.Notes,
+			); err != nil {
+				return err
+			}
+			in.Parts = append(in.Parts, p)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+
+	if len(in.Tools) == 0 {
+		rows, err := tx.Query(ctx, `
+			SELECT tool_name, planned_qty, notes
+			  FROM public.job_template_tools
+			 WHERE template_id = $1
+			 ORDER BY created_at ASC, id ASC`, templateID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var tl ToolInput
+			if err := rows.Scan(&tl.ToolName, &tl.PlannedQty, &tl.Notes); err != nil {
+				return err
+			}
+			in.Tools = append(in.Tools, tl)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

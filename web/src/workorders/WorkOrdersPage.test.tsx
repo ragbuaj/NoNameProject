@@ -269,6 +269,10 @@ beforeEach(() => {
         next_cursor: null,
       },
     }),
+    'GET /api/v1/job-templates': () => ({
+      status: 200,
+      body: { items: [], total: 0 },
+    }),
   }
 
   vi.stubGlobal(
@@ -952,5 +956,118 @@ describe('WorkOrdersPage', () => {
     expect(within(emgTable).getByText('Perlu approval retroaktif')).toBeInTheDocument()
     await userEvent.click(within(emgTable).getByRole('button', { name: 'WO-2026-0002' }))
     expect(await screen.findByRole('dialog', { name: /Detail Work Order/i })).toBeInTheDocument()
+  })
+
+  it('applies a Job Template in Create Work Order modal, prefills plan items, and submits job_template_id', async () => {
+    const sampleTemplate = {
+      id: 'tpl-genset-250',
+      code: 'TPL-PM-GENSET-250',
+      name: 'Servis Berkala Genset 250 Jam',
+      description: 'Servis rutin 250 jam sesuai SOP.',
+      category_id: 'cat-1',
+      category_code: 'GEN',
+      category_name: 'Genset',
+      wo_type: 'MAINTENANCE',
+      default_priority: 'HIGH',
+      estimated_duration_minutes: 150,
+      is_active: true,
+      version: 1,
+      created_by: 'u-admin',
+      created_by_name: 'Admin',
+      task_count: 1,
+      part_count: 1,
+      tool_count: 1,
+      created_at: '2026-05-01T00:00:00Z',
+      updated_at: '2026-05-01T00:00:00Z',
+      tasks: [
+        {
+          id: 'tt-1',
+          seq: 1,
+          title: 'Matikan panel dan pasang LOTO',
+          description: 'Pastikan tegangan 0V',
+        },
+      ],
+      parts: [
+        {
+          id: 'tp-1',
+          part_name: 'Filter Oli Perkins',
+          part_code: 'FLT-001',
+          planned_qty: '2',
+          unit: 'pcs',
+          unit_cost: '250000',
+          notes: '',
+        },
+      ],
+      tools: [
+        {
+          id: 'ttl-1',
+          tool_name: 'Kunci Filter Oli',
+          planned_qty: 1,
+          notes: 'Ukuran sedang',
+        },
+      ],
+    }
+
+    handlers['GET /api/v1/job-templates'] = () => ({
+      status: 200,
+      body: { items: [sampleTemplate], total: 1 },
+    })
+    handlers['GET /api/v1/job-templates/tpl-genset-250'] = () => ({
+      status: 200,
+      body: sampleTemplate,
+    })
+    handlers['POST /api/v1/work-orders'] = () => ({
+      status: 201,
+      body: {
+        ...draftWo,
+        id: 'wo-from-tpl',
+        wo_no: 'WO-2026-0099',
+        job_template_id: 'tpl-genset-250',
+        job_template_code: 'TPL-PM-GENSET-250',
+        job_template_name: 'Servis Berkala Genset 250 Jam',
+      },
+    })
+
+    // Deep link via ?templateId=tpl-genset-250
+    window.history.replaceState({}, '', '/wo?templateId=tpl-genset-250')
+    renderPage()
+
+    const dialog = await screen.findByRole('dialog', { name: /Buat Work Order/i })
+    expect(
+      await within(dialog).findByText(/Template TPL-PM-GENSET-250 diterapkan ke rencana kerja\./i),
+    ).toBeInTheDocument()
+
+    // Duration and description are prefilled
+    expect(within(dialog).getByLabelText(/Estimasi durasi/i)).toHaveValue(150)
+    expect(within(dialog).getByLabelText(/Deskripsi/i)).toHaveValue(
+      'Servis rutin 250 jam sesuai SOP.',
+    )
+
+    // Pick asset and fill title
+    await userEvent.click(await within(dialog).findByRole('button', { name: /Genset Perkins 150 kVA/i }))
+    await userEvent.type(within(dialog).getByLabelText(/Judul pekerjaan/i), 'PM 250 Jam Genset 01')
+
+    // Go to Step 2 and verify tasks/parts/tools & auto-computed cost (2 * 250000 = 500000)
+    await userEvent.click(within(dialog).getByRole('button', { name: /Lanjut ke Rencana/i }))
+    expect(within(dialog).getByDisplayValue('Matikan panel dan pasang LOTO')).toBeInTheDocument()
+    expect(within(dialog).getByDisplayValue('Filter Oli Perkins')).toBeInTheDocument()
+    expect(within(dialog).getByDisplayValue('Kunci Filter Oli')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Estimasi biaya/i)).toHaveValue(500000)
+
+    // Submit and verify job_template_id is sent
+    await userEvent.click(within(dialog).getByRole('button', { name: /Buat Work Order/i }))
+    await waitFor(() => {
+      const createCall = calls.find((c) => c.method === 'POST' && c.url === '/api/v1/work-orders')
+      expect(createCall).toBeDefined()
+      expect(createCall?.body).toMatchObject({
+        asset_id: 'ast-1',
+        job_template_id: 'tpl-genset-250',
+        title: 'PM 250 Jam Genset 01',
+        wo_type: 'MAINTENANCE',
+        priority: 'HIGH',
+        estimated_duration_minutes: 150,
+        estimated_cost: '500000',
+      })
+    })
   })
 })

@@ -34,6 +34,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/imports"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/jobtemplates"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/meters"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/onboarding"
@@ -375,7 +376,7 @@ func router(user uuid.UUID) http.Handler {
 	res := access.NewResolver(appDB)
 	return httpapi.NewRouter(pinger{}, auth.Middleware(verifier{}, resolver{user}, quiet),
 		organization.NewStore(appDB), httpapi.NewAccessService(access.NewStore(appDB, res), res),
-		employees.NewStore(appDB), categories.NewStore(appDB), locations.NewStore(appDB), vendors.NewStore(appDB), tenantconfig.NewStore(appDB), assets.NewStore(appDB), attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), storage.NewMemory(), nil), onboarding.NewStore(appDB, res, nil, ""), approvals.NewStore(appDB, nil), workrequests.NewStore(appDB), workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil), storage.NewMemory(), "https://app.test", quiet)
+		employees.NewStore(appDB), categories.NewStore(appDB), locations.NewStore(appDB), vendors.NewStore(appDB), tenantconfig.NewStore(appDB), assets.NewStore(appDB), attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), storage.NewMemory(), nil), onboarding.NewStore(appDB, res, nil, ""), approvals.NewStore(appDB, nil), workrequests.NewStore(appDB), workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil), jobtemplates.NewStore(appDB), storage.NewMemory(), "https://app.test", quiet)
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) (int, string) {
