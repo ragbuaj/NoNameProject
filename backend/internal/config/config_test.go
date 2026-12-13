@@ -334,3 +334,34 @@ func TestLoadFrom_StorageInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFrom_KeycloakAdmin(t *testing.T) {
+	cfg, err := LoadFrom(envFrom(validEnv()), noFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Admin.URL != "http://localhost:8180" || cfg.Auth.Admin.Realm != "nonameproject" {
+		t.Errorf("derived admin defaults = %+v", cfg.Auth.Admin)
+	}
+	if cfg.Auth.Admin.ClientID != "" || cfg.Auth.Admin.ClientSecret.Reveal() != "" {
+		t.Errorf("admin creds should be empty by default")
+	}
+
+	env := validEnv()
+	env["KEYCLOAK_ADMIN_CLIENT_ID"] = "nonameproject-admin"
+	env["KEYCLOAK_ADMIN_CLIENT_SECRET"] = "super-secret"
+	cfg, err = LoadFrom(envFrom(env), noFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(cfg.Auth.Admin.ClientSecret); got != "[redacted]" {
+		t.Errorf("admin client secret printed as %q", got)
+	}
+
+	// Setting only one of client id / secret fails.
+	half := validEnv()
+	half["KEYCLOAK_ADMIN_CLIENT_ID"] = "nonameproject-admin"
+	if _, err := LoadFrom(envFrom(half), noFiles); err == nil || !strings.Contains(err.Error(), "must be set together") {
+		t.Errorf("half creds err = %v, want must be set together", err)
+	}
+}

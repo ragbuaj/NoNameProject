@@ -14,6 +14,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/onboarding"
 )
 
 func main() {
@@ -34,9 +36,12 @@ func main() {
 	}
 }
 
-const usage = "usage: migrate up|status|down|seed-dev|grant-admin <tenant-id> <user-id>"
+const usage = "usage: migrate up|status|down|seed-dev|grant-admin <tenant-id> <user-id>|onboard [flags]"
 
 func run(log *slog.Logger, args []string) error {
+	if len(args) >= 1 && args[0] == "onboard" {
+		return onboardTenant(log, args[1:])
+	}
 	if len(args) == 3 && args[0] == "grant-admin" {
 		return grantAdmin(log, args[1], args[2])
 	}
@@ -118,5 +123,54 @@ func seedDev(log *slog.Logger, cfg config.MigrateConfig) error {
 	for _, t := range db.DevTenants {
 		log.Info("dev tenant ready", slog.String("slug", t.Slug), slog.String("id", t.ID))
 	}
+	return nil
+}
+
+// onboardTenant atomically creates a new tenant, its first company, root site,
+// optional department, built-in roles, default config catalog, and first Admin Tenant.
+func onboardTenant(log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("onboard", flag.ContinueOnError)
+	var in onboarding.OnboardTenantInput
+	var rawTenantID string
+	fs.StringVar(&rawTenantID, "tenant-id", "", "optional tenant UUID (generated if empty)")
+	fs.StringVar(&in.Slug, "slug", "", "tenant slug (lowercase letters, digits, hyphens)")
+	fs.StringVar(&in.Name, "name", "", "tenant display name")
+	fs.StringVar(&in.Setup.CompanyCode, "company-code", "", "initial company code")
+	fs.StringVar(&in.Setup.CompanyName, "company-name", "", "initial company name")
+	fs.StringVar(&in.Setup.SiteCode, "site-code", "", "initial root site code")
+	fs.StringVar(&in.Setup.SiteName, "site-name", "", "initial root site name")
+	fs.StringVar(&in.Setup.DepartmentCode, "dept-code", "", "optional initial department code")
+	fs.StringVar(&in.Setup.DepartmentName, "dept-name", "", "optional initial department name")
+	fs.StringVar(&in.AdminIssuer, "admin-issuer", "", "optional first admin OIDC issuer URL")
+	fs.StringVar(&in.AdminSubject, "admin-subject", "", "optional first admin OIDC subject")
+	fs.StringVar(&in.AdminEmail, "admin-email", "", "optional first admin email")
+	fs.StringVar(&in.AdminName, "admin-name", "", "optional first admin display name")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if rawTenantID != "" {
+		id, err := uuid.Parse(rawTenantID)
+		if err != nil || id == uuid.Nil {
+			return fmt.Errorf("onboard: invalid --tenant-id %q", rawTenantID)
+		}
+		in.TenantID = id
+	}
+	cfg, err := config.LoadMigrate()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	res, err := onboarding.OnboardTenant(ctx, cfg.DB.URL(), in)
+	if err != nil {
+		return err
+	}
+	log.Info("tenant onboarded",
+		slog.String("tenant_id", res.TenantID.String()),
+		slog.String("slug", res.TenantSlug),
+		slog.String("company_id", res.CompanyID.String()),
+		slog.String("site_id", res.SiteID.String()),
+	)
 	return nil
 }
