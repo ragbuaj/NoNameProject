@@ -1089,7 +1089,7 @@ func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.
 			return nil
 		}
 		if (req.Status == approvals.StatusApproved || req.Status == approvals.StatusRejected) &&
-			actor != uuid.Nil && actor == createdBy {
+			involvesSelfApproval(req, actor, createdBy) {
 			return approvals.ErrSelfApproval
 		}
 
@@ -1183,7 +1183,7 @@ func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.
 	}
 
 	if (req.Status == approvals.StatusApproved || req.Status == approvals.StatusRejected) &&
-		actor != uuid.Nil && actor == createdBy {
+		involvesSelfApproval(req, actor, createdBy) {
 		return approvals.ErrSelfApproval
 	}
 
@@ -1292,6 +1292,27 @@ func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.
 	}
 }
 
+func involvesSelfApproval(req approvals.Request, actor, createdBy uuid.UUID) bool {
+	if createdBy == uuid.Nil {
+		return false
+	}
+	if actor != uuid.Nil && actor == createdBy {
+		return true
+	}
+	for _, a := range req.Actions {
+		if a.Action != approvals.ActionApproved && a.Action != approvals.ActionRejected {
+			continue
+		}
+		if a.ActorUserID != nil && *a.ActorUserID == createdBy {
+			return true
+		}
+		if a.OnBehalfOfUserID != nil && *a.OnBehalfOfUserID == createdBy {
+			return true
+		}
+	}
+	return false
+}
+
 func lockApprovalSubmitTx(ctx context.Context, tx db.Tx, docType approvals.DocumentType, id uuid.UUID) error {
 	_, err := tx.Exec(ctx, `
 		SELECT pg_catalog.pg_advisory_xact_lock(
@@ -1336,6 +1357,7 @@ func (s *Store) submitApprovalTx(ctx context.Context, tx db.Tx, wo WorkOrder, do
 	}
 	cost := wo.EstimatedCost
 	prio := approvals.Priority(wo.Priority)
+	ownerID := wo.CreatedBy
 	req, err := s.approvals.SubmitTx(ctx, tx, approvals.SubmitInput{
 		DocumentContext: approvals.DocumentContext{
 			DocumentType:    docType,
@@ -1348,6 +1370,7 @@ func (s *Store) submitApprovalTx(ctx context.Context, tx db.Tx, wo WorkOrder, do
 			Cost:            &cost,
 			Priority:        &prio,
 			RequesterUserID: actor,
+			DocumentOwnerID: &ownerID,
 		},
 	})
 	if err != nil {

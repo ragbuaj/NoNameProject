@@ -112,7 +112,7 @@ func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx)
 const requestSelectColumns = `
 	id, document_type, document_id, document_ref, round, rule_id, rule_name,
 	company_id, site_id, department_id, category_id, cost::text, priority,
-	requester_user_id, status, current_step_no, total_steps, version,
+	requester_user_id, document_owner_id, status, current_step_no, total_steps, version,
 	submitted_at, decided_at`
 
 const requestStepSelectColumns = `
@@ -225,15 +225,19 @@ func (s *Store) submitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request
 	for range matched.Steps {
 		totalSteps++
 	}
+	var ownerID *uuid.UUID
+	if in.DocumentOwnerID != nil && *in.DocumentOwnerID != uuid.Nil {
+		ownerID = in.DocumentOwnerID
+	}
 	req, err := scanRequest(tx.QueryRow(ctx, `
 		INSERT INTO public.approval_requests (
 			document_type, document_id, document_ref, round, rule_id, rule_name,
 			company_id, site_id, department_id, category_id, cost, priority,
-			requester_user_id, status, current_step_no, total_steps
+			requester_user_id, document_owner_id, status, current_step_no, total_steps
 		) VALUES (
 			$1, $2, $3, $4, $5, $6,
 			$7, $8, $9, $10, $11::numeric, $12,
-			$13, 'PENDING', 1, $14
+			$13, $14, 'PENDING', 1, $15
 		)
 		RETURNING `+requestSelectColumns,
 		string(in.DocumentType),
@@ -249,6 +253,7 @@ func (s *Store) submitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request
 		trimPtrString(in.Cost),
 		priorityPtrString(in.Priority),
 		in.RequesterUserID,
+		ownerID,
 		totalSteps,
 	))
 	if err != nil {
@@ -334,7 +339,7 @@ func (s *Store) Approve(ctx context.Context, actor, requestID uuid.UUID, version
 		if req.Status != StatusPending {
 			return ErrNotPending
 		}
-		if actor == req.RequesterUserID {
+		if req.docContext().IsSelfApprover(actor) {
 			return ErrSelfApproval
 		}
 
@@ -460,7 +465,7 @@ func (s *Store) Reject(ctx context.Context, actor, requestID uuid.UUID, version 
 		if req.Status != StatusPending {
 			return ErrNotPending
 		}
-		if actor == req.RequesterUserID {
+		if req.docContext().IsSelfApprover(actor) {
 			return ErrSelfApproval
 		}
 
@@ -743,6 +748,7 @@ func (s *Store) ListInbox(ctx context.Context, actor uuid.UUID) ([]InboxItem, er
 			  FROM public.approval_requests
 			 WHERE status = 'PENDING'
 			   AND requester_user_id <> $1
+			   AND (document_owner_id IS NULL OR document_owner_id <> $1)
 			 ORDER BY submitted_at ASC, id ASC
 			 LIMIT 200`, actor)
 		if err != nil {
@@ -1064,6 +1070,7 @@ func (r Request) docContext() DocumentContext {
 		Cost:            r.Cost,
 		Priority:        r.Priority,
 		RequesterUserID: r.RequesterUserID,
+		DocumentOwnerID: r.DocumentOwnerID,
 	}
 }
 
@@ -1169,7 +1176,7 @@ func scanRequest(row pgx.Row) (Request, error) {
 	err := row.Scan(
 		&r.ID, &docType, &r.DocumentID, &r.DocumentRef, &r.Round, &r.RuleID, &r.RuleName,
 		&r.CompanyID, &r.SiteID, &r.DepartmentID, &r.CategoryID, &r.Cost, &priority,
-		&r.RequesterUserID, &status, &r.CurrentStepNo, &r.TotalSteps, &r.Version,
+		&r.RequesterUserID, &r.DocumentOwnerID, &status, &r.CurrentStepNo, &r.TotalSteps, &r.Version,
 		&r.SubmittedAt, &r.DecidedAt,
 	)
 	if err != nil {
