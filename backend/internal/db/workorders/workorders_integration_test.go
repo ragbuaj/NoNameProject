@@ -832,7 +832,8 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 		t.Fatalf("close after retroactive approval: (%s, %v)", emg.Status, err)
 	}
 
-	// 6. Self-approval defense: creator cannot approve their own emergency WO even when listed as approver.
+	// 6. Self-approval defense: creator cannot be resolved as sole approver (even when another user calls Submit),
+	//    so Submit triggers zero-candidate escalation (ErrApprovalEscalated) and leaves the WO in REQUIRED.
 	emgSelf, err := woStore.Create(ctx, assetScopeAll, f.approverID, workorders.CreateInput{
 		AssetID:         f.asset1ID,
 		Title:           "Emergency Self-Approval Test",
@@ -844,12 +845,8 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create self-approval emergency WO: %v", err)
 	}
-	emgSelf, err = woStore.Submit(ctx, woScopeAll, f.plannerID, emgSelf.ID, emgSelf.Version)
-	if err != nil {
-		t.Fatalf("submit self-approval emergency WO: %v", err)
-	}
-	if _, err := approvalStore.Approve(ctx, f.approverID, *emgSelf.CurrentApprovalRequestID, 1, "Self approve"); !errors.Is(err, approvals.ErrSelfApproval) {
-		t.Fatalf("self-approval on emergency WO = %v, want approvals.ErrSelfApproval", err)
+	if _, err := woStore.Submit(ctx, woScopeAll, f.plannerID, emgSelf.ID, emgSelf.Version); !errors.Is(err, workorders.ErrApprovalEscalated) {
+		t.Fatalf("submit self-approval emergency WO = %v, want workorders.ErrApprovalEscalated", err)
 	}
 
 	// 7. Create additional WOs on site2 (1 normal + 1 emergency REQUIRED) and verify EmergencyReport aggregation.
@@ -871,13 +868,13 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 		t.Fatalf("create emergency WO site2: %v", err)
 	}
 
-	// Overall report: 4 total WOs (2 emergency on site1: 1 APPROVED, 1 PENDING; 1 emergency REQUIRED + 1 normal on site2).
+	// Overall report: 4 total WOs (2 emergency on site1: 1 APPROVED, 1 REQUIRED; 1 emergency REQUIRED + 1 normal on site2).
 	rep, err := woStore.EmergencyReport(ctx, readScopeAll, workorders.EmergencyReportFilter{})
 	if err != nil {
 		t.Fatalf("EmergencyReport: %v", err)
 	}
 	if rep.Summary.TotalAllWO != 4 || rep.Summary.TotalEmergency != 3 || rep.Summary.EmergencyRatioPct != 75 ||
-		rep.Summary.RequiredRetroactive != 1 || rep.Summary.PendingRetroactive != 1 ||
+		rep.Summary.RequiredRetroactive != 2 || rep.Summary.PendingRetroactive != 0 ||
 		rep.Summary.ApprovedRetroactive != 1 || rep.Summary.RejectedRetroactive != 0 {
 		t.Fatalf("unexpected report summary: %+v", rep.Summary)
 	}
