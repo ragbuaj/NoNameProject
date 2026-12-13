@@ -174,7 +174,7 @@ func expandWithDelegatesTx(ctx context.Context, tx db.Tx, doc DocumentContext, b
 	candidates := make([]Candidate, 0, len(baseUsers))
 
 	for _, uid := range baseUsers {
-		if uid == doc.RequesterUserID {
+		if doc.IsSelfApprover(uid) {
 			continue
 		}
 		if _, ok := seen[uid]; ok {
@@ -217,7 +217,7 @@ func expandWithDelegatesTx(ctx context.Context, tx db.Tx, doc DocumentContext, b
 	}
 
 	for _, p := range pairs {
-		if p.delegate == doc.RequesterUserID {
+		if doc.IsSelfApprover(p.delegate) {
 			continue
 		}
 		if _, ok := seen[p.delegate]; ok {

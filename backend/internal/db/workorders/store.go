@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -72,12 +73,13 @@ func normalizeEnqueuer(enq approvals.Enqueuer) approvals.Enqueuer {
 	return enq
 }
 
-// RegisterApprovalHook registers OnApprovalDecision on the approval store for WORK_ORDER documents.
+// RegisterApprovalHook registers OnApprovalDecision on the approval store for WORK_ORDER and EMERGENCY_WO documents.
 func (s *Store) RegisterApprovalHook() {
 	if s.approvals == nil {
 		return
 	}
 	s.approvals.RegisterDecisionHook(approvals.DocWorkOrder, s.OnApprovalDecision)
+	s.approvals.RegisterDecisionHook(approvals.DocEmergencyWO, s.OnApprovalDecision)
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx) error) error {
@@ -93,7 +95,9 @@ const selectWorkOrder = `
 SELECT w.id, w.wo_no, w.work_request_id,
        w.asset_id, a.asset_code, a.name,
        w.company_id, w.site_id, s.name, w.department_id, COALESCE(d.name, ''),
-       w.title, w.description, w.wo_type, w.priority, w.is_emergency, w.status,
+       w.title, w.description, w.wo_type, w.priority,
+       w.is_emergency, w.emergency_reason, w.retroactive_approval_status,
+       w.retroactive_submitted_at, w.retroactive_approved_at, w.status,
        w.executor_type, w.assigned_employee_id, COALESCE(emp.name, ''),
        w.vendor_id, COALESCE(v.name, ''),
        w.scheduled_start, w.scheduled_end, w.estimated_duration_minutes,
@@ -115,6 +119,7 @@ func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 		wo           WorkOrder
 		woType       string
 		priority     string
+		retroStr     *string
 		status       string
 		executorType string
 	)
@@ -122,7 +127,9 @@ func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 		&wo.ID, &wo.WONo, &wo.WorkRequestID,
 		&wo.AssetID, &wo.AssetCode, &wo.AssetName,
 		&wo.CompanyID, &wo.SiteID, &wo.SiteName, &wo.DepartmentID, &wo.DepartmentName,
-		&wo.Title, &wo.Description, &woType, &priority, &wo.IsEmergency, &status,
+		&wo.Title, &wo.Description, &woType, &priority,
+		&wo.IsEmergency, &wo.EmergencyReason, &retroStr,
+		&wo.RetroactiveSubmittedAt, &wo.RetroactiveApprovedAt, &status,
 		&executorType, &wo.AssignedEmployeeID, &wo.AssignedEmployeeName,
 		&wo.VendorID, &wo.VendorName,
 		&wo.ScheduledStart, &wo.ScheduledEnd, &wo.EstimatedDurationMinutes,
@@ -137,6 +144,10 @@ func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 	}
 	wo.WOType = WOType(woType)
 	wo.Priority = Priority(priority)
+	if retroStr != nil {
+		rs := RetroactiveStatus(*retroStr)
+		wo.RetroactiveApprovalStatus = &rs
+	}
 	wo.Status = Status(status)
 	wo.ExecutorType = ExecutorType(executorType)
 	return wo, nil
@@ -227,24 +238,39 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 			return err
 		}
 
+		initialStatus := StatusDraft
+		var retroStatus *string
+		historyReason := ""
+		auditAction := "work_order.created"
+		if in.IsEmergency {
+			initialStatus = StatusDikerjakan
+			rs := string(RetroRequired)
+			retroStatus = &rs
+			historyReason = in.EmergencyReason
+			auditAction = "work_order.emergency_created"
+		}
+
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.work_orders (
 				wo_no, work_request_id, asset_id, company_id, site_id, department_id,
-				title, description, wo_type, priority, is_emergency, status,
+				title, description, wo_type, priority,
+				is_emergency, emergency_reason, retroactive_approval_status, status,
 				executor_type, assigned_employee_id, vendor_id,
 				scheduled_start, scheduled_end, estimated_duration_minutes,
 				estimated_cost, hold_timeout_hours, created_by
 			) VALUES (
 				$1, $2, $3, $4, $5, $6,
-				$7, $8, $9, $10, $11, 'DRAFT',
-				$12, $13, $14,
+				$7, $8, $9, $10,
+				$11, $12, $13, $14,
 				$15, $16, $17,
-				$18::numeric, $19, $20
+				$18, $19, $20,
+				$21::numeric, $22, $23
 			)
 			RETURNING id`,
 			woNo, in.WorkRequestID, in.AssetID, companyID, siteID, departmentID,
-			in.Title, in.Description, string(in.WOType), string(in.Priority), in.IsEmergency,
+			in.Title, in.Description, string(in.WOType), string(in.Priority),
+			in.IsEmergency, in.EmergencyReason, retroStatus, string(initialStatus),
 			string(in.ExecutorType), in.AssignedEmployeeID, in.VendorID,
 			in.ScheduledStart, in.ScheduledEnd, in.EstimatedDurationMinutes,
 			in.EstimatedCost, in.HoldTimeoutHours, actor,
@@ -269,7 +295,7 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 			return err
 		}
 
-		if err := insertHistoryTx(ctx, tx, id, nil, StatusDraft, &actor, ""); err != nil {
+		if err := insertHistoryTx(ctx, tx, id, nil, initialStatus, &actor, historyReason); err != nil {
 			return err
 		}
 
@@ -279,13 +305,14 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 			"wo_type":       string(in.WOType),
 			"priority":      string(in.Priority),
 			"executor_type": string(in.ExecutorType),
+			"is_emergency":  in.IsEmergency,
 		}
 		if in.WorkRequestID != nil {
 			auditData["work_request_id"] = in.WorkRequestID.String()
 		}
 		if err := audit.Record(ctx, tx, audit.Entry{
 			Actor:      actor,
-			Action:     "work_order.created",
+			Action:     auditAction,
 			EntityType: "work_order",
 			EntityID:   id,
 			Data:       auditData,
@@ -315,6 +342,9 @@ func (s *Store) List(ctx context.Context, scope authz.Scoped, filter ListFilter)
 	}
 	if filter.ExecutorType != "" && !filter.ExecutorType.Valid() {
 		return ListResult{}, fieldErr("executor_type", "invalid")
+	}
+	if filter.RetroactiveApprovalStatus != "" && !filter.RetroactiveApprovalStatus.Valid() {
+		return ListResult{}, fieldErr("retroactive_approval_status", "invalid")
 	}
 	if filter.Offset < 0 || filter.Offset > MaxOffset {
 		return ListResult{}, fieldErr("offset", "invalid")
@@ -365,6 +395,9 @@ func (s *Store) List(ctx context.Context, scope authz.Scoped, filter ListFilter)
 		}
 		if filter.IsEmergency != nil {
 			where = append(where, "w.is_emergency = "+arg(*filter.IsEmergency))
+		}
+		if filter.RetroactiveApprovalStatus != "" {
+			where = append(where, "w.retroactive_approval_status = "+arg(string(filter.RetroactiveApprovalStatus)))
 		}
 		hasSearch := false
 		if q := strings.TrimSpace(filter.Query); q != "" {
@@ -438,10 +471,147 @@ func (s *Store) Get(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Work
 	return out, nil
 }
 
+func calcRatioPct(emergency, total int) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return math.Round(float64(emergency)*10000/float64(total)) / 100
+}
+
+// EmergencyReport returns aggregate emergency work order metrics (overall and per-site)
+// and a paginated list of matching emergency work orders visible within scope.
+func (s *Store) EmergencyReport(ctx context.Context, scope authz.Scoped, filter EmergencyReportFilter) (EmergencyReport, error) {
+	if filter.RetroactiveApprovalStatus != "" && !filter.RetroactiveApprovalStatus.Valid() {
+		return EmergencyReport{}, fieldErr("retroactive_approval_status", "invalid")
+	}
+	if filter.From != nil && filter.To != nil && filter.To.Before(*filter.From) {
+		return EmergencyReport{}, fieldErr("to", "before_from")
+	}
+	if filter.Offset < 0 || filter.Offset > MaxOffset {
+		return EmergencyReport{}, fieldErr("offset", "invalid")
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = DefaultListLimit
+	}
+	if limit > MaxListLimit {
+		limit = MaxListLimit
+	}
+
+	report := EmergencyReport{
+		BySite: []EmergencySiteSummary{},
+		Items:  []WorkOrder{},
+	}
+	err := s.db.InTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		var baseArgs []any
+		baseArg := func(v any) string {
+			baseArgs = append(baseArgs, v)
+			return fmt.Sprintf("$%d", len(baseArgs))
+		}
+
+		baseWhere := []string{"(" + scope.SQL(baseArg) + ")"}
+		if filter.SiteID != uuid.Nil {
+			baseWhere = append(baseWhere, "w.site_id = "+baseArg(filter.SiteID))
+		}
+		if filter.From != nil {
+			baseWhere = append(baseWhere, "w.created_at >= "+baseArg(*filter.From))
+		}
+		if filter.To != nil {
+			baseWhere = append(baseWhere, "w.created_at <= "+baseArg(*filter.To))
+		}
+		baseWhereSQL := " WHERE " + strings.Join(baseWhere, " AND ")
+
+		siteRows, err := tx.Query(ctx, `
+			SELECT w.site_id, s.name,
+			       COUNT(*) FILTER (WHERE w.is_emergency) AS emergency_count,
+			       COUNT(*) AS total_wo_count,
+			       COUNT(*) FILTER (WHERE w.is_emergency AND w.retroactive_approval_status = 'REQUIRED') AS required_retro,
+			       COUNT(*) FILTER (WHERE w.is_emergency AND w.retroactive_approval_status = 'PENDING') AS pending_retro,
+			       COUNT(*) FILTER (WHERE w.is_emergency AND w.retroactive_approval_status = 'APPROVED') AS approved_retro,
+			       COUNT(*) FILTER (WHERE w.is_emergency AND w.retroactive_approval_status = 'REJECTED') AS rejected_retro
+			  FROM public.work_orders w
+			  JOIN public.sites s ON s.id = w.site_id`+baseWhereSQL+`
+			 GROUP BY w.site_id, s.name
+			 ORDER BY emergency_count DESC, s.name ASC`, baseArgs...)
+		if err != nil {
+			return err
+		}
+		for siteRows.Next() {
+			var site EmergencySiteSummary
+			if err := siteRows.Scan(
+				&site.SiteID, &site.SiteName,
+				&site.EmergencyCount, &site.TotalWOCount,
+				&site.RequiredRetroactive, &site.PendingRetroactive,
+				&site.ApprovedRetroactive, &site.RejectedRetroactive,
+			); err != nil {
+				siteRows.Close()
+				return err
+			}
+			site.EmergencyRatioPct = calcRatioPct(site.EmergencyCount, site.TotalWOCount)
+			report.BySite = append(report.BySite, site)
+			report.Summary.TotalEmergency += site.EmergencyCount
+			report.Summary.TotalAllWO += site.TotalWOCount
+			report.Summary.RequiredRetroactive += site.RequiredRetroactive
+			report.Summary.PendingRetroactive += site.PendingRetroactive
+			report.Summary.ApprovedRetroactive += site.ApprovedRetroactive
+			report.Summary.RejectedRetroactive += site.RejectedRetroactive
+		}
+		if err := siteRows.Err(); err != nil {
+			siteRows.Close()
+			return err
+		}
+		siteRows.Close()
+		report.Summary.EmergencyRatioPct = calcRatioPct(report.Summary.TotalEmergency, report.Summary.TotalAllWO)
+
+		itemArgs := make([]any, len(baseArgs))
+		copy(itemArgs, baseArgs)
+		itemArg := func(v any) string {
+			itemArgs = append(itemArgs, v)
+			return fmt.Sprintf("$%d", len(itemArgs))
+		}
+		itemWhere := append(slices.Clone(baseWhere), "w.is_emergency = true")
+		if filter.RetroactiveApprovalStatus != "" {
+			itemWhere = append(itemWhere, "w.retroactive_approval_status = "+itemArg(string(filter.RetroactiveApprovalStatus)))
+		}
+		itemWhereSQL := " WHERE " + strings.Join(itemWhere, " AND ")
+
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.work_orders w`+itemWhereSQL, itemArgs...).Scan(&report.Total); err != nil {
+			return err
+		}
+		if report.Total == 0 {
+			return nil
+		}
+
+		listQuery := selectWorkOrder + itemWhereSQL +
+			" ORDER BY w.created_at DESC, w.id DESC" +
+			" LIMIT " + itemArg(limit) +
+			" OFFSET " + itemArg(filter.Offset)
+		rows, err := tx.Query(ctx, listQuery, itemArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			wo, err := scanWorkOrder(rows)
+			if err != nil {
+				return err
+			}
+			report.Items = append(report.Items, wo)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return EmergencyReport{}, mapPGError(err, "emergency_report")
+	}
+	return report, nil
+}
+
 // UpdatePlan updates header fields and replaces the work plan items.
-// Allowed in DRAFT, DISETUJUI, and DIJADWALKAN. If a material change occurs in
-// DISETUJUI or DIJADWALKAN, the work order transitions back to MENUNGGU_APPROVAL
-// and submits a new approval round in the same transaction.
+// For normal work orders: allowed in DRAFT, DISETUJUI, and DIJADWALKAN (material changes
+// in DISETUJUI or DIJADWALKAN trigger re-approval).
+// For emergency work orders: allowed in DIKERJAKAN, DITUNDA, and SELESAI while retroactive
+// approval is REQUIRED or REJECTED; does not alter operational status or trigger WORK_ORDER re-approval.
 func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.UUID, id uuid.UUID, in UpdatePlanInput) (UpdatePlanResult, error) {
 	if actor == uuid.Nil {
 		return UpdatePlanResult{}, fieldErr("actor", "required")
@@ -452,24 +622,35 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 
 	var res UpdatePlanResult
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		if err := lockApprovalSubmitTx(ctx, tx, id); err != nil {
-			return err
-		}
-		locked, err := lockWorkOrderForUpdateTx(ctx, tx, scope, id)
+		locked, err := lockWorkOrderAndSubmitTx(ctx, tx, scope, id)
 		if err != nil {
 			return err
 		}
 		if locked.version != in.Version {
 			return ErrVersionConflict
 		}
-		switch locked.status {
-		case StatusDraft, StatusDisetujui, StatusDijadwalkan:
-		default:
-			return ErrInvalidStatus
+
+		needsMaterialCheck := false
+		if locked.isEmergency {
+			switch locked.status {
+			case StatusDikerjakan, StatusDitunda, StatusSelesai:
+			default:
+				return ErrInvalidStatus
+			}
+			if locked.retroactiveStatus == nil ||
+				(*locked.retroactiveStatus != RetroRequired && *locked.retroactiveStatus != RetroRejected) {
+				return ErrInvalidStatus
+			}
+		} else {
+			switch locked.status {
+			case StatusDraft, StatusDisetujui, StatusDijadwalkan:
+			default:
+				return ErrInvalidStatus
+			}
+			needsMaterialCheck = locked.status == StatusDisetujui || locked.status == StatusDijadwalkan
 		}
 
 		var before WorkOrderDetail
-		needsMaterialCheck := locked.status == StatusDisetujui || locked.status == StatusDijadwalkan
 		if needsMaterialCheck {
 			before, err = loadDetailTx(ctx, tx, id)
 			if err != nil {
@@ -495,15 +676,14 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			       description = $3,
 			       wo_type = $4,
 			       priority = $5,
-			       is_emergency = $6,
-			       executor_type = $7,
-			       assigned_employee_id = $8,
-			       vendor_id = $9,
-			       scheduled_start = $10,
-			       scheduled_end = $11,
-			       estimated_duration_minutes = $12,
-			       estimated_cost = $13::numeric,
-			       hold_timeout_hours = $14,
+			       executor_type = $6,
+			       assigned_employee_id = $7,
+			       vendor_id = $8,
+			       scheduled_start = $9,
+			       scheduled_end = $10,
+			       estimated_duration_minutes = $11,
+			       estimated_cost = $12::numeric,
+			       hold_timeout_hours = $13,
 			       version = version + 1,
 			       updated_at = now()
 			 WHERE id = $1`,
@@ -512,7 +692,6 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			in.Description,
 			string(in.WOType),
 			string(in.Priority),
-			in.IsEmergency,
 			string(in.ExecutorType),
 			in.AssignedEmployeeID,
 			in.VendorID,
@@ -547,7 +726,7 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			if s.approvals == nil {
 				return ErrNoApprovalRule
 			}
-			req, err := s.submitApprovalTx(ctx, tx, after.WorkOrder, actor)
+			req, err := s.submitApprovalTx(ctx, tx, after.WorkOrder, approvals.DocWorkOrder, actor)
 			if err != nil {
 				return err
 			}
@@ -598,8 +777,9 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 	return res, nil
 }
 
-// Submit moves a DRAFT work order to MENUNGGU_APPROVAL and submits an approval request
-// inside the same database transaction.
+// Submit submits a normal DRAFT work order for WORK_ORDER approval, or submits an emergency
+// work order (in DIKERJAKAN/DITUNDA/SELESAI with REQUIRED or REJECTED retroactive status)
+// for retroactive EMERGENCY_WO approval inside the same database transaction.
 func (s *Store) Submit(ctx context.Context, scope authz.Scoped, actor uuid.UUID, id uuid.UUID, version int32) (WorkOrderDetail, error) {
 	if actor == uuid.Nil {
 		return WorkOrderDetail{}, fieldErr("actor", "required")
@@ -610,16 +790,64 @@ func (s *Store) Submit(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 
 	var out WorkOrderDetail
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		if err := lockApprovalSubmitTx(ctx, tx, id); err != nil {
-			return err
-		}
-		locked, err := lockWorkOrderForUpdateTx(ctx, tx, scope, id)
+		locked, err := lockWorkOrderAndSubmitTx(ctx, tx, scope, id)
 		if err != nil {
 			return err
 		}
 		if locked.version != version {
 			return ErrVersionConflict
 		}
+
+		if locked.isEmergency {
+			switch locked.status {
+			case StatusDikerjakan, StatusDitunda, StatusSelesai:
+			default:
+				return ErrInvalidStatus
+			}
+			if locked.retroactiveStatus == nil ||
+				(*locked.retroactiveStatus != RetroRequired && *locked.retroactiveStatus != RetroRejected) {
+				return ErrInvalidStatus
+			}
+			if s.approvals == nil {
+				return ErrNoApprovalRule
+			}
+
+			wo, err := scanWorkOrder(tx.QueryRow(ctx, selectWorkOrder+` WHERE w.id = $1`, id))
+			if err != nil {
+				return err
+			}
+			req, err := s.submitApprovalTx(ctx, tx, wo, approvals.DocEmergencyWO, actor)
+			if err != nil {
+				return err
+			}
+
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.work_orders
+				   SET retroactive_approval_status = 'PENDING',
+				       current_approval_request_id = $2,
+				       retroactive_submitted_at = now(),
+				       version = version + 1,
+				       updated_at = now()
+				 WHERE id = $1`, id, req.ID); err != nil {
+				return err
+			}
+			if err := audit.Record(ctx, tx, audit.Entry{
+				Actor:      actor,
+				Action:     "work_order.retroactive_submitted",
+				EntityType: "work_order",
+				EntityID:   id,
+				Data: map[string]any{
+					"wo_no":               wo.WONo,
+					"approval_request_id": req.ID.String(),
+				},
+			}); err != nil {
+				return err
+			}
+
+			out, err = loadDetailTx(ctx, tx, id)
+			return err
+		}
+
 		if locked.status != StatusDraft {
 			return ErrInvalidStatus
 		}
@@ -634,7 +862,7 @@ func (s *Store) Submit(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 		if err != nil {
 			return err
 		}
-		req, err := s.submitApprovalTx(ctx, tx, wo, actor)
+		req, err := s.submitApprovalTx(ctx, tx, wo, approvals.DocWorkOrder, actor)
 		if err != nil {
 			return err
 		}
@@ -687,10 +915,7 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 
 	var out WorkOrderDetail
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		if err := lockApprovalSubmitTx(ctx, tx, id); err != nil {
-			return err
-		}
-		locked, err := lockWorkOrderForUpdateTx(ctx, tx, scope, id)
+		locked, err := lockWorkOrderAndSubmitTx(ctx, tx, scope, id)
 		if err != nil {
 			return err
 		}
@@ -706,6 +931,11 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 		}
 		if !CanTransition(locked.status, in.ToStatus) {
 			return ErrInvalidTransition
+		}
+		if in.ToStatus == StatusDitutup && locked.isEmergency {
+			if locked.retroactiveStatus == nil || *locked.retroactiveStatus != RetroApproved {
+				return ErrRetroactiveApprovalRequired
+			}
 		}
 
 		switch in.ToStatus {
@@ -825,24 +1055,123 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 }
 
 // OnApprovalDecision is the transactional hook invoked by the approval engine when
-// a WORK_ORDER approval request reaches APPROVED, REJECTED, or CANCELLED.
+// a WORK_ORDER or EMERGENCY_WO approval request reaches APPROVED, REJECTED, or CANCELLED.
 func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.Request, actor uuid.UUID, note string) error {
 	var (
 		woNo         string
 		statusStr    string
+		isEmergency  bool
+		retroStr     *string
 		currentReqID *uuid.UUID
 		createdBy    uuid.UUID
 	)
 	err := tx.QueryRow(ctx, `
-		SELECT wo_no, status, current_approval_request_id, created_by
+		SELECT wo_no, status, is_emergency, retroactive_approval_status,
+		       current_approval_request_id, created_by
 		  FROM public.work_orders
 		 WHERE id = $1
-		   FOR UPDATE`, req.DocumentID).Scan(&woNo, &statusStr, &currentReqID, &createdBy)
+		   FOR UPDATE`, req.DocumentID).Scan(&woNo, &statusStr, &isEmergency, &retroStr, &currentReqID, &createdBy)
 	if errors.Is(err, db.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
+	}
+
+	if req.DocumentType == approvals.DocEmergencyWO {
+		if !isEmergency {
+			return nil
+		}
+		if currentReqID == nil || *currentReqID != req.ID {
+			return nil
+		}
+		if retroStr == nil || RetroactiveStatus(*retroStr) != RetroPending {
+			return nil
+		}
+		if (req.Status == approvals.StatusApproved || req.Status == approvals.StatusRejected) &&
+			involvesSelfApproval(req, actor, createdBy) {
+			return approvals.ErrSelfApproval
+		}
+
+		switch req.Status {
+		case approvals.StatusApproved:
+			detail, err := loadDetailTx(ctx, tx, req.DocumentID)
+			if err != nil {
+				return err
+			}
+			planHash, err := computePlanHash(detail)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.work_orders
+				   SET retroactive_approval_status = 'APPROVED',
+				       retroactive_approved_at = now(),
+				       approved_estimated_cost = estimated_cost,
+				       approved_plan_hash = $2,
+				       version = version + 1,
+				       updated_at = now()
+				 WHERE id = $1`, req.DocumentID, planHash); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Entry{
+				Actor:      actor,
+				Action:     "work_order.retroactive_approved",
+				EntityType: "work_order",
+				EntityID:   req.DocumentID,
+				Data: map[string]any{
+					"wo_no":               woNo,
+					"approval_request_id": req.ID.String(),
+				},
+			})
+
+		case approvals.StatusRejected:
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.work_orders
+				   SET retroactive_approval_status = 'REJECTED',
+				       approved_estimated_cost = NULL,
+				       approved_plan_hash = NULL,
+				       version = version + 1,
+				       updated_at = now()
+				 WHERE id = $1`, req.DocumentID); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Entry{
+				Actor:      actor,
+				Action:     "work_order.retroactive_rejected",
+				EntityType: "work_order",
+				EntityID:   req.DocumentID,
+				Data: map[string]any{
+					"wo_no":               woNo,
+					"approval_request_id": req.ID.String(),
+				},
+			})
+
+		case approvals.StatusCancelled:
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.work_orders
+				   SET retroactive_approval_status = 'REQUIRED',
+				       approved_estimated_cost = NULL,
+				       approved_plan_hash = NULL,
+				       version = version + 1,
+				       updated_at = now()
+				 WHERE id = $1`, req.DocumentID); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Entry{
+				Actor:      actor,
+				Action:     "work_order.retroactive_cancelled",
+				EntityType: "work_order",
+				EntityID:   req.DocumentID,
+				Data: map[string]any{
+					"wo_no":               woNo,
+					"approval_request_id": req.ID.String(),
+				},
+			})
+
+		default:
+			return nil
+		}
 	}
 
 	curStatus := Status(statusStr)
@@ -854,7 +1183,7 @@ func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.
 	}
 
 	if (req.Status == approvals.StatusApproved || req.Status == approvals.StatusRejected) &&
-		actor != uuid.Nil && actor == createdBy {
+		involvesSelfApproval(req, actor, createdBy) {
 		return approvals.ErrSelfApproval
 	}
 
@@ -963,7 +1292,28 @@ func (s *Store) OnApprovalDecision(ctx context.Context, tx db.Tx, req approvals.
 	}
 }
 
-func lockApprovalSubmitTx(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+func involvesSelfApproval(req approvals.Request, actor, createdBy uuid.UUID) bool {
+	if createdBy == uuid.Nil {
+		return false
+	}
+	if actor != uuid.Nil && actor == createdBy {
+		return true
+	}
+	for _, a := range req.Actions {
+		if a.Action != approvals.ActionApproved && a.Action != approvals.ActionRejected {
+			continue
+		}
+		if a.ActorUserID != nil && *a.ActorUserID == createdBy {
+			return true
+		}
+		if a.OnBehalfOfUserID != nil && *a.OnBehalfOfUserID == createdBy {
+			return true
+		}
+	}
+	return false
+}
+
+func lockApprovalSubmitTx(ctx context.Context, tx db.Tx, docType approvals.DocumentType, id uuid.UUID) error {
 	_, err := tx.Exec(ctx, `
 		SELECT pg_catalog.pg_advisory_xact_lock(
 			pg_catalog.hashtextextended(
@@ -971,21 +1321,46 @@ func lockApprovalSubmitTx(ctx context.Context, tx db.Tx, id uuid.UUID) error {
 				0
 			)
 		)`,
-		string(approvals.DocWorkOrder), id.String(),
+		string(docType), id.String(),
 	)
 	return err
 }
 
-func (s *Store) submitApprovalTx(ctx context.Context, tx db.Tx, wo WorkOrder, actor uuid.UUID) (approvals.Request, error) {
+func lockWorkOrderAndSubmitTx(ctx context.Context, tx db.Tx, scope authz.Scoped, id uuid.UUID) (lockedWorkOrder, error) {
+	args := []any{id}
+	cond := scope.SQL(func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	})
+	var isEmergency bool
+	err := tx.QueryRow(ctx, `SELECT w.is_emergency FROM public.work_orders w WHERE w.id = $1 AND (`+cond+`)`, args...).Scan(&isEmergency)
+	if err != nil {
+		if errors.Is(err, db.ErrNoRows) {
+			return lockedWorkOrder{}, ErrNotFound
+		}
+		return lockedWorkOrder{}, err
+	}
+	docType := approvals.DocWorkOrder
+	if isEmergency {
+		docType = approvals.DocEmergencyWO
+	}
+	if err := lockApprovalSubmitTx(ctx, tx, docType, id); err != nil {
+		return lockedWorkOrder{}, err
+	}
+	return lockWorkOrderForUpdateTx(ctx, tx, scope, id)
+}
+
+func (s *Store) submitApprovalTx(ctx context.Context, tx db.Tx, wo WorkOrder, docType approvals.DocumentType, actor uuid.UUID) (approvals.Request, error) {
 	var categoryID uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT category_id FROM public.assets WHERE id = $1`, wo.AssetID).Scan(&categoryID); err != nil {
 		return approvals.Request{}, err
 	}
 	cost := wo.EstimatedCost
 	prio := approvals.Priority(wo.Priority)
+	ownerID := wo.CreatedBy
 	req, err := s.approvals.SubmitTx(ctx, tx, approvals.SubmitInput{
 		DocumentContext: approvals.DocumentContext{
-			DocumentType:    approvals.DocWorkOrder,
+			DocumentType:    docType,
 			DocumentID:      wo.ID,
 			DocumentRef:     wo.WONo,
 			CompanyID:       wo.CompanyID,
@@ -995,6 +1370,7 @@ func (s *Store) submitApprovalTx(ctx context.Context, tx db.Tx, wo WorkOrder, ac
 			Cost:            &cost,
 			Priority:        &prio,
 			RequesterUserID: actor,
+			DocumentOwnerID: &ownerID,
 		},
 	})
 	if err != nil {
@@ -1026,14 +1402,16 @@ func (s *Store) enqueueHoldTimeoutTx(ctx context.Context, tx db.Tx, workOrderID 
 }
 
 type lockedWorkOrder struct {
-	companyID        uuid.UUID
-	woNo             string
-	status           Status
-	version          int32
-	scheduledStart   *time.Time
-	scheduledEnd     *time.Time
-	holdTimeoutHours int32
-	holdSeq          int32
+	companyID         uuid.UUID
+	woNo              string
+	isEmergency       bool
+	retroactiveStatus *RetroactiveStatus
+	status            Status
+	version           int32
+	scheduledStart    *time.Time
+	scheduledEnd      *time.Time
+	holdTimeoutHours  int32
+	holdSeq           int32
 }
 
 func lockWorkOrderForUpdateTx(ctx context.Context, tx db.Tx, scope authz.Scoped, id uuid.UUID) (lockedWorkOrder, error) {
@@ -1044,15 +1422,18 @@ func lockWorkOrderForUpdateTx(ctx context.Context, tx db.Tx, scope authz.Scoped,
 	})
 	var (
 		locked    lockedWorkOrder
+		retroStr  *string
 		statusStr string
 	)
 	err := tx.QueryRow(ctx, `
-		SELECT w.company_id, w.wo_no, w.status, w.version, w.scheduled_start, w.scheduled_end,
+		SELECT w.company_id, w.wo_no, w.is_emergency, w.retroactive_approval_status,
+		       w.status, w.version, w.scheduled_start, w.scheduled_end,
 		       w.hold_timeout_hours, w.hold_seq
 		  FROM public.work_orders w
 		 WHERE w.id = $1 AND (`+cond+`)
 		   FOR UPDATE OF w`, args...).Scan(
-		&locked.companyID, &locked.woNo, &statusStr, &locked.version,
+		&locked.companyID, &locked.woNo, &locked.isEmergency, &retroStr,
+		&statusStr, &locked.version,
 		&locked.scheduledStart, &locked.scheduledEnd,
 		&locked.holdTimeoutHours, &locked.holdSeq,
 	)
@@ -1061,6 +1442,10 @@ func lockWorkOrderForUpdateTx(ctx context.Context, tx db.Tx, scope authz.Scoped,
 			return lockedWorkOrder{}, ErrNotFound
 		}
 		return lockedWorkOrder{}, err
+	}
+	if retroStr != nil {
+		rs := RetroactiveStatus(*retroStr)
+		locked.retroactiveStatus = &rs
 	}
 	locked.status = Status(statusStr)
 	return locked, nil

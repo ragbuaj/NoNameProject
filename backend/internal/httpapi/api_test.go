@@ -31,6 +31,7 @@ func TestEveryAPIPathRequiresAuth(t *testing.T) {
 		{http.MethodPost, "/api/v1/me"},
 		{http.MethodDelete, "/api/v2/anything"},
 		{http.MethodGet, "/api/v1/work-orders"},
+		{http.MethodGet, "/api/v1/work-orders/emergency-report"},
 		{http.MethodPost, "/api/v1/work-orders"},
 		{http.MethodGet, "/api/v1/work-orders/00000000-0000-0000-0000-000000000001"},
 		{http.MethodPatch, "/api/v1/work-orders/00000000-0000-0000-0000-000000000001"},

@@ -257,6 +257,19 @@ type DocumentContext struct {
 	Cost            *string
 	Priority        *Priority
 	RequesterUserID uuid.UUID
+	DocumentOwnerID *uuid.UUID
+}
+
+// IsSelfApprover reports whether uid is excluded from approving this document
+// (either the submitter or the underlying document creator).
+func (d DocumentContext) IsSelfApprover(uid uuid.UUID) bool {
+	if uid == uuid.Nil {
+		return false
+	}
+	if uid == d.RequesterUserID {
+		return true
+	}
+	return d.DocumentOwnerID != nil && *d.DocumentOwnerID != uuid.Nil && uid == *d.DocumentOwnerID
 }
 
 // SubmitInput submits a document into the approval engine.
@@ -287,6 +300,7 @@ type Request struct {
 	Cost            *string
 	Priority        *Priority
 	RequesterUserID uuid.UUID
+	DocumentOwnerID *uuid.UUID
 	Status          RequestStatus
 	CurrentStepNo   int32
 	TotalSteps      int32

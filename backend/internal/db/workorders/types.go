@@ -124,45 +124,49 @@ func Data(alias string) authz.DataType {
 
 // WorkOrder is the header record of a work order.
 type WorkOrder struct {
-	ID                       uuid.UUID
-	WONo                     string
-	WorkRequestID            *uuid.UUID
-	AssetID                  uuid.UUID
-	AssetCode                string
-	AssetName                string
-	CompanyID                uuid.UUID
-	SiteID                   uuid.UUID
-	SiteName                 string
-	DepartmentID             *uuid.UUID
-	DepartmentName           string
-	Title                    string
-	Description              string
-	WOType                   WOType
-	Priority                 Priority
-	IsEmergency              bool
-	Status                   Status
-	ExecutorType             ExecutorType
-	AssignedEmployeeID       *uuid.UUID
-	AssignedEmployeeName     string
-	VendorID                 *uuid.UUID
-	VendorName               string
-	ScheduledStart           *time.Time
-	ScheduledEnd             *time.Time
-	EstimatedDurationMinutes int32
-	EstimatedCost            string
-	ApprovedEstimatedCost    *string
-	ApprovedPlanHash         *string
-	CurrentApprovalRequestID *uuid.UUID
-	HoldReason               string
-	HoldTimeoutHours         int32
-	HoldDueAt                *time.Time
-	HoldEscalatedAt          *time.Time
-	HoldSeq                  int32
-	CreatedBy                uuid.UUID
-	CreatedByName            string
-	Version                  int32
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
+	ID                        uuid.UUID
+	WONo                      string
+	WorkRequestID             *uuid.UUID
+	AssetID                   uuid.UUID
+	AssetCode                 string
+	AssetName                 string
+	CompanyID                 uuid.UUID
+	SiteID                    uuid.UUID
+	SiteName                  string
+	DepartmentID              *uuid.UUID
+	DepartmentName            string
+	Title                     string
+	Description               string
+	WOType                    WOType
+	Priority                  Priority
+	IsEmergency               bool
+	EmergencyReason           string
+	RetroactiveApprovalStatus *RetroactiveStatus
+	RetroactiveSubmittedAt    *time.Time
+	RetroactiveApprovedAt     *time.Time
+	Status                    Status
+	ExecutorType              ExecutorType
+	AssignedEmployeeID        *uuid.UUID
+	AssignedEmployeeName      string
+	VendorID                  *uuid.UUID
+	VendorName                string
+	ScheduledStart            *time.Time
+	ScheduledEnd              *time.Time
+	EstimatedDurationMinutes  int32
+	EstimatedCost             string
+	ApprovedEstimatedCost     *string
+	ApprovedPlanHash          *string
+	CurrentApprovalRequestID  *uuid.UUID
+	HoldReason                string
+	HoldTimeoutHours          int32
+	HoldDueAt                 *time.Time
+	HoldEscalatedAt           *time.Time
+	HoldSeq                   int32
+	CreatedBy                 uuid.UUID
+	CreatedByName             string
+	Version                   int32
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
 }
 
 // Task is one checklist item in a work order plan.
@@ -245,19 +249,62 @@ type WorkOrderDetail struct {
 
 // ListFilter narrows WorkOrder listing queries.
 type ListFilter struct {
-	Status             Status
-	WOType             WOType
-	Priority           Priority
-	ExecutorType       ExecutorType
-	AssetID            uuid.UUID
-	SiteID             uuid.UUID
-	WorkRequestID      uuid.UUID
-	AssignedEmployeeID uuid.UUID
-	VendorID           uuid.UUID
-	IsEmergency        *bool
-	Query              string
-	Limit              int
-	Offset             int
+	Status                    Status
+	WOType                    WOType
+	Priority                  Priority
+	ExecutorType              ExecutorType
+	AssetID                   uuid.UUID
+	SiteID                    uuid.UUID
+	WorkRequestID             uuid.UUID
+	AssignedEmployeeID        uuid.UUID
+	VendorID                  uuid.UUID
+	IsEmergency               *bool
+	RetroactiveApprovalStatus RetroactiveStatus
+	Query                     string
+	Limit                     int
+	Offset                    int
+}
+
+// EmergencyReportFilter narrows emergency work order audit report queries.
+type EmergencyReportFilter struct {
+	SiteID                    uuid.UUID
+	From                      *time.Time
+	To                        *time.Time
+	RetroactiveApprovalStatus RetroactiveStatus
+	Limit                     int
+	Offset                    int
+}
+
+// EmergencyReportSummary aggregates emergency work order counts and ratio across the scoped set.
+type EmergencyReportSummary struct {
+	TotalEmergency      int
+	TotalAllWO          int
+	EmergencyRatioPct   float64
+	RequiredRetroactive int
+	PendingRetroactive  int
+	ApprovedRetroactive int
+	RejectedRetroactive int
+}
+
+// EmergencySiteSummary aggregates emergency work order counts and ratio for a single site.
+type EmergencySiteSummary struct {
+	SiteID              uuid.UUID
+	SiteName            string
+	EmergencyCount      int
+	TotalWOCount        int
+	EmergencyRatioPct   float64
+	RequiredRetroactive int
+	PendingRetroactive  int
+	ApprovedRetroactive int
+	RejectedRetroactive int
+}
+
+// EmergencyReport is the emergency work order audit report.
+type EmergencyReport struct {
+	Summary EmergencyReportSummary
+	BySite  []EmergencySiteSummary
+	Items   []WorkOrder
+	Total   int
 }
 
 // ListResult is a paginated slice of work orders and the total matching count.
@@ -302,7 +349,7 @@ type LaborInput struct {
 	Notes          string
 }
 
-// CreateInput holds fields for creating a new work order in DRAFT status.
+// CreateInput holds fields for creating a new work order (DRAFT for normal, DIKERJAKAN for emergency).
 type CreateInput struct {
 	WorkRequestID            *uuid.UUID
 	AssetID                  uuid.UUID
@@ -311,6 +358,7 @@ type CreateInput struct {
 	WOType                   WOType
 	Priority                 Priority
 	IsEmergency              bool
+	EmergencyReason          string
 	ExecutorType             ExecutorType
 	AssignedEmployeeID       *uuid.UUID
 	VendorID                 *uuid.UUID
@@ -372,6 +420,20 @@ func (in *CreateInput) Validate() error {
 	}
 	if in.WorkRequestID != nil && *in.WorkRequestID == uuid.Nil {
 		fields["work_request_id"] = "invalid"
+	}
+
+	in.EmergencyReason = strings.TrimSpace(in.EmergencyReason)
+	if in.IsEmergency {
+		switch {
+		case in.EmergencyReason == "":
+			fields["emergency_reason"] = "required"
+		case !isValidText(in.EmergencyReason, true):
+			fields["emergency_reason"] = "invalid_characters"
+		case utf8.RuneCountInString(in.EmergencyReason) > maxReasonRunes:
+			fields["emergency_reason"] = "too_long"
+		}
+	} else if in.EmergencyReason != "" {
+		fields["emergency_reason"] = "forbidden_for_normal"
 	}
 
 	costProvided := strings.TrimSpace(in.EstimatedCost) != ""

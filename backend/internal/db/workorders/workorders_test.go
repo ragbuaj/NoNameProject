@@ -3,6 +3,7 @@ package workorders
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -445,5 +446,114 @@ func TestHoldTimeoutArgs(t *testing.T) {
 	opts := args.InsertOpts()
 	if opts.MaxAttempts != workerMaxAttempts || !opts.UniqueOpts.ByArgs {
 		t.Fatalf("unexpected InsertOpts: %+v", opts)
+	}
+}
+
+func TestRetroactiveStatusValid(t *testing.T) {
+	for _, s := range []RetroactiveStatus{RetroRequired, RetroPending, RetroApproved, RetroRejected} {
+		if !s.Valid() {
+			t.Errorf("expected %s to be valid", s)
+		}
+	}
+	for _, s := range []RetroactiveStatus{"", "UNKNOWN", "DRAFT"} {
+		if s.Valid() {
+			t.Errorf("expected %q to be invalid", s)
+		}
+	}
+}
+
+func TestCreateInputEmergencyValidation(t *testing.T) {
+	assetID := uuid.New()
+
+	t.Run("emergency requires reason", func(t *testing.T) {
+		in := CreateInput{
+			AssetID:     assetID,
+			Title:       "Perbaikan Darurat",
+			WOType:      TypeRepair,
+			IsEmergency: true,
+		}
+		err := in.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["emergency_reason"] != "required" {
+			t.Fatalf("expected emergency_reason=required, got %v", err)
+		}
+	})
+
+	t.Run("emergency reason too long or control chars", func(t *testing.T) {
+		inLong := CreateInput{
+			AssetID:         assetID,
+			Title:           "Perbaikan Darurat",
+			WOType:          TypeRepair,
+			IsEmergency:     true,
+			EmergencyReason: strings.Repeat("a", maxReasonRunes+1),
+		}
+		err := inLong.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["emergency_reason"] != "too_long" {
+			t.Fatalf("expected emergency_reason=too_long, got %v", err)
+		}
+
+		inCtrl := CreateInput{
+			AssetID:         assetID,
+			Title:           "Perbaikan Darurat",
+			WOType:          TypeRepair,
+			IsEmergency:     true,
+			EmergencyReason: "alasan\x07invalid",
+		}
+		err = inCtrl.Validate()
+		ve = nil
+		if !errors.As(err, &ve) || ve.Fields["emergency_reason"] != "invalid_characters" {
+			t.Fatalf("expected emergency_reason=invalid_characters, got %v", err)
+		}
+	})
+
+	t.Run("normal WO rejects emergency_reason", func(t *testing.T) {
+		in := CreateInput{
+			AssetID:         assetID,
+			Title:           "Perbaikan Normal",
+			WOType:          TypeRepair,
+			IsEmergency:     false,
+			EmergencyReason: "Tidak boleh diisi",
+		}
+		err := in.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["emergency_reason"] != "forbidden_for_normal" {
+			t.Fatalf("expected emergency_reason=forbidden_for_normal, got %v", err)
+		}
+	})
+
+	t.Run("valid emergency input trims reason", func(t *testing.T) {
+		in := CreateInput{
+			AssetID:         assetID,
+			Title:           "Perbaikan Darurat",
+			WOType:          TypeRepair,
+			IsEmergency:     true,
+			EmergencyReason: "  Pipa uap bocor  ",
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if in.EmergencyReason != "Pipa uap bocor" {
+			t.Fatalf("EmergencyReason = %q, want trimmed", in.EmergencyReason)
+		}
+	})
+}
+
+func TestCalcRatioPct(t *testing.T) {
+	cases := []struct {
+		emg, total int
+		want       float64
+	}{
+		{0, 0, 0},
+		{0, 5, 0},
+		{1, 3, 33.33},
+		{2, 3, 66.67},
+		{1, 4, 25},
+		{3, 3, 100},
+	}
+	for _, tc := range cases {
+		if got := calcRatioPct(tc.emg, tc.total); got != tc.want {
+			t.Errorf("calcRatioPct(%d, %d) = %v, want %v", tc.emg, tc.total, got, tc.want)
+		}
 	}
 }

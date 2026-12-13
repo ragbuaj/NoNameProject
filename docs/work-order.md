@@ -71,15 +71,41 @@ Saat WO berpindah ke `DITUNDA`:
 
 ---
 
-## 5. HTTP API (`/api/v1/work-orders`)
+## 5. Work Order Darurat (Emergency WO) & Approval Retroaktif (`00020_emergency_work_orders.sql`)
+
+Untuk kondisi kritis yang membutuhkan tindakan segera tanpa menunggu persetujuan awal:
+
+1. **Pembuatan darurat (`POST /api/v1/work-orders` dengan `is_emergency: true`)**:
+   - Wajib menyertakan `emergency_reason` (1..1000 karakter). Pada WO normal (`is_emergency: false`), `emergency_reason` harus kosong.
+   - WO darurat langsung dimulai pada status operasional `DIKERJAKAN` (melewati `DRAFT`, `MENUNGGU_APPROVAL`, `DISETUJUI`, `DIJADWALKAN`) dengan `retroactive_approval_status = REQUIRED`.
+   - Riwayat status awal mencatat `NULL → DIKERJAKAN` dengan `reason = emergency_reason`, dan audit mencatat `work_order.emergency_created`.
+   - Constraint database `work_orders_emergency_shape_check` dan `work_orders_emergency_close_check` menjaga konsistensi bentuk data serta melarang status `DITUTUP` sebelum `retroactive_approval_status = APPROVED`.
+
+2. **Pembaruan rencana & pengajuan approval retroaktif**:
+   - Selama WO darurat berada pada status `DIKERJAKAN`, `DITUNDA`, atau `SELESAI` dan `retroactive_approval_status` bernilai `REQUIRED` atau `REJECTED`, pengguna dengan `wo.create` dapat melengkapi/memperbarui rencana kerja (`PATCH /api/v1/work-orders/{id}`) tanpa mengubah status operasional atau memicu re-approval `WORK_ORDER`.
+   - Pengajuan approval retroaktif dilakukan lewat `POST /api/v1/work-orders/{id}/submit`: memanggil `approvals.Store.SubmitTx` dengan `document_type = EMERGENCY_WO` (menggunakan advisory lock `approval_submit:<tenant>:EMERGENCY_WO:<id>`), memindahkan `retroactive_approval_status` ke `PENDING`, mencatat `retroactive_submitted_at`, dan mempertahankan status operasional WO.
+   - Hook `OnApprovalDecision` terdaftar untuk `WORK_ORDER` dan `EMERGENCY_WO`:
+     - `APPROVED`: mengubah `retroactive_approval_status → APPROVED`, mengisi `retroactive_approved_at`, menyimpan snapshot `approved_estimated_cost` dan `approved_plan_hash`, serta menulis audit `work_order.retroactive_approved`.
+     - `REJECTED`: mengubah `retroactive_approval_status → REJECTED` dan membersihkan snapshot baseline agar rencana dapat diperbaiki dan diajukan ulang (`work_order.retroactive_rejected`).
+     - `CANCELLED`: mengembalikan `retroactive_approval_status → REQUIRED` (`work_order.retroactive_cancelled`).
+   - Pertahanan *self-approval* menolak persetujuan/penolakan oleh pembuat WO (`approvals.ErrSelfApproval`).
+
+3. **Penutupan & Laporan Audit WO Darurat**:
+   - Transisi `SELESAI → DITUTUP` pada WO darurat ditolak dengan `409 retroactive_approval_required` apabila `retroactive_approval_status` belum `APPROVED`.
+   - Endpoint `GET /api/v1/work-orders/emergency-report` (`wo.read`, terikat cakupan data `workorders.Data("w")`) menyajikan ringkasan agregat (`summary`: total darurat, total seluruh WO, rasio persentase, rincian status retroaktif), pemecahan per lokasi (`by_site`, diurutkan `emergency_count DESC, site_name ASC`), dan daftar WO darurat terpaginasi (`items`, `total`) dengan filter `site_id`, `from`, `to` (RFC3339), `retroactive_approval_status`, `limit`, dan `offset`.
+
+---
+
+## 6. HTTP API (`/api/v1/work-orders`)
 
 | Method | Path | Izin route | Cakupan data & keterangan |
 |---|---|---|---|
-| `GET` | `/api/v1/work-orders` | `wo.read` | Daftar WO dalam cakupan `wo.read`; filter opsional `status`, `priority`, `wo_type`, `executor_type`, `asset_id`, `site_id`, `work_request_id`, `assigned_employee_id`, `vendor_id`, `is_emergency`, `search` (atau `q`), `limit` (1..200), `offset`. Mengembalikan `{ items, total }`. |
-| `POST` | `/api/v1/work-orders` | `wo.create` | Buat WO baru berstatus `DRAFT` beserta rencana kerja (`tasks`, `parts`, `tools`, `labor`). Aset target harus dalam cakupan `wo.create` (`201`). |
+| `GET` | `/api/v1/work-orders` | `wo.read` | Daftar WO dalam cakupan `wo.read`; filter opsional `status`, `priority`, `wo_type`, `executor_type`, `asset_id`, `site_id`, `work_request_id`, `assigned_employee_id`, `vendor_id`, `is_emergency`, `retroactive_approval_status`, `search` (atau `q`), `limit` (1..200), `offset`. Mengembalikan `{ items, total }`. |
+| `GET` | `/api/v1/work-orders/emergency-report` | `wo.read` | Laporan audit WO darurat dalam cakupan `wo.read`; filter opsional `site_id`, `from`, `to` (RFC3339), `retroactive_approval_status`, `limit` (1..200), `offset`. Mengembalikan `{ summary, by_site, items, total }`. |
+| `POST` | `/api/v1/work-orders` | `wo.create` | Buat WO baru (`DRAFT` untuk normal, atau `DIKERJAKAN` + `retroactive_approval_status = REQUIRED` jika `is_emergency: true` dengan `emergency_reason`) beserta rencana kerja (`tasks`, `parts`, `tools`, `labor`). Aset target harus dalam cakupan `wo.create` (`201`). |
 | `GET` | `/api/v1/work-orders/{id}` | `wo.read` | Detail WO lengkap termasuk `allowed_transitions`, `tasks`, `parts`, `tools`, `labor`, dan `status_history` (`200`). |
 | `PATCH` | `/api/v1/work-orders/{id}` | `wo.create` | Perbarui header & rencana kerja dengan cek `version`. Mengembalikan `{ work_order, reapproval_triggered }` (`200`). |
-| `POST` | `/api/v1/work-orders/{id}/submit` | `wo.create` | Ajukan WO `DRAFT` ke `MENUNGGU_APPROVAL` (`{ version }` → `200`). |
+| `POST` | `/api/v1/work-orders/{id}/submit` | `wo.create` | Ajukan WO `DRAFT` ke `MENUNGGU_APPROVAL` (`WORK_ORDER`), atau ajukan approval retroaktif (`EMERGENCY_WO`) untuk WO darurat berstatus `REQUIRED`/`REJECTED` (`{ version }` → `200`). |
 | `POST` | `/api/v1/work-orders/{id}/transition` | `wo.create` atau `wo.execute` | Pindahkan status (`{ target_status, version, reason?, scheduled_start?, scheduled_end?, hold_timeout_hours? }` → `200`). `DIJADWALKAN` & `DITUTUP` memerlukan `wo.create`; `DIKERJAKAN`, `DITUNDA`, & `SELESAI` memerlukan `wo.execute`. |
 
 ### Pemetaan kode error utama
@@ -100,6 +126,7 @@ Saat WO berpindah ke `DITUNDA`:
 | `ErrWorkRequestAssetMismatch` | `409` | `work_request_asset_mismatch` |
 | `ErrNoApprovalRule` | `409` | `no_approval_rule` |
 | `ErrApprovalEscalated` | `409` | `approval_escalated` |
+| `ErrRetroactiveApprovalRequired` | `409` | `retroactive_approval_required` |
 | `ErrEmployeeInactive` | `409` | `employee_inactive` |
 | `ErrVendorInactive` | `409` | `vendor_inactive` |
 | `ErrVendorWrongRole` | `409` | `vendor_wrong_role` |

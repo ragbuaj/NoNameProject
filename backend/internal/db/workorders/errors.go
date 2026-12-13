@@ -44,6 +44,8 @@ var (
 	ErrNoApprovalRule = errors.New("workorders: no matching approval rule")
 	// ErrApprovalEscalated: approval request was immediately escalated because no eligible approver exists.
 	ErrApprovalEscalated = errors.New("workorders: approval escalated with no eligible approvers")
+	// ErrRetroactiveApprovalRequired: emergency work order cannot be closed before retroactive approval is approved.
+	ErrRetroactiveApprovalRequired = errors.New("workorders: retroactive approval required before closing")
 	// ErrForbidden: caller is not allowed to perform this operation.
 	ErrForbidden = errors.New("workorders: forbidden")
 	// ErrBusy: lock timeout or deadlock; caller may retry.
@@ -100,6 +102,7 @@ func isDomainError(err error) bool {
 		errors.Is(err, ErrVendorWrongRole) ||
 		errors.Is(err, ErrNoApprovalRule) ||
 		errors.Is(err, ErrApprovalEscalated) ||
+		errors.Is(err, ErrRetroactiveApprovalRequired) ||
 		errors.Is(err, ErrForbidden) ||
 		errors.Is(err, ErrBusy)
 }
@@ -145,6 +148,9 @@ func mapPGError(err error, op string) error {
 		case "23514":
 			if pgErr.ConstraintName == "work_orders_hold_reason_check" {
 				return ErrReasonRequired
+			}
+			if pgErr.ConstraintName == "work_orders_emergency_close_check" {
+				return ErrRetroactiveApprovalRequired
 			}
 			return fmt.Errorf("%w: constraint %s", ErrValidation, pgErr.ConstraintName)
 		}
