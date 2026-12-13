@@ -180,7 +180,7 @@ func (s *Store) CompleteSetup(ctx context.Context, actor uuid.UUID, in SetupInpu
 		).Scan(&companyCount, &siteCount); err != nil {
 			return err
 		}
-		if companyCount > 0 && siteCount > 0 {
+		if companyCount > 0 || siteCount > 0 {
 			return ErrAlreadyOnboarded
 		}
 
@@ -411,7 +411,7 @@ func (s *Store) InviteUser(ctx context.Context, actor uuid.UUID, in InviteInput)
 		if err := tx.QueryRow(ctx, `
 			SELECT EXISTS (
 				SELECT 1 FROM public.users
-				 WHERE lower(email) = $1 AND status = 'active'
+				 WHERE email_key = $1 AND status = 'active'
 			)`, in.Email).Scan(&existingUser); err != nil {
 			return err
 		}

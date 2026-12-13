@@ -426,6 +426,31 @@ func (s *Store) Get(ctx context.Context, scope authz.Scoped, id uuid.UUID) (Asse
 	return a, nil
 }
 
+// GetMany returns all assets in ids that the scope reaches, in a single query.
+func (s *Store) GetMany(ctx context.Context, scope authz.Scoped, ids []uuid.UUID) ([]Asset, error) {
+	if len(ids) == 0 {
+		return []Asset{}, nil
+	}
+	args := []any{ids}
+	cond := scope.SQL(func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	})
+	var items []Asset
+	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		r, err := tx.Query(ctx, selectAsset+` WHERE a.id = ANY($1) AND `+cond, args...)
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(r, func(r pgx.CollectableRow) (Asset, error) { return scanAsset(r) })
+		return err
+	})
+	if err != nil {
+		return nil, wrap(err, "get many")
+	}
+	return items, nil
+}
+
 // ListEvents returns the history of one asset in scope, newest first. after
 // is the last event id of the previous page. Errors: ErrNotFound.
 func (s *Store) ListEvents(ctx context.Context, scope authz.Scoped, id uuid.UUID, after uuid.UUID, limit int) (EventPage, error) {

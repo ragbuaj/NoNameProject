@@ -462,6 +462,10 @@ func (h attachmentHandlers) labels(w http.ResponseWriter, r *http.Request) {
 	h.writeLabels(w, r, ids)
 }
 
+type assetBatchGetter interface {
+	GetMany(ctx context.Context, scope authz.Scoped, ids []uuid.UUID) ([]assets.Asset, error)
+}
+
 // writeLabels reads each asset in the caller's scope (all of them, or 404:
 // no partial sheet that would hint at which ids exist) and writes the sheet.
 // The QR holds the asset page address only; the page itself needs a login.
@@ -469,13 +473,33 @@ func (h attachmentHandlers) writeLabels(w http.ResponseWriter, r *http.Request, 
 	ctx := r.Context()
 	scope := assetReadScope(ctx)
 	labels := make([]qrlabel.Label, 0, len(ids))
-	for _, id := range ids {
-		a, err := h.assets.Get(ctx, scope, id)
+	if bg, ok := h.assets.(assetBatchGetter); ok {
+		found, err := bg.GetMany(ctx, scope, ids)
 		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
-		labels = append(labels, qrlabel.Label{ID: a.ID, Code: a.Code, Name: a.Name, Site: a.SiteName})
+		byID := make(map[uuid.UUID]assets.Asset, len(found))
+		for _, a := range found {
+			byID[a.ID] = a
+		}
+		for _, id := range ids {
+			a, ok := byID[id]
+			if !ok {
+				h.fail(w, r, assets.ErrNotFound)
+				return
+			}
+			labels = append(labels, qrlabel.Label{ID: a.ID, Code: a.Code, Name: a.Name, Site: a.SiteName})
+		}
+	} else {
+		for _, id := range ids {
+			a, err := h.assets.Get(ctx, scope, id)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			labels = append(labels, qrlabel.Label{ID: a.ID, Code: a.Code, Name: a.Name, Site: a.SiteName})
+		}
 	}
 	page, err := qrlabel.Sheet(h.webBase, labels)
 	if err != nil {
@@ -497,6 +521,9 @@ func (h attachmentHandlers) fail(w http.ResponseWriter, r *http.Request, err err
 		writeErr(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, attachments.ErrTooMany):
 		writeErr(w, http.StatusConflict, "too_many_attachments")
+	case errors.Is(err, attachments.ErrBusy), errors.Is(err, assets.ErrBusy):
+		w.Header().Set("Retry-After", "1")
+		writeErr(w, http.StatusServiceUnavailable, "busy")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		writeErr(w, http.StatusServiceUnavailable, "unavailable")
 	default:

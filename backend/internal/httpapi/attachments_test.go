@@ -18,6 +18,7 @@ import (
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/attachments"
 	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
@@ -727,6 +728,97 @@ func TestCompleteConcurrentSafety(t *testing.T) {
 		}
 		if !env.files.Has(a.Key) {
 			t.Error("finalKey was deleted even though attachment row is READY")
+		}
+	})
+}
+
+func (f *fakeAssets) GetMany(_ context.Context, _ authz.Scoped, ids []uuid.UUID) ([]assets.Asset, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.items) > 0 {
+		return f.items, nil
+	}
+	out := make([]assets.Asset, 0, len(ids))
+	for _, id := range ids {
+		a := storedAsset()
+		a.ID = id
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func serveAttachmentsWithAssets(t *testing.T, g authz.Grants, fa Assets, att Attachments, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	quiet := slog.New(slog.DiscardHandler)
+	authn := auth.Middleware(
+		fixedVerifier{auth.Identity{Subject: "s", Tenant: tenant.MustParse(testTenant)}},
+		fixedResolver{auth.User{ID: actorID}},
+		quiet,
+	)
+	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
+		&fakeVendors{}, &fakeTenantConfig{}, fa, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, storage.NewMemory(), "https://app.test", quiet)
+	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer x")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestLabelsBatchLookupAndBusy(t *testing.T) {
+	read := tenantGrants(authz.AssetRead)
+	manage := tenantGrants(authz.AssetManage)
+
+	id1 := uuid.New()
+	id2 := uuid.New()
+	a1 := storedAsset()
+	a1.ID, a1.Code, a1.Name = id1, "HQ-IT-0001", "Laptop A"
+	a2 := storedAsset()
+	a2.ID, a2.Code, a2.Name = id2, "HQ-IT-0002", "Laptop B"
+
+	t.Run("fetches all assets in one batch query and preserves requested order", func(t *testing.T) {
+		// Return items in reverse order to confirm the handler restores caller order.
+		fa := &fakeAssets{items: []assets.Asset{a2, a1}}
+		body := `{"ids":["` + id1.String() + `","` + id2.String() + `"]}`
+		rec := serveAttachmentsWithAssets(t, read, fa, &fakeAttachments{}, http.MethodPost, assetsPath+"/labels", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d body %s", rec.Code, rec.Body)
+		}
+		if fa.calls != 1 {
+			t.Errorf("asset store calls = %d, want 1", fa.calls)
+		}
+		html := rec.Body.String()
+		i1, i2 := strings.Index(html, "HQ-IT-0001"), strings.Index(html, "HQ-IT-0002")
+		if i1 < 0 || i2 < 0 || i1 >= i2 {
+			t.Errorf("labels missing or out of requested order: idx1=%d idx2=%d", i1, i2)
+		}
+	})
+
+	t.Run("missing or out-of-scope asset returns 404", func(t *testing.T) {
+		fa := &fakeAssets{items: []assets.Asset{a1}}
+		body := `{"ids":["` + id1.String() + `","` + id2.String() + `"]}`
+		rec := serveAttachmentsWithAssets(t, read, fa, &fakeAttachments{}, http.MethodPost, assetsPath+"/labels", body)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d body %s, want 404", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("assets.ErrBusy maps to 503 busy with Retry-After", func(t *testing.T) {
+		fa := &fakeAssets{err: assets.ErrBusy}
+		body := `{"ids":["` + id1.String() + `"]}`
+		rec := serveAttachmentsWithAssets(t, read, fa, &fakeAttachments{}, http.MethodPost, assetsPath+"/labels", body)
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"busy"`) || rec.Header().Get("Retry-After") != "1" {
+			t.Fatalf("status = %d retry=%q body %s, want 503 busy Retry-After: 1", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+		}
+	})
+
+	t.Run("attachments.ErrBusy maps to 503 busy with Retry-After", func(t *testing.T) {
+		att := &fakeAttachments{err: attachments.ErrBusy}
+		rec := serveAttachmentsWithAssets(t, manage, &fakeAssets{}, att, http.MethodPost, attPath("/attachments"),
+			`{"file_name":"a.png","content_type":"image/png","size":10}`)
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"busy"`) || rec.Header().Get("Retry-After") != "1" {
+			t.Fatalf("status = %d retry=%q body %s, want 503 busy Retry-After: 1", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
 		}
 	})
 }

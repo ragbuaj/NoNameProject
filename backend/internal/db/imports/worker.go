@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,7 +57,7 @@ func (w *validateWorker) Work(ctx context.Context, job *river.Job[ValidateArgs])
 	// First line: the tenant of the job goes back into ctx (docs/multi-tenancy.md).
 	ctx, err := job.Args.Context(ctx)
 	if err != nil {
-		return river.JobCancel(err)
+		return w.runner.cancelBadContext(ctx, job.Args.Kind(), job.ID, job.Args.Job, job.Args.ImportID, err)
 	}
 	err = w.runner.Validate(ctx, job.Args.ImportID)
 	if err != nil && job.Attempt >= job.MaxAttempts {
@@ -75,7 +76,7 @@ func (w *applyWorker) Timeout(*river.Job[ApplyArgs]) time.Duration { return jobT
 func (w *applyWorker) Work(ctx context.Context, job *river.Job[ApplyArgs]) error {
 	ctx, err := job.Args.Context(ctx)
 	if err != nil {
-		return river.JobCancel(err)
+		return w.runner.cancelBadContext(ctx, job.Args.Kind(), job.ID, job.Args.Job, job.Args.ImportID, err)
 	}
 	err = w.runner.Apply(ctx, job.Args.ImportID)
 	if err != nil && job.Attempt >= job.MaxAttempts {
@@ -92,11 +93,23 @@ func Workers(runner *Runner) *river.Workers {
 	return w
 }
 
+func (r *Runner) cancelBadContext(ctx context.Context, kind string, riverJobID int64, tj tenant.Job, importID uuid.UUID, err error) error {
+	if r.log != nil {
+		r.log.ErrorContext(ctx, "import job has invalid tenant context",
+			slog.String("kind", kind),
+			slog.Int64("river_job_id", riverJobID),
+			slog.String("tenant_id", tj.TenantID.String()),
+			slog.String("import_id", importID.String()),
+			slog.Any("error", err))
+	}
+	return river.JobCancel(err)
+}
+
 // giveUp ends an import whose job ran out of attempts. The cause is in the
 // job's own error log; the import only says that it failed.
 func (r *Runner) giveUp(ctx context.Context, id uuid.UUID) {
 	ctx = context.WithoutCancel(ctx)
-	if err := r.store.fail(ctx, id, "internal_error"); err != nil {
+	if err := r.store.fail(ctx, id, "internal_error"); err != nil && r.log != nil {
 		r.log.ErrorContext(ctx, "could not mark import as failed", "import_id", id.String(), "error", err)
 	}
 }

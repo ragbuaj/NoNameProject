@@ -644,7 +644,7 @@ func AccumulatedSince(ctx context.Context, tx db.Tx, meterID uuid.UUID, since Si
 			return Accumulation{}, ErrNotFound
 		}
 	} else if err := tx.QueryRow(ctx, `
-		SELECT coalesce(max(seq), 0) FROM public.meter_readings WHERE meter_id = $1 AND read_at <= $2`,
+		SELECT coalesce((SELECT seq FROM public.meter_readings WHERE meter_id = $1 AND read_at <= $2 ORDER BY read_at DESC, seq DESC LIMIT 1), 0)`,
 		meterID, *since.At).Scan(&from); err != nil {
 		return Accumulation{}, err
 	}
