@@ -91,7 +91,7 @@ func mapPGError(err error, op string) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "55P03", "40P01":
-			return ErrBusy
+			return fmt.Errorf("%w: %w", ErrBusy, pgErr)
 		case "23505":
 			if pgErr.ConstraintName == "approval_requests_active_doc_key" {
 				return ErrAlreadyPending

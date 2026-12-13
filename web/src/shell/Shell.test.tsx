@@ -96,10 +96,10 @@ describe('desktop shell', () => {
   })
 
   it('shows a placeholder, not an invented feature, for a module that is not built', async () => {
-    stubFetch(['wo.read'])
-    open('/wo')
+    stubFetch(['stock.move'])
+    open('/stok')
     render(<App />)
-    expect(await screen.findByText('Work order belum tersedia')).toBeInTheDocument()
+    expect(await screen.findByText('Stok spare part belum tersedia')).toBeInTheDocument()
   })
 
   it('fails closed with a retry when permissions cannot be loaded', async () => {
@@ -111,12 +111,12 @@ describe('desktop shell', () => {
   })
 
   it('navigates without a page load and marks the current page', async () => {
-    stubFetch(['wo.read'])
+    stubFetch(['stock.move'])
     render(<App />)
-    await userEvent.click(await screen.findByRole('link', { name: 'WO' }))
-    expect(window.location.pathname).toBe('/wo')
-    expect(await screen.findByText('Work order belum tersedia')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'WO' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(await screen.findByRole('link', { name: 'Stok' }))
+    expect(window.location.pathname).toBe('/stok')
+    expect(await screen.findByText('Stok spare part belum tersedia')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Stok' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('renders canonical topbar with notification bell, account popover, and no permanent Online badge', async () => {

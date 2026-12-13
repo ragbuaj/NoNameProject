@@ -29,16 +29,47 @@ type Enqueuer interface {
 	Enqueue(ctx context.Context, tx db.Tx, args river.JobArgs, opts *river.InsertOpts) error
 }
 
+// DecisionHook runs inside the approval decision transaction when a request
+// reaches a terminal APPROVED, REJECTED, or CANCELLED state.
+type DecisionHook func(ctx context.Context, tx db.Tx, req Request, actor uuid.UUID, note string) error
+
 // Store manages approval rules, delegations, requests, and state transitions.
 type Store struct {
-	db   *db.DB
-	mu   sync.RWMutex
-	jobs Enqueuer
+	db    *db.DB
+	mu    sync.RWMutex
+	jobs  Enqueuer
+	hooks map[DocumentType]DecisionHook
 }
 
 // NewStore creates an approval Store. jobs may be nil when SLA background timers are disabled.
 func NewStore(database *db.DB, jobs Enqueuer) *Store {
-	return &Store{db: database, jobs: normalizeEnqueuer(jobs)}
+	return &Store{
+		db:    database,
+		jobs:  normalizeEnqueuer(jobs),
+		hooks: make(map[DocumentType]DecisionHook),
+	}
+}
+
+// RegisterDecisionHook registers a transactional callback invoked when an
+// approval request for docType reaches APPROVED, REJECTED, or CANCELLED.
+func (s *Store) RegisterDecisionHook(docType DocumentType, hook DecisionHook) {
+	s.mu.Lock()
+	if s.hooks == nil {
+		s.hooks = make(map[DocumentType]DecisionHook)
+	}
+	if hook == nil {
+		delete(s.hooks, docType)
+	} else {
+		s.hooks[docType] = hook
+	}
+	s.mu.Unlock()
+}
+
+func (s *Store) decisionHook(docType DocumentType) DecisionHook {
+	s.mu.RLock()
+	hook := s.hooks[docType]
+	s.mu.RUnlock()
+	return hook
 }
 
 // SetJobs attaches the River job enqueuer before workers or HTTP handlers start.
@@ -102,156 +133,177 @@ func (s *Store) Submit(ctx context.Context, in SubmitInput) (Request, error) {
 
 	var out Request
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			SELECT pg_catalog.pg_advisory_xact_lock(
-				pg_catalog.hashtextextended(
-					'approval_submit:' || public.current_tenant_id()::text || ':' || $1 || ':' || $2,
-					0
-				)
-			)`,
-			string(in.DocumentType), in.DocumentID.String(),
-		); err != nil {
-			return err
-		}
-
-		rows, err := tx.Query(ctx, `
-			SELECT `+ruleSelectColumns+`
-			  FROM public.approval_rules
-			 WHERE is_active = true
-			   AND document_type = $1
-			 ORDER BY priority_order ASC, created_at ASC, id ASC
-			   FOR SHARE`,
-			string(in.DocumentType))
-		if err != nil {
-			return err
-		}
-		rules, err := pgx.CollectRows(rows, scanRuleRow)
-		if err != nil {
-			return err
-		}
-		if len(rules) == 0 {
-			return ErrNoMatchingRule
-		}
-		if err := loadRuleSteps(ctx, tx, rules); err != nil {
-			return err
-		}
-
-		var matched *Rule
-		for i := range rules {
-			if len(rules[i].Steps) > 0 && MatchRule(rules[i], in.DocumentContext) {
-				matched = &rules[i]
-				break
-			}
-		}
-		if matched == nil {
-			return ErrNoMatchingRule
-		}
-
-		var round int32
-		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(MAX(round), 0) + 1
-			  FROM public.approval_requests
-			 WHERE document_type = $1 AND document_id = $2`,
-			string(in.DocumentType), in.DocumentID,
-		).Scan(&round); err != nil {
-			return err
-		}
-
-		if len(matched.Steps) == 0 || len(matched.Steps) > MaxRuleSteps {
-			return fieldErr("steps", "invalid_count")
-		}
-		var totalSteps int32
-		for range matched.Steps {
-			totalSteps++
-		}
-		req, err := scanRequest(tx.QueryRow(ctx, `
-			INSERT INTO public.approval_requests (
-				document_type, document_id, document_ref, round, rule_id, rule_name,
-				company_id, site_id, department_id, category_id, cost, priority,
-				requester_user_id, status, current_step_no, total_steps
-			) VALUES (
-				$1, $2, $3, $4, $5, $6,
-				$7, $8, $9, $10, $11::numeric, $12,
-				$13, 'PENDING', 1, $14
-			)
-			RETURNING `+requestSelectColumns,
-			string(in.DocumentType),
-			in.DocumentID,
-			strings.TrimSpace(in.DocumentRef),
-			round,
-			matched.ID,
-			matched.Name,
-			in.CompanyID,
-			in.SiteID,
-			in.DepartmentID,
-			in.CategoryID,
-			trimPtrString(in.Cost),
-			priorityPtrString(in.Priority),
-			in.RequesterUserID,
-			totalSteps,
-		))
-		if err != nil {
-			return err
-		}
-
-		for _, st := range matched.Steps {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO public.approval_request_steps (
-					request_id, step_no, approver_type, role_id, site_mode, parent_levels,
-					specific_site_id, user_id, reminder_hours, timeout_hours,
-					escalation_type, escalation_role_id, escalation_user_id, status
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'WAITING')`,
-				req.ID,
-				st.StepNo,
-				string(st.ApproverType),
-				st.RoleID,
-				siteModePtrString(st.SiteMode),
-				st.ParentLevels,
-				st.SpecificSiteID,
-				st.UserID,
-				st.ReminderHours,
-				st.TimeoutHours,
-				string(st.EscalationType),
-				st.EscalationRoleID,
-				st.EscalationUserID,
-			); err != nil {
-				return err
-			}
-		}
-
-		if err := insertActionTx(ctx, tx, req.ID, 1, ActionSubmitted, &in.RequesterUserID, nil, ""); err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, audit.Entry{
-			Actor:      in.RequesterUserID,
-			Action:     "approval_request.submitted",
-			EntityType: "approval_request",
-			EntityID:   req.ID,
-			Data: map[string]any{
-				"document_type": string(in.DocumentType),
-				"document_id":   in.DocumentID.String(),
-				"rule_id":       matched.ID.String(),
-				"round":         round,
-				"total_steps":   totalSteps,
-			},
-		}); err != nil {
-			return err
-		}
-
-		if err := s.activateStepTx(ctx, tx, req, 1); err != nil {
-			return err
-		}
-
-		out, err = loadRequestFullTx(ctx, tx, req.ID)
+		var err error
+		out, err = s.submitTx(ctx, tx, in)
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, ErrNoMatchingRule) || errors.Is(err, ErrAlreadyPending) {
+		if isDomainError(err) {
 			return Request{}, err
 		}
 		return Request{}, mapPGError(err, "submit")
 	}
 	return out, nil
+}
+
+// SubmitTx matches an active approval rule, snapshots its steps, activates step 1,
+// and enqueues reminder/timeout jobs inside an existing database transaction.
+func (s *Store) SubmitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request, error) {
+	if err := in.Validate(); err != nil {
+		return Request{}, err
+	}
+	out, err := s.submitTx(ctx, tx, in)
+	if err != nil {
+		if isDomainError(err) {
+			return Request{}, err
+		}
+		return Request{}, mapPGError(err, "submit")
+	}
+	return out, nil
+}
+
+func (s *Store) submitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request, error) {
+	if _, err := tx.Exec(ctx, `
+		SELECT pg_catalog.pg_advisory_xact_lock(
+			pg_catalog.hashtextextended(
+				'approval_submit:' || public.current_tenant_id()::text || ':' || $1 || ':' || $2,
+				0
+			)
+		)`,
+		string(in.DocumentType), in.DocumentID.String(),
+	); err != nil {
+		return Request{}, err
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT `+ruleSelectColumns+`
+		  FROM public.approval_rules
+		 WHERE is_active = true
+		   AND document_type = $1
+		 ORDER BY priority_order ASC, created_at ASC, id ASC
+		   FOR SHARE`,
+		string(in.DocumentType))
+	if err != nil {
+		return Request{}, err
+	}
+	rules, err := pgx.CollectRows(rows, scanRuleRow)
+	if err != nil {
+		return Request{}, err
+	}
+	if len(rules) == 0 {
+		return Request{}, ErrNoMatchingRule
+	}
+	if err := loadRuleSteps(ctx, tx, rules); err != nil {
+		return Request{}, err
+	}
+
+	var matched *Rule
+	for i := range rules {
+		if len(rules[i].Steps) > 0 && MatchRule(rules[i], in.DocumentContext) {
+			matched = &rules[i]
+			break
+		}
+	}
+	if matched == nil {
+		return Request{}, ErrNoMatchingRule
+	}
+
+	var round int32
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(round), 0) + 1
+		  FROM public.approval_requests
+		 WHERE document_type = $1 AND document_id = $2`,
+		string(in.DocumentType), in.DocumentID,
+	).Scan(&round); err != nil {
+		return Request{}, err
+	}
+
+	if len(matched.Steps) == 0 || len(matched.Steps) > MaxRuleSteps {
+		return Request{}, fieldErr("steps", "invalid_count")
+	}
+	var totalSteps int32
+	for range matched.Steps {
+		totalSteps++
+	}
+	req, err := scanRequest(tx.QueryRow(ctx, `
+		INSERT INTO public.approval_requests (
+			document_type, document_id, document_ref, round, rule_id, rule_name,
+			company_id, site_id, department_id, category_id, cost, priority,
+			requester_user_id, status, current_step_no, total_steps
+		) VALUES (
+			$1, $2, $3, $4, $5, $6,
+			$7, $8, $9, $10, $11::numeric, $12,
+			$13, 'PENDING', 1, $14
+		)
+		RETURNING `+requestSelectColumns,
+		string(in.DocumentType),
+		in.DocumentID,
+		strings.TrimSpace(in.DocumentRef),
+		round,
+		matched.ID,
+		matched.Name,
+		in.CompanyID,
+		in.SiteID,
+		in.DepartmentID,
+		in.CategoryID,
+		trimPtrString(in.Cost),
+		priorityPtrString(in.Priority),
+		in.RequesterUserID,
+		totalSteps,
+	))
+	if err != nil {
+		return Request{}, err
+	}
+
+	for _, st := range matched.Steps {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.approval_request_steps (
+				request_id, step_no, approver_type, role_id, site_mode, parent_levels,
+				specific_site_id, user_id, reminder_hours, timeout_hours,
+				escalation_type, escalation_role_id, escalation_user_id, status
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'WAITING')`,
+			req.ID,
+			st.StepNo,
+			string(st.ApproverType),
+			st.RoleID,
+			siteModePtrString(st.SiteMode),
+			st.ParentLevels,
+			st.SpecificSiteID,
+			st.UserID,
+			st.ReminderHours,
+			st.TimeoutHours,
+			string(st.EscalationType),
+			st.EscalationRoleID,
+			st.EscalationUserID,
+		); err != nil {
+			return Request{}, err
+		}
+	}
+
+	if err := insertActionTx(ctx, tx, req.ID, 1, ActionSubmitted, &in.RequesterUserID, nil, ""); err != nil {
+		return Request{}, err
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{
+		Actor:      in.RequesterUserID,
+		Action:     "approval_request.submitted",
+		EntityType: "approval_request",
+		EntityID:   req.ID,
+		Data: map[string]any{
+			"document_type": string(in.DocumentType),
+			"document_id":   in.DocumentID.String(),
+			"rule_id":       matched.ID.String(),
+			"round":         round,
+			"total_steps":   totalSteps,
+		},
+	}); err != nil {
+		return Request{}, err
+	}
+
+	if err := s.activateStepTx(ctx, tx, req, 1); err != nil {
+		return Request{}, err
+	}
+
+	return loadRequestFullTx(ctx, tx, req.ID)
 }
 
 // Approve records an approval decision on the current pending step and advances the workflow.
@@ -356,7 +408,17 @@ func (s *Store) Approve(ctx context.Context, actor, requestID uuid.UUID, version
 		}
 
 		out, err = loadRequestFullTx(ctx, tx, req.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		if out.Status == StatusApproved {
+			if hook := s.decisionHook(out.DocumentType); hook != nil {
+				if err := hook(ctx, tx, out, actor, note); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		if isDomainError(err) {
@@ -459,7 +521,17 @@ func (s *Store) Reject(ctx context.Context, actor, requestID uuid.UUID, version 
 		}
 
 		out, err = loadRequestFullTx(ctx, tx, req.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		if out.Status == StatusRejected {
+			if hook := s.decisionHook(out.DocumentType); hook != nil {
+				if err := hook(ctx, tx, out, actor, note); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		if isDomainError(err) {
@@ -527,7 +599,17 @@ func (s *Store) Cancel(ctx context.Context, actor, requestID uuid.UUID, note str
 		}
 
 		out, err = loadRequestFullTx(ctx, tx, req.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		if out.Status == StatusCancelled {
+			if hook := s.decisionHook(out.DocumentType); hook != nil {
+				if err := hook(ctx, tx, out, actor, note); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		if isDomainError(err) {

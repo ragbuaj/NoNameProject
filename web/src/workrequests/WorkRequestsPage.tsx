@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Camera,
@@ -6,6 +6,7 @@ import {
   ExternalLink,
   RefreshCw,
   Search,
+  Wrench,
   X,
 } from 'lucide-react'
 
@@ -41,6 +42,7 @@ import { ApiError } from '@/org/api'
 import { BottomSheet } from '@/shell/BottomSheet'
 import { useIsMobile } from '@/shell/hooks'
 import { usePermissions } from '@/shell/permState'
+import { RouterContext } from '@/shell/routerContext'
 
 import {
   formatUrgency,
@@ -101,6 +103,7 @@ interface DetailModalProps {
   initial: WorkRequest
   token: string
   canVerify: boolean
+  canAccessWo: boolean
   onClose: () => void
   onUpdated: (wr: WorkRequest) => void
 }
@@ -109,12 +112,14 @@ function WorkRequestDetailModal({
   initial,
   token,
   canVerify,
+  canAccessWo,
   onClose,
   onUpdated,
 }: DetailModalProps) {
   const { locale, t } = useT()
   const { toast } = useToast()
   const isMobile = useIsMobile()
+  const router = useContext(RouterContext)
 
   const tokenRef = useRef(token)
   useEffect(() => {
@@ -483,6 +488,50 @@ function WorkRequestDetailModal({
                 </div>
               )}
             </dl>
+            {wr.status === 'VERIFIED' && ((wr.work_order_id && canAccessWo) || (!wr.work_order_id && canVerify)) && (
+              <div className="pt-1">
+                {wr.work_order_id ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 sm:min-h-9"
+                  >
+                    <a
+                      href={`/wo?id=${encodeURIComponent(wr.work_order_id)}`}
+                      onClick={(e) => {
+                        if (!router || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                          return
+                        }
+                        e.preventDefault()
+                        onClose()
+                        router.go(`/wo?id=${encodeURIComponent(wr.work_order_id!)}`)
+                      }}
+                    >
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                      {t('wr.wo.openCta')}
+                    </a>
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" className="min-h-11 sm:min-h-9">
+                    <a
+                      href={`/wo?createFromRequest=${encodeURIComponent(wr.id)}`}
+                      onClick={(e) => {
+                        if (!router || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                          return
+                        }
+                        e.preventDefault()
+                        onClose()
+                        router.go(`/wo?createFromRequest=${encodeURIComponent(wr.id)}`)
+                      }}
+                    >
+                      <Wrench className="size-4" aria-hidden="true" />
+                      {t('wr.wo.createCta')}
+                    </a>
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}
@@ -672,6 +721,9 @@ export function WorkRequestsPage({ token }: { token: string }) {
 
   const canCreate = perms.status === 'ready' && perms.held.has('damage_report.create')
   const canVerify = perms.status === 'ready' && perms.held.has('wo.create')
+  const canAccessWo =
+    perms.status === 'ready' &&
+    (perms.held.has('wo.read') || perms.held.has('wo.create') || perms.held.has('wo.execute'))
 
   const [statusFilter, setStatusFilter] = useState<WorkRequestStatus | 'ALL'>('ALL')
   const [urgencyFilter, setUrgencyFilter] = useState<WorkRequestUrgency | 'ALL'>('ALL')
@@ -1004,6 +1056,7 @@ export function WorkRequestsPage({ token }: { token: string }) {
           initial={selected}
           token={token}
           canVerify={canVerify}
+          canAccessWo={canAccessWo}
           onClose={() => setSelected(null)}
           onUpdated={() => reload()}
         />
