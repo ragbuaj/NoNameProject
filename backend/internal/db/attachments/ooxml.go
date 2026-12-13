@@ -195,14 +195,15 @@ func ValidateOOXML(contentType string, data []byte) bool {
 			continue
 		}
 		n, ok := discardZipEntryBounded(f, limit)
-		if !ok {
+		if !ok || n < 0 {
 			return false
 		}
-		if exceedsRatio(uint64(n), comp) {
+		un := uint64(n)
+		if exceedsRatio(un, comp) {
 			return false
 		}
 		remaining -= n
-		totalOut += uint64(n)
+		totalOut += un
 		if exceedsRatio(totalOut, archiveDenom) {
 			return false
 		}
