@@ -150,7 +150,7 @@ func serveAttachments(t *testing.T, g authz.Grants, env attachEnv, method, path,
 		quiet,
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
-		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, env.att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, env.files, "https://app.test", quiet)
+		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, env.att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, env.files, "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -591,11 +591,11 @@ type hookedStorage struct {
 	onCopy func()
 }
 
-func (h *hookedStorage) Head(ctx context.Context, key string, n int) ([]byte, error) {
+func (h *hookedStorage) Head(ctx context.Context, key string, n int, ifMatchETag string) ([]byte, error) {
 	if h.onHead != nil {
 		h.onHead()
 	}
-	return h.Memory.Head(ctx, key, n)
+	return h.Memory.Head(ctx, key, n, ifMatchETag)
 }
 
 func (h *hookedStorage) Copy(ctx context.Context, srcKey, dstKey, ifMatchETag string) error {
@@ -614,7 +614,7 @@ func serveAttachmentsWithFiles(t *testing.T, g authz.Grants, att Attachments, fi
 		quiet,
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
-		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, files, "https://app.test", quiet)
+		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, files, "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()
@@ -758,7 +758,7 @@ func serveAttachmentsWithAssets(t *testing.T, g authz.Grants, fa Assets, att Att
 		quiet,
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
-		&fakeVendors{}, &fakeTenantConfig{}, fa, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, storage.NewMemory(), "https://app.test", quiet)
+		&fakeVendors{}, &fakeTenantConfig{}, fa, att, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	rec := httptest.NewRecorder()

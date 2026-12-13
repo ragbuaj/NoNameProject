@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, Link2, Pencil, Search, Unlink } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Link2, Pencil, Search, Unlink } from 'lucide-react'
 
 import { LoadStatus } from '@/components/load'
 import { Badge } from '@/components/ui/badge'
@@ -13,6 +13,8 @@ import { TabButton, TabList, TabPanel, Tabs } from '@/components/ui/tabs'
 import { useToast } from '@/components/ui/toast'
 import { useLoad } from '@/components/useLoad'
 import { useT, type Locale } from '@/i18n'
+import { usePermissions } from '@/shell/permState'
+import { ReportDamageModal } from '@/workrequests/ReportDamageModal'
 
 import {
   assetApi,
@@ -293,6 +295,9 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
   const [mode, setMode] = useState<'view' | 'edit' | 'install'>('view')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [historyBump, setHistoryBump] = useState(0)
+  const perms = usePermissions()
   const { toast } = useToast()
 
   // The asset on screen: what the last write returned, else what was loaded.
@@ -311,6 +316,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
   }
   const a = shown
   const writable = canManage && a.status !== 'DIHAPUSKAN'
+  const canReportDamage = perms.status === 'ready' && perms.held.has('damage_report.create') && a.status !== 'DIHAPUSKAN'
 
   const save = async (input: AssetInput) => {
     try {
@@ -395,24 +401,33 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                   {a.is_tool && <Badge variant="info">{t('assets.tool.badge')}</Badge>}
                 </div>
               </div>
-              {writable && (
+              {(writable || canReportDamage) && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => setMode('edit')}>
-                    <Pencil aria-hidden="true" /> {t('common.edit')}
-                  </Button>
-                  {a.parent ? (
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void detach()}>
-                      <Unlink aria-hidden="true" /> {l('Lepas dari induk', 'Detach from parent')}
+                  {canReportDamage && (
+                    <Button size="sm" variant="outline" onClick={() => setReportOpen(true)}>
+                      <AlertTriangle aria-hidden="true" /> {t('wr.page.reportCta')}
                     </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-expanded={mode === 'install'}
-                      onClick={() => setMode(mode === 'install' ? 'view' : 'install')}
-                    >
-                      <Link2 aria-hidden="true" /> {l('Pasang sebagai komponen', 'Install as component')}
-                    </Button>
+                  )}
+                  {writable && (
+                    <>
+                      <Button size="sm" onClick={() => setMode('edit')}>
+                        <Pencil aria-hidden="true" /> {t('common.edit')}
+                      </Button>
+                      {a.parent ? (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void detach()}>
+                          <Unlink aria-hidden="true" /> {l('Lepas dari induk', 'Detach from parent')}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-expanded={mode === 'install'}
+                          onClick={() => setMode(mode === 'install' ? 'view' : 'install')}
+                        >
+                          <Link2 aria-hidden="true" /> {l('Pasang sebagai komponen', 'Install as component')}
+                        </Button>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -507,11 +522,21 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
               </TabPanel>
 
               <TabPanel value="history">
-                <History key={`history-${a.version}`} getToken={getToken} id={a.id} />
+                <History key={`history-${a.version}-${historyBump}`} getToken={getToken} id={a.id} />
               </TabPanel>
             </Tabs>
           </CardContent>
         </Card>
+
+      {canReportDamage && (
+        <ReportDamageModal
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          token={token}
+          asset={{ id: a.id, asset_code: a.asset_code, name: a.name }}
+          onCreated={() => setHistoryBump((n) => n + 1)}
+        />
+      )}
     </div>
   )
 }

@@ -103,6 +103,26 @@ func TestAssetStagingKey(t *testing.T) {
 	}
 }
 
+func TestWorkRequestPhotoKeys(t *testing.T) {
+	tn, reqID, photoID := uuid.New(), uuid.New(), uuid.New()
+	finalKey := WorkRequestPhotoKey(tn, reqID, photoID)
+	stagingKey := WorkRequestPhotoStagingKey(tn, reqID, photoID)
+
+	wantFinal := "tenants/" + tn.String() + "/work-requests/" + reqID.String() + "/photos/" + photoID.String()
+	if finalKey != wantFinal {
+		t.Fatalf("final key = %q, want %q", finalKey, wantFinal)
+	}
+	if stagingKey != wantFinal+".pending" {
+		t.Fatalf("staging key = %q, want %q", stagingKey, wantFinal+".pending")
+	}
+	if err := CheckKey(tn, finalKey); err != nil {
+		t.Fatalf("final key refused by CheckKey: %v", err)
+	}
+	if err := CheckKey(tn, stagingKey); err != nil {
+		t.Fatalf("staging key refused by CheckKey: %v", err)
+	}
+}
+
 func TestMemoryCopy(t *testing.T) {
 	m := NewMemory()
 	ctx := t.Context()
@@ -146,5 +166,26 @@ func TestMemoryCopy(t *testing.T) {
 	}
 	if string(got) != "original" {
 		t.Errorf("dst body = %q, want %q", got, "original")
+	}
+}
+
+func TestMemoryHeadIfMatch(t *testing.T) {
+	m := NewMemory()
+	ctx := t.Context()
+	m.Put("k", "image/jpeg", []byte("abcdef"))
+	info, err := m.Stat(ctx, "k")
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if _, err := m.Head(ctx, "k", 4, `"wrong"`); !errors.Is(err, ErrPreconditionFailed) {
+		t.Fatalf("Head(wrong etag) = %v, want ErrPreconditionFailed", err)
+	}
+	head, err := m.Head(ctx, "k", 4, info.ETag)
+	if err != nil || string(head) != "abcd" {
+		t.Fatalf("Head(matching etag) = (%q, %v), want (abcd, nil)", head, err)
+	}
+	head, err = m.Head(ctx, "k", 4, "")
+	if err != nil || string(head) != "abcd" {
+		t.Fatalf("Head(no etag) = (%q, %v), want (abcd, nil)", head, err)
 	}
 }

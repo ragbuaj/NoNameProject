@@ -278,13 +278,29 @@ func (h attachmentHandlers) complete(w http.ResponseWriter, r *http.Request, act
 		reject("content_type", "mismatch")
 		return
 	}
+	handlePreconditionFailed := func() {
+		cur, gerr := h.store.Get(ctx, assetManageScope(ctx), id, aid)
+		switch {
+		case gerr == nil && cur.Status == attachments.StatusReady:
+			writeJSON(w, http.StatusOK, attachmentView(cur))
+		case errors.Is(gerr, attachments.ErrNotFound):
+			writeErr(w, http.StatusNotFound, "not_found")
+		case gerr != nil:
+			h.fail(w, r, gerr)
+		default:
+			writeErr(w, http.StatusConflict, "file_changed")
+		}
+	}
 	etag := info.ETag
-	head, err := h.files.Head(ctx, stagingKey, 512)
-	if errors.Is(err, storage.ErrNotFound) {
+	head, err := h.files.Head(ctx, stagingKey, 512, etag)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
 		handleMissingStaging()
 		return
-	}
-	if err != nil {
+	case errors.Is(err, storage.ErrPreconditionFailed):
+		handlePreconditionFailed()
+		return
+	case err != nil:
 		h.fail(w, r, err)
 		return
 	}
@@ -320,17 +336,7 @@ func (h attachmentHandlers) complete(w http.ResponseWriter, r *http.Request, act
 		case errors.Is(err, storage.ErrNotFound):
 			handleMissingStaging()
 		case errors.Is(err, storage.ErrPreconditionFailed):
-			cur, gerr := h.store.Get(ctx, assetManageScope(ctx), id, aid)
-			switch {
-			case gerr == nil && cur.Status == attachments.StatusReady:
-				writeJSON(w, http.StatusOK, attachmentView(cur))
-			case errors.Is(gerr, attachments.ErrNotFound):
-				writeErr(w, http.StatusNotFound, "not_found")
-			case gerr != nil:
-				h.fail(w, r, gerr)
-			default:
-				writeErr(w, http.StatusConflict, "file_changed")
-			}
+			handlePreconditionFailed()
 		default:
 			h.fail(w, r, err)
 		}

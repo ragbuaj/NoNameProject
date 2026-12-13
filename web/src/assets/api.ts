@@ -5,6 +5,11 @@ import { formatStatusLabel } from '@/components/ui/status'
 import type { StoredValues } from '@/fields/values'
 import type { Locale } from '@/i18n'
 import { ApiError, call, errorMessage, fieldMessage } from '@/org/api'
+import {
+  formatUrgency,
+  WORK_REQUEST_URGENCIES,
+  type WorkRequestUrgency,
+} from '@/workrequests/api'
 
 export const statusLabels: Record<string, string> = {
   DIPESAN: 'Dipesan',
@@ -292,6 +297,7 @@ export const eventLabels: Record<string, string> = {
   ATTACHMENT_REMOVED: 'Lampiran dihapus',
   METER_ADDED: 'Meter ditambahkan',
   METER_RESET: 'Meter direset',
+  DAMAGE_REPORTED: 'Kerusakan dilaporkan',
 }
 
 const eventLabelsEn: Record<string, string> = {
@@ -307,6 +313,7 @@ const eventLabelsEn: Record<string, string> = {
   ATTACHMENT_REMOVED: 'Attachment removed',
   METER_ADDED: 'Meter added',
   METER_RESET: 'Meter reset',
+  DAMAGE_REPORTED: 'Damage reported',
 }
 
 export function eventLabel(type: string, locale: Locale = 'id'): string {
@@ -381,6 +388,17 @@ export function eventDetail(e: AssetEvent, locale: Locale = 'id'): string | null
       const labels = locale === 'en' ? fieldLabelsEn : fieldLabels
       const prefix = locale === 'en' ? 'Updated: ' : 'Yang diubah: '
       return `${prefix}${fields.map((f) => labels[f] ?? f).join(', ')}`
+    }
+    case 'DAMAGE_REPORTED': {
+      const requestNo = str(d.request_no)
+      const title = str(d.title)
+      const rawUrgency = str(d.urgency)
+      const urgency =
+        rawUrgency && (WORK_REQUEST_URGENCIES as readonly string[]).includes(rawUrgency)
+          ? formatUrgency(rawUrgency as WorkRequestUrgency, locale)
+          : rawUrgency
+      const parts = [requestNo, title, urgency].filter((part): part is string => Boolean(part))
+      return parts.length > 0 ? parts.join(' · ') : null
     }
     default:
       return null

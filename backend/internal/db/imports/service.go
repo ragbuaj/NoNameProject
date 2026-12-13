@@ -131,7 +131,7 @@ func (s *Service) checkObject(ctx context.Context, job Job) (string, error) {
 	case info.Size != job.SizeBytes || info.ContentType != job.Format.ContentType():
 		return "file_mismatch", nil
 	}
-	head, err := s.files.Head(ctx, job.ObjectKey, 512)
+	head, err := s.files.Head(ctx, job.ObjectKey, 512, "")
 	switch {
 	case errors.Is(err, storage.ErrNotFound):
 		return "file_missing", nil

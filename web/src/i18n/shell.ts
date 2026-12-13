@@ -6,6 +6,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.dashboard.tab': 'Beranda',
     'route.assets.label': 'Aset',
     'route.assets.title': 'Daftar aset',
+    'route.workRequests.label': 'Laporan kerusakan',
+    'route.workRequests.title': 'Laporan kerusakan',
     'route.wo.label': 'WO',
     'route.wo.title': 'Work order',
     'route.approval.label': 'Approval',
@@ -90,6 +92,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
 
     // Home module descriptions
     'home.module.assets': 'Daftar aset, status, kondisi, lokasi, dan komponen.',
+    'home.module.workRequests': 'Laporan kerusakan aset di lapangan dan verifikasi supervisor.',
     'home.module.wo': 'Work order perawatan korektif dan preventif.',
     'home.module.approval': 'Dokumen yang menunggu persetujuan berjenjang.',
     'home.module.stocktake': 'Sesi stock opname dan rekonsiliasi fisik aset.',
@@ -112,6 +115,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'page.kicker.data': 'Data',
     'page.kicker.settings': 'Pengaturan',
     'page.signedOut.assets': 'Masuk dulu untuk melihat aset.',
+    'page.signedOut.workRequests': 'Masuk dulu untuk melihat laporan kerusakan.',
     'page.signedOut.org': 'Masuk dulu untuk mengelola perusahaan, site, dan departemen.',
     'page.signedOut.locations': 'Masuk dulu untuk mengelola lokasi.',
     'page.signedOut.employees': 'Masuk dulu untuk mengelola pegawai.',
@@ -153,6 +157,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.dashboard.tab': 'Home',
     'route.assets.label': 'Assets',
     'route.assets.title': 'Assets',
+    'route.workRequests.label': 'Damage Reports',
+    'route.workRequests.title': 'Damage Reports',
     'route.wo.label': 'Work Orders',
     'route.wo.title': 'Work Orders',
     'route.approval.label': 'Approvals',
@@ -237,6 +243,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
 
     // Home module descriptions
     'home.module.assets': 'Asset register, status, condition, locations, and components.',
+    'home.module.workRequests': 'Field asset damage reports and supervisor verification.',
     'home.module.wo': 'Corrective and preventive maintenance work orders.',
     'home.module.approval': 'Documents awaiting multi-level approval.',
     'home.module.stocktake': 'Stock opname sessions and physical asset reconciliation.',
@@ -259,6 +266,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'page.kicker.data': 'Data',
     'page.kicker.settings': 'Settings',
     'page.signedOut.assets': 'Sign in first to view assets.',
+    'page.signedOut.workRequests': 'Sign in first to view damage reports.',
     'page.signedOut.org': 'Sign in first to manage companies, sites, and departments.',
     'page.signedOut.locations': 'Sign in first to manage locations.',
     'page.signedOut.employees': 'Sign in first to manage employees.',

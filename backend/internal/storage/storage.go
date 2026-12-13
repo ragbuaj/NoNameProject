@@ -50,7 +50,9 @@ type FileStorage interface {
 	// Stat reports what is really stored. ErrNotFound if nothing is.
 	Stat(ctx context.Context, key string) (ObjectInfo, error)
 	// Head returns the first n bytes of the object, to check its real type.
-	Head(ctx context.Context, key string, n int) ([]byte, error)
+	// When ifMatchETag is non-empty, the read succeeds only if the object's
+	// current ETag matches ifMatchETag; otherwise it returns ErrPreconditionFailed.
+	Head(ctx context.Context, key string, n int, ifMatchETag string) ([]byte, error)
 	// Read returns the whole object for processing on the server (imports).
 	// ErrTooLarge if it is bigger than max bytes; nothing past max is read.
 	Read(ctx context.Context, key string, max int64) ([]byte, error)
@@ -134,4 +136,14 @@ func CheckKey(tenantID uuid.UUID, key string) error {
 // user's file name never reaches it.
 func ImportObjectKey(tenantID, importID uuid.UUID) string {
 	return fmt.Sprintf("tenants/%s/imports/%s/source", tenantID, importID)
+}
+
+// WorkRequestPhotoKey builds the object key for one verified work request photo.
+func WorkRequestPhotoKey(tenantID, requestID, photoID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/work-requests/%s/photos/%s", tenantID, requestID, photoID)
+}
+
+// WorkRequestPhotoStagingKey builds the temporary upload key for one work request photo.
+func WorkRequestPhotoStagingKey(tenantID, requestID, photoID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/work-requests/%s/photos/%s.pending", tenantID, requestID, photoID)
 }
