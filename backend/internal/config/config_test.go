@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"strings"
 	"testing"
@@ -222,6 +225,32 @@ func TestSecret_NeverPrinted(t *testing.T) {
 			t.Errorf("format %s leaked the password: %s", format, out)
 		}
 	}
+
+	rawJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("json.Marshal(cfg) error = %v", err)
+	}
+	if strings.Contains(string(rawJSON), "s3cret-value") || strings.Contains(string(rawJSON), "dev-secret-value") {
+		t.Errorf("json.Marshal leaked secret: %s", rawJSON)
+	}
+	if !strings.Contains(string(rawJSON), `"[redacted]"`) {
+		t.Errorf("json.Marshal missing [redacted]: %s", rawJSON)
+	}
+
+	textBytes, err := cfg.DB.Password.MarshalText()
+	if err != nil || string(textBytes) != "[redacted]" {
+		t.Errorf("MarshalText = %q, %v; want [redacted]", textBytes, err)
+	}
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+	logger.Info("config loaded", slog.Any("password", cfg.DB.Password), slog.Any("cfg", cfg))
+	if strings.Contains(logBuf.String(), "s3cret-value") || strings.Contains(logBuf.String(), "dev-secret-value") {
+		t.Errorf("slog.JSONHandler leaked secret: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), `[redacted]`) {
+		t.Errorf("slog.JSONHandler missing [redacted]: %s", logBuf.String())
+	}
 }
 
 func validMigrateEnv() map[string]string {
@@ -332,5 +361,36 @@ func TestLoadFrom_StorageInvalid(t *testing.T) {
 				t.Errorf("err = %v, want it to mention %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadFrom_KeycloakAdmin(t *testing.T) {
+	cfg, err := LoadFrom(envFrom(validEnv()), noFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Admin.URL != "http://localhost:8180" || cfg.Auth.Admin.Realm != "nonameproject" {
+		t.Errorf("derived admin defaults = %+v", cfg.Auth.Admin)
+	}
+	if cfg.Auth.Admin.ClientID != "" || cfg.Auth.Admin.ClientSecret.Reveal() != "" {
+		t.Errorf("admin creds should be empty by default")
+	}
+
+	env := validEnv()
+	env["KEYCLOAK_ADMIN_CLIENT_ID"] = "nonameproject-admin"
+	env["KEYCLOAK_ADMIN_CLIENT_SECRET"] = "super-secret"
+	cfg, err = LoadFrom(envFrom(env), noFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(cfg.Auth.Admin.ClientSecret); got != "[redacted]" {
+		t.Errorf("admin client secret printed as %q", got)
+	}
+
+	// Setting only one of client id / secret fails.
+	half := validEnv()
+	half["KEYCLOAK_ADMIN_CLIENT_ID"] = "nonameproject-admin"
+	if _, err := LoadFrom(envFrom(half), noFiles); err == nil || !strings.Contains(err.Error(), "must be set together") {
+		t.Errorf("half creds err = %v, want must be set together", err)
 	}
 }

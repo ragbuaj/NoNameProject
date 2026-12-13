@@ -13,6 +13,7 @@ import { EmployeesPage } from '@/employees/EmployeesPage'
 import { useT } from '@/i18n'
 import { ImportsPage } from '@/imports/ImportsPage'
 import { LocationsPage } from '@/locations/LocationsPage'
+import { OnboardingPage } from '@/onboarding/OnboardingPage'
 import { OrganizationPage } from '@/org/OrganizationPage'
 import { TenantConfigPage } from '@/tenantconfig/TenantConfigPage'
 import { VendorsPage } from '@/vendors/VendorsPage'
@@ -67,6 +68,7 @@ const moduleDescriptionKey: Record<string, string> = {
   imports: 'home.module.imports',
   config: 'home.module.config',
   roles: 'home.module.roles',
+  onboarding: 'home.module.onboarding',
 }
 
 function ShortcutRow({ route }: { route: AppRoute }) {
@@ -335,6 +337,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.roles')}>
           {(token) => <AccessPage token={token} />}
+        </AuthedPage>
+      )
+    case 'onboarding':
+      return (
+        <AuthedPage kicker={t('page.kicker.settings')} heading={t(r.titleKey)} signedOut={t('page.signedOut.onboarding')}>
+          {(token) => <OnboardingPage token={token} />}
         </AuthedPage>
       )
     default:

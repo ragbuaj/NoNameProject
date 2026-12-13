@@ -23,11 +23,13 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/imports"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/locations"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/meters"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/onboarding"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
 	"github.com/ragbuaj/NoNameProject/backend/internal/httpapi"
+	"github.com/ragbuaj/NoNameProject/backend/internal/idp"
 	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
@@ -108,9 +110,19 @@ func run() error {
 		}
 	}()
 
+	idpAdmin := idp.NewKeycloakAdmin(idp.KeycloakConfig{
+		BaseURL:      cfg.Auth.Admin.URL,
+		Realm:        cfg.Auth.Admin.Realm,
+		IssuerURL:    cfg.Auth.IssuerURL,
+		ClientID:     cfg.Auth.Admin.ClientID,
+		ClientSecret: cfg.Auth.Admin.ClientSecret,
+		Logger:       log,
+	})
+	onboardingStore := onboarding.NewStore(database, resolver, idpAdmin, cfg.WebBaseURL)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

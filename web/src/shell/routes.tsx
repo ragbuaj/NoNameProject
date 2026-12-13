@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   MapPin,
   Package,
+  Rocket,
   ScanLine,
   Settings,
   ShieldCheck,
@@ -66,6 +67,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'imports', path: '/impor', label: 'Impor', labelKey: 'route.imports.label', title: 'Impor Excel / CSV', titleKey: 'route.imports.title', section: 'settings', icon: FileSpreadsheet, access: ['asset.manage', 'location.manage', 'masterdata.manage'] },
   { id: 'config', path: '/pengaturan/konfigurasi', label: 'Konfigurasi tenant', labelKey: 'route.config.label', title: 'Konfigurasi tenant', titleKey: 'route.config.title', section: 'settings', icon: Settings, access: ['tenant.settings.manage'] },
   { id: 'roles', path: '/pengaturan/role', label: 'Role & hak akses', labelKey: 'route.roles.label', title: 'Role & hak akses', titleKey: 'route.roles.title', section: 'settings', icon: ShieldCheck, access: ['role.manage'] },
+  { id: 'onboarding', path: '/pengaturan/onboarding', label: 'Onboarding tenant', labelKey: 'route.onboarding.label', title: 'Onboarding tenant', titleKey: 'route.onboarding.title', section: 'settings', icon: Rocket, access: ['tenant.settings.manage', 'user.manage'] },
 
   // Reached from the bottom navigation on phones (ADR-0018).
   { id: 'scan', path: '/scan', label: 'Scan', labelKey: 'route.scan.label', title: 'Scan QR', titleKey: 'route.scan.title', icon: ScanLine, access: ['asset.read'], placeholder: true },

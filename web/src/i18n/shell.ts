@@ -32,6 +32,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.config.title': 'Konfigurasi tenant',
     'route.roles.label': 'Role & hak akses',
     'route.roles.title': 'Role & hak akses',
+    'route.onboarding.label': 'Onboarding tenant',
+    'route.onboarding.title': 'Onboarding tenant',
     'route.scan.label': 'Scan',
     'route.scan.title': 'Scan QR',
     'route.tasks.label': 'Tugas',
@@ -97,6 +99,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'home.module.imports': 'Impor data master dan aset dari Excel atau CSV.',
     'home.module.config': 'Format kode aset, kondisi, dan pengaturan tenant.',
     'home.module.roles': 'Pengelolaan role dan penugasan hak akses.',
+    'home.module.onboarding': 'Setup perusahaan, site pertama, format kode aset, dan undangan pengguna.',
 
     // Page kickers & signed-out prompts
     'page.kicker.assets': 'Aset',
@@ -112,6 +115,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'page.signedOut.imports': 'Masuk dulu untuk mengimpor data.',
     'page.signedOut.config': 'Masuk dulu untuk melihat konfigurasi tenant.',
     'page.signedOut.roles': 'Masuk dulu untuk mengelola role dan penugasan.',
+    'page.signedOut.onboarding': 'Masuk dulu untuk menjalankan onboarding tenant dan mengundang pengguna.',
 
     // Placeholder & banners
     'placeholder.title': '{name} belum tersedia',
@@ -170,6 +174,8 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'route.config.title': 'Tenant Settings',
     'route.roles.label': 'Roles & Access',
     'route.roles.title': 'Roles & Access',
+    'route.onboarding.label': 'Tenant Onboarding',
+    'route.onboarding.title': 'Tenant Onboarding',
     'route.scan.label': 'Scan',
     'route.scan.title': 'Scan QR',
     'route.tasks.label': 'Tasks',
@@ -235,6 +241,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'home.module.imports': 'Import master data and assets from Excel or CSV.',
     'home.module.config': 'Asset code formats, conditions, and tenant settings.',
     'home.module.roles': 'Role management and access permission assignments.',
+    'home.module.onboarding': 'Initial company, first site, asset code format, and user invitations.',
 
     // Page kickers & signed-out prompts
     'page.kicker.assets': 'Assets',
@@ -250,6 +257,7 @@ export const shell: { id: Record<string, string>; en: Record<string, string> } =
     'page.signedOut.imports': 'Sign in first to import data.',
     'page.signedOut.config': 'Sign in first to view tenant settings.',
     'page.signedOut.roles': 'Sign in first to manage roles and assignments.',
+    'page.signedOut.onboarding': 'Sign in first to run tenant onboarding and invite users.',
 
     // Placeholder & banners
     'placeholder.title': '{name} is not available yet',

@@ -9,6 +9,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -36,6 +37,15 @@ func (Secret) String() string { return "[redacted]" }
 
 // GoString masks the value for %#v.
 func (Secret) GoString() string { return "[redacted]" }
+
+// MarshalText masks the value for encoding.TextMarshaler callers.
+func (Secret) MarshalText() ([]byte, error) { return []byte("[redacted]"), nil }
+
+// MarshalJSON masks the value so json.Marshal never leaks secrets.
+func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
+
+// LogValue masks the value for slog handlers (including slog.JSONHandler).
+func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
 // Reveal returns the raw value. Call it only where the secret is used.
 func (s Secret) Reveal() string { return string(s) }
@@ -87,6 +97,26 @@ type AuthConfig struct {
 	// AutoCreateUsers creates the user account on first login. Development
 	// only, until invitations exist (issue #4).
 	AutoCreateUsers bool
+	// Admin holds optional Keycloak Admin API service-account credentials for
+	// provisioning invited users (issue #4). Empty ClientID/ClientSecret means
+	// invitations are disabled until configured.
+	Admin KeycloakAdminConfig
+}
+
+// KeycloakAdminConfig configures the Keycloak Admin REST API client used by
+// user invitations (issue #4). Credentials use client_credentials grant on a
+// dedicated service account with realm manage-users permission.
+type KeycloakAdminConfig struct {
+	// URL is the Keycloak server base URL (e.g. http://localhost:8180).
+	// Empty defaults to the base URL derived from OIDC_ISSUER_URL.
+	URL string
+	// Realm is the Keycloak realm name. Empty defaults to the realm parsed
+	// from OIDC_ISSUER_URL.
+	Realm string
+	// ClientID is the confidential service-account client id.
+	ClientID string
+	// ClientSecret is the service-account client secret (redacted in logs).
+	ClientSecret Secret
 }
 
 // DevOnlyClient is the realm's password-grant client for local smoke tests.
@@ -200,6 +230,12 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 			JWKSURL:         r.str("OIDC_JWKS_URL", ""),
 			Clients:         r.list("OIDC_ALLOWED_CLIENTS", []string{"nonameproject-web"}),
 			AutoCreateUsers: r.boolean("AUTH_AUTO_CREATE_USERS", false),
+			Admin: KeycloakAdminConfig{
+				URL:          strings.TrimRight(r.str("KEYCLOAK_ADMIN_URL", ""), "/"),
+				Realm:        r.str("KEYCLOAK_ADMIN_REALM", ""),
+				ClientID:     r.str("KEYCLOAK_ADMIN_CLIENT_ID", ""),
+				ClientSecret: r.optionalSecret("KEYCLOAK_ADMIN_CLIENT_SECRET"),
+			},
 		},
 		Storage: StorageConfig{
 			Endpoint:         strings.TrimRight(r.required("S3_ENDPOINT"), "/"),
@@ -215,6 +251,14 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (Config, error) {
 	}
 	if cfg.Auth.JWKSURL == "" && cfg.Auth.IssuerURL != "" {
 		cfg.Auth.JWKSURL = cfg.Auth.IssuerURL + "/protocol/openid-connect/certs"
+	}
+	if base, realm, ok := splitKeycloakIssuer(cfg.Auth.IssuerURL); ok {
+		if cfg.Auth.Admin.URL == "" {
+			cfg.Auth.Admin.URL = base
+		}
+		if cfg.Auth.Admin.Realm == "" {
+			cfg.Auth.Admin.Realm = realm
+		}
 	}
 
 	cfg.validate(&r)
@@ -313,6 +357,41 @@ func validateAuth(r *reader, env Environment, a AuthConfig) {
 			r.fail("AUTH_AUTO_CREATE_USERS is only allowed when APP_ENV=development")
 		}
 	}
+	validateKeycloakAdmin(r, env, a.Admin)
+}
+
+func validateKeycloakAdmin(r *reader, env Environment, a KeycloakAdminConfig) {
+	if a.URL != "" {
+		parsed, err := url.Parse(a.URL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			r.fail("KEYCLOAK_ADMIN_URL must be an absolute http(s) URL without credentials, query, or fragment, got %q", a.URL)
+		} else if env != EnvDevelopment && parsed.Scheme != "https" {
+			r.fail("KEYCLOAK_ADMIN_URL must use https when APP_ENV=%s", env)
+		}
+	}
+	hasID := a.ClientID != ""
+	hasSecret := a.ClientSecret.Reveal() != ""
+	if hasID != hasSecret {
+		r.fail("KEYCLOAK_ADMIN_CLIENT_ID and KEYCLOAK_ADMIN_CLIENT_SECRET (or KEYCLOAK_ADMIN_CLIENT_SECRET_FILE) must be set together")
+	}
+	if hasID && hasSecret {
+		if a.URL == "" {
+			r.fail("KEYCLOAK_ADMIN_URL is required when Keycloak admin credentials are set")
+		}
+		if a.Realm == "" {
+			r.fail("KEYCLOAK_ADMIN_REALM is required when Keycloak admin credentials are set")
+		}
+	}
+}
+
+// splitKeycloakIssuer splits "<base>/realms/<realm>" into base and realm.
+func splitKeycloakIssuer(issuer string) (string, string, bool) {
+	base, realm, ok := strings.Cut(issuer, "/realms/")
+	if !ok || base == "" || realm == "" || strings.Contains(realm, "/") {
+		return "", "", false
+	}
+	return base, realm, true
 }
 
 func validateEnv(r *reader, env Environment) {
@@ -453,6 +532,34 @@ func (r *reader) secret(key string) Secret {
 		return Secret(val)
 	default:
 		r.fail("%s (or %s_FILE) is required", key, key)
+		return ""
+	}
+}
+
+// optionalSecret reads KEY or KEY_FILE if present; unlike secret, absence is
+// allowed (used for optional integrations such as Keycloak Admin API).
+func (r *reader) optionalSecret(key string) Secret {
+	val, hasVal := r.lookup(key)
+	path, hasFile := r.lookup(key + "_FILE")
+
+	switch {
+	case hasVal && hasFile:
+		r.fail("set only one of %s or %s_FILE", key, key)
+		return ""
+	case hasFile:
+		b, err := r.readFile(path)
+		if err != nil {
+			r.fail("%s_FILE: cannot read %q: %w", key, path, err)
+			return ""
+		}
+		v := strings.TrimSpace(string(b))
+		if v == "" {
+			r.fail("%s_FILE: file %q is empty", key, path)
+		}
+		return Secret(v)
+	case hasVal:
+		return Secret(val)
+	default:
 		return ""
 	}
 }

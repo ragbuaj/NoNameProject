@@ -699,6 +699,76 @@ func getAssignment(ctx context.Context, tx db.Tx, id uuid.UUID) (Assignment, err
 	return a, err
 }
 
+// CheckAssignmentTx validates that g may grant roleID at rawScope inside tx
+// and returns the resolved scope (with CompanyID populated for SITE scopes).
+// Errors: *ValidationError, ErrSensitiveScope, *EscalationError.
+func CheckAssignmentTx(ctx context.Context, tx db.Tx, g authz.Grants, roleID uuid.UUID, rawScope authz.Scope) (authz.Scope, error) {
+	if errs := rawScope.Validate(); len(errs) > 0 {
+		return authz.Scope{}, &ValidationError{Fields: FieldErrors(errs)}
+	}
+	scope, err := resolveScope(ctx, tx, rawScope)
+	if err != nil {
+		return authz.Scope{}, err
+	}
+	var roleOK bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.roles WHERE id = $1)`, roleID).Scan(&roleOK); err != nil {
+		return authz.Scope{}, err
+	}
+	if !roleOK {
+		return authz.Scope{}, invalid("role_id", "not_found")
+	}
+	perms, err := rolePermissions(ctx, tx, []uuid.UUID{roleID})
+	if err != nil {
+		return authz.Scope{}, err
+	}
+	var builtin *string
+	if err := tx.QueryRow(ctx, `SELECT builtin_key FROM public.roles WHERE id = $1`, roleID).Scan(&builtin); err != nil {
+		return authz.Scope{}, err
+	}
+	if err := checkAdminRole(g, deref(builtin)); err != nil {
+		return authz.Scope{}, err
+	}
+	if err := checkAssignment(g, perms[roleID], scope); err != nil {
+		return authz.Scope{}, err
+	}
+	return scope, nil
+}
+
+// CreateAssignmentTx inserts a role assignment inside an existing write
+// transaction (which must already hold lock_tenant_authz and fresh grants g).
+func CreateAssignmentTx(ctx context.Context, tx db.Tx, actor, userID, roleID uuid.UUID, g authz.Grants, rawScope authz.Scope) (Assignment, error) {
+	scope, err := CheckAssignmentTx(ctx, tx, g, roleID, rawScope)
+	if err != nil {
+		return Assignment{}, err
+	}
+	var userOK bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.users WHERE id = $1)`, userID).Scan(&userOK); err != nil {
+		return Assignment{}, err
+	}
+	if !userOK {
+		return Assignment{}, invalid("user_id", "not_found")
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO public.user_role_assignments
+		       (user_id, role_id, scope_type, company_id, site_id, include_descendants,
+		        department_mode, department_id, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id`,
+		userID, roleID, string(scope.Type), nullID(scope.CompanyID), nullID(scope.SiteID),
+		scope.IncludeDescendants, string(scope.DepartmentMode), nullID(scope.DepartmentID), actor,
+	).Scan(&id); err != nil {
+		return Assignment{}, err
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{
+		Actor: actor, Action: "role_assignment.created", EntityType: "role_assignment", EntityID: id,
+		Data: map[string]any{"user_id": userID.String(), "role_id": roleID.String(), "scope": scopeData(scope)},
+	}); err != nil {
+		return Assignment{}, err
+	}
+	return getAssignment(ctx, tx, id)
+}
+
 // CreateAssignment gives a role to a user at a scope. Errors: ErrForbidden,
 // *ValidationError (unknown user, role, company, site, department, or a bad
 // scope shape), ErrSensitiveScope, *EscalationError, ErrDuplicate.
@@ -708,58 +778,8 @@ func (s *Store) CreateAssignment(ctx context.Context, actor uuid.UUID, in Assign
 	}
 	var a Assignment
 	err := s.write(ctx, actor, func(ctx context.Context, tx db.Tx, g authz.Grants) error {
-		scope, err := resolveScope(ctx, tx, in.Scope)
-		if err != nil {
-			return err
-		}
-		var userOK bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.users WHERE id = $1)`, in.UserID).Scan(&userOK); err != nil {
-			return err
-		}
-		if !userOK {
-			return invalid("user_id", "not_found")
-		}
-		var roleOK bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.roles WHERE id = $1)`, in.RoleID).Scan(&roleOK); err != nil {
-			return err
-		}
-		if !roleOK {
-			return invalid("role_id", "not_found")
-		}
-		perms, err := rolePermissions(ctx, tx, []uuid.UUID{in.RoleID})
-		if err != nil {
-			return err
-		}
-		var builtin *string
-		if err := tx.QueryRow(ctx, `SELECT builtin_key FROM public.roles WHERE id = $1`, in.RoleID).Scan(&builtin); err != nil {
-			return err
-		}
-		if err := checkAdminRole(g, deref(builtin)); err != nil {
-			return err
-		}
-		if err := checkAssignment(g, perms[in.RoleID], scope); err != nil {
-			return err
-		}
-
-		var id uuid.UUID
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.user_role_assignments
-			       (user_id, role_id, scope_type, company_id, site_id, include_descendants,
-			        department_mode, department_id, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			RETURNING id`,
-			in.UserID, in.RoleID, string(scope.Type), nullID(scope.CompanyID), nullID(scope.SiteID),
-			scope.IncludeDescendants, string(scope.DepartmentMode), nullID(scope.DepartmentID), actor,
-		).Scan(&id); err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, audit.Entry{
-			Actor: actor, Action: "role_assignment.created", EntityType: "role_assignment", EntityID: id,
-			Data: map[string]any{"user_id": in.UserID.String(), "role_id": in.RoleID.String(), "scope": scopeData(scope)},
-		}); err != nil {
-			return err
-		}
-		a, err = getAssignment(ctx, tx, id)
+		var err error
+		a, err = CreateAssignmentTx(ctx, tx, actor, in.UserID, in.RoleID, g, in.Scope)
 		return err
 	})
 	return a, err

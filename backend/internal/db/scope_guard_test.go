@@ -28,6 +28,8 @@ var unscoped = map[string]string{
 	"tenantconfig.ListFailureCodes":   "tenant-level reference data; route needs a damage report or work order permission",
 	"tenantconfig.GetFailureCode":     "tenant-level reference data; route needs a damage report or work order permission",
 	"employees.LinkableUsers":         "accounts are tenant-level; route needs tenant-wide user.manage",
+	"onboarding.GetStatus":            "tenant-level onboarding summary; route needs tenant-wide tenant.settings.manage",
+	"onboarding.ListInvitations":      "tenant-level user invitations; route needs tenant-wide user.manage",
 }
 
 var readName = regexp.MustCompile(`^(List|Get|Search|Find|Count|Export)|^(SiteSubtree|LinkableUsers)$`)
