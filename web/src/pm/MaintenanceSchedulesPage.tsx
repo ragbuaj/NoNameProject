@@ -10,6 +10,7 @@ import {
   Gauge,
   List,
   Pencil,
+  Play,
   Plus,
   Power,
   RefreshCw,
@@ -917,6 +918,7 @@ export function MaintenanceSchedulesPage({ token }: { token: string }) {
     initial?: MaintenanceSchedule | null
   } | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [generating, setGenerating] = useState(false)
 
   const prevSearchRef = useRef('')
   useEffect(() => {
@@ -973,6 +975,35 @@ export function MaintenanceSchedulesPage({ token }: { token: string }) {
     reload()
     setRevision((n) => n + 1)
   }, [reload])
+
+  const handleRunGenerator = useCallback(async () => {
+    if (generating) return
+    setGenerating(true)
+    try {
+      const res = await pmApi.generate(token)
+      toast({
+        title: t('pm.toast.generateSuccessTitle'),
+        description:
+          res.generated_count > 0
+            ? t('pm.toast.generateSuccessDesc', {
+                generated: res.generated_count,
+                skipped: res.skipped_count,
+                checked: res.checked_count,
+              })
+            : t('pm.toast.generateNoneDesc', { checked: res.checked_count }),
+        variant: 'success',
+      })
+      refreshAll()
+    } catch (err) {
+      toast({
+        title: t('pm.toast.generateFailTitle'),
+        description: pmErrorMessage(err, locale),
+        variant: 'danger',
+      })
+    } finally {
+      setGenerating(false)
+    }
+  }, [generating, locale, refreshAll, t, toast, token])
 
   const handleRowToggleActive = useCallback(
     async (schedule: MaintenanceSchedule) => {
@@ -1171,6 +1202,19 @@ export function MaintenanceSchedulesPage({ token }: { token: string }) {
             <RefreshCw className="size-4" aria-hidden="true" />
             {t('pm.page.refresh')}
           </Button>
+          {canManagePM && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={generating}
+              onClick={() => void handleRunGenerator()}
+              className="min-h-11 sm:min-h-9"
+            >
+              <Play className="size-4" aria-hidden="true" />
+              {generating ? t('pm.page.generating') : t('pm.page.generateCta')}
+            </Button>
+          )}
           {canManagePM && (
             <Button
               type="button"

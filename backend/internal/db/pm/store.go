@@ -13,8 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,12 +32,42 @@ var ilikeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // Store reads and writes preventive maintenance schedules.
 type Store struct {
-	db *db.DB
+	db   *db.DB
+	mu   sync.RWMutex
+	jobs DirectEnqueuer
 }
 
 // NewStore creates a pm Store.
 func NewStore(database *db.DB) *Store {
 	return &Store{db: database}
+}
+
+// SetJobs attaches the River job enqueuer before periodic workers start.
+func (s *Store) SetJobs(enq DirectEnqueuer) {
+	s.mu.Lock()
+	s.jobs = normalizeDirectEnqueuer(enq)
+	s.mu.Unlock()
+}
+
+func (s *Store) directEnqueuer() DirectEnqueuer {
+	s.mu.RLock()
+	enq := s.jobs
+	s.mu.RUnlock()
+	return enq
+}
+
+func normalizeDirectEnqueuer(enq DirectEnqueuer) DirectEnqueuer {
+	if enq == nil {
+		return nil
+	}
+	v := reflect.ValueOf(enq)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
+		if v.IsNil() {
+			return nil
+		}
+	}
+	return enq
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx) error) error {

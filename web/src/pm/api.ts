@@ -112,6 +112,23 @@ export interface MaintenanceScheduleCalendarResponse {
   items: MaintenanceScheduleCalendarEvent[]
 }
 
+export interface GeneratedPMWorkOrder {
+  schedule_id: string
+  schedule_code: string
+  asset_id: string
+  asset_code: string
+  work_order_id: string
+  work_order_no: string
+  due_key: string
+}
+
+export interface GeneratePMWorkOrdersResponse {
+  generated: GeneratedPMWorkOrder[]
+  generated_count: number
+  skipped_count: number
+  checked_count: number
+}
+
 export interface MaintenanceScheduleInput {
   code: string
   name: string
@@ -221,6 +238,10 @@ export const pmApi = {
       { version, is_active: isActive },
       signal,
     )
+  },
+
+  generate(token: string, signal?: AbortSignal): Promise<GeneratePMWorkOrdersResponse> {
+    return call<GeneratePMWorkOrdersResponse>(token, 'POST', `${base}/generate`, undefined, signal)
   },
 }
 

@@ -99,22 +99,26 @@ func run() error {
 		}
 	}
 
-	// Bulk imports, approval SLA timers, and work order hold timeouts run as
-	// River jobs on the same PostgreSQL (ADR-0007). The workers start with the
-	// process and are stopped after the HTTP server.
+	// Bulk imports, approval SLA timers, work order hold timeouts, and periodic
+	// PM work order generation run as River jobs on the same PostgreSQL
+	// (ADR-0007). The workers start with the process and are stopped after the
+	// HTTP server.
 	importStore := imports.NewStore(database)
 	approvalStore := approvals.NewStore(database, nil)
 	woStore := workorders.NewStore(database, approvalStore, nil)
+	pmStore := pm.NewStore(database)
 	workers := river.NewWorkers()
 	imports.RegisterWorkers(workers, imports.NewRunner(importStore, files, log))
 	approvals.RegisterWorkers(workers, approvalStore, log)
 	workorders.RegisterWorkers(workers, woStore, log)
-	jobs, err := database.NewJobs(workers, log)
+	pm.RegisterWorkers(workers, database, pmStore, log)
+	jobs, err := database.NewJobs(workers, log, pm.PeriodicJobs()...)
 	if err != nil {
 		return err
 	}
 	approvalStore.SetJobs(jobs)
 	woStore.SetJobs(jobs)
+	pmStore.SetJobs(jobs)
 	woStore.RegisterApprovalHook()
 	if err := jobs.Start(ctx); err != nil {
 		return err
@@ -139,7 +143,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), pm.NewStore(database), files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), pmStore, files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

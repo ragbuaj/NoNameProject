@@ -26,6 +26,7 @@ type MaintenanceSchedules interface {
 	Update(ctx context.Context, scope authz.Scoped, allowCategory bool, actor uuid.UUID, id uuid.UUID, in pm.UpdateInput) (pm.Schedule, error)
 	SetActive(ctx context.Context, scope authz.Scoped, allowCategory bool, actor uuid.UUID, id uuid.UUID, version int32, isActive bool) (pm.Schedule, error)
 	Calendar(ctx context.Context, scope authz.Scoped, from, to time.Time) ([]pm.CalendarEvent, error)
+	GenerateDueWorkOrders(ctx context.Context, scope *authz.Scoped, actor uuid.UUID, source pm.TriggerSource) (pm.GenerateResult, error)
 }
 
 var _ MaintenanceSchedules = (*pm.Store)(nil)
@@ -43,6 +44,7 @@ func (h pmHandlers) register(rs *routes) {
 
 	rs.handle("GET /api/v1/maintenance-schedules", read, plain(h.list))
 	rs.handle("GET /api/v1/maintenance-schedules/calendar", read, plain(h.calendar))
+	rs.handle("POST /api/v1/maintenance-schedules/generate", manage, h.generate)
 	rs.handle("POST /api/v1/maintenance-schedules", manage, h.create)
 	rs.handle("GET /api/v1/maintenance-schedules/{id}", read, plain(h.get))
 	rs.handle("PATCH /api/v1/maintenance-schedules/{id}", manage, h.update)
@@ -656,6 +658,44 @@ func (h pmHandlers) setActive(w http.ResponseWriter, r *http.Request, actor uuid
 		return
 	}
 	writeJSON(w, http.StatusOK, toPMScheduleJSON(sc))
+}
+
+type pmGeneratedWOJSON struct {
+	ScheduleID   uuid.UUID `json:"schedule_id"`
+	ScheduleCode string    `json:"schedule_code"`
+	AssetID      uuid.UUID `json:"asset_id"`
+	AssetCode    string    `json:"asset_code"`
+	WorkOrderID  uuid.UUID `json:"work_order_id"`
+	WorkOrderNo  string    `json:"work_order_no"`
+	DueKey       string    `json:"due_key"`
+}
+
+func (h pmHandlers) generate(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	scope, _ := pmWriteScope(r)
+	res, err := h.store.GenerateDueWorkOrders(r.Context(), &scope, actor, pm.TriggerManual)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+
+	items := make([]pmGeneratedWOJSON, 0, len(res.Generated))
+	for _, g := range res.Generated {
+		items = append(items, pmGeneratedWOJSON{
+			ScheduleID:   g.ScheduleID,
+			ScheduleCode: g.ScheduleCode,
+			AssetID:      g.AssetID,
+			AssetCode:    g.AssetCode,
+			WorkOrderID:  g.WorkOrderID,
+			WorkOrderNo:  g.WorkOrderNo,
+			DueKey:       g.DueKey,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"generated":       items,
+		"generated_count": len(items),
+		"skipped_count":   res.SkippedCount,
+		"checked_count":   res.CheckedCount,
+	})
 }
 
 func (h pmHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {

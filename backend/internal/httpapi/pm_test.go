@@ -35,6 +35,8 @@ type fakePM struct {
 	lastActive        *bool
 	lastCalendarFrom  time.Time
 	lastCalendarTo    time.Time
+	generateRes       pm.GenerateResult
+	generateCalled    bool
 }
 
 func (f *fakePM) put(sc pm.Schedule) {
@@ -217,6 +219,19 @@ func (f *fakePM) SetActive(_ context.Context, scope authz.Scoped, allowCategory 
 	sc.UpdatedAt = time.Now().UTC()
 	f.rows[id] = sc
 	return sc, nil
+}
+
+func (f *fakePM) GenerateDueWorkOrders(_ context.Context, scope *authz.Scoped, _ uuid.UUID, _ pm.TriggerSource) (pm.GenerateResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if scope != nil {
+		f.lastWriteScope = *scope
+	}
+	f.generateCalled = true
+	if f.err != nil {
+		return pm.GenerateResult{}, f.err
+	}
+	return f.generateRes, nil
 }
 
 func (f *fakePM) Calendar(_ context.Context, scope authz.Scoped, from, to time.Time) ([]pm.CalendarEvent, error) {
@@ -690,5 +705,51 @@ func TestPMErrorMapping(t *testing.T) {
 				t.Errorf("Retry-After = %q, want %q", rec.Header().Get("Retry-After"), tc.retryAfter)
 			}
 		})
+	}
+}
+
+func TestPMGenerateDueWorkOrders(t *testing.T) {
+	// Viewer with only wo.read is denied.
+	rec := servePM(t, tenantGrants(authz.WORead), &fakePM{}, "POST", "/api/v1/maintenance-schedules/generate", "")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("wo.read POST /generate status = %d, want 403", rec.Code)
+	}
+
+	woID := uuid.New()
+	schedID := uuid.New()
+	assetID := uuid.New()
+	store := &fakePM{
+		generateRes: pm.GenerateResult{
+			Generated: []pm.GeneratedWO{{
+				ScheduleID:   schedID,
+				ScheduleCode: "PM-001",
+				AssetID:      assetID,
+				AssetCode:    "GS-001",
+				WorkOrderID:  woID,
+				WorkOrderNo:  "WO-20261215-ABCD1234",
+				DueKey:       "date:2026-12-15",
+			}},
+			SkippedCount: 1,
+			CheckedCount: 2,
+		},
+	}
+	rec = servePM(t, tenantGrants(authz.PMManage), store, "POST", "/api/v1/maintenance-schedules/generate", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pm.manage POST /generate status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	if !store.generateCalled {
+		t.Fatalf("expected GenerateDueWorkOrders to be called")
+	}
+	var resp struct {
+		GeneratedCount int                 `json:"generated_count"`
+		SkippedCount   int                 `json:"skipped_count"`
+		CheckedCount   int                 `json:"checked_count"`
+		Generated      []pmGeneratedWOJSON `json:"generated"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.GeneratedCount != 1 || resp.SkippedCount != 1 || resp.CheckedCount != 2 || len(resp.Generated) != 1 || resp.Generated[0].WorkOrderID != woID {
+		t.Fatalf("unexpected generate response: %+v", resp)
 	}
 }
