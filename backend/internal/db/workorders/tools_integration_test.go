@@ -4,6 +4,7 @@ package workorders_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func seedOtherCondition(t *testing.T, tid tenant.ID) uuid.UUID {
 			INSERT INTO public.asset_conditions (code, name, severity, is_active)
 			VALUES ($1, $2, 99, true)
 			RETURNING id`,
-			"RUSAK-"+tag, "Rusak Ringan "+tag,
+			"RUSAK_"+strings.ToUpper(tag), "Rusak Ringan "+tag,
 		).Scan(&id)
 	}); err != nil {
 		t.Fatalf("seedOtherCondition: %v", err)
