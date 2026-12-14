@@ -951,8 +951,7 @@ func lockAssetMeterTx(ctx context.Context, tx db.Tx, meterID, assetID uuid.UUID)
 	if err := tx.QueryRow(ctx, `
 		SELECT asset_id, name, unit
 		  FROM public.asset_meters
-		 WHERE id = $1
-		   FOR SHARE`, meterID).Scan(&meterAssetID, &name, &unit); err != nil {
+		 WHERE id = $1`, meterID).Scan(&meterAssetID, &name, &unit); err != nil {
 		if errors.Is(err, db.ErrNoRows) {
 			return "", "", "", fieldErr("meter_id", "not_found")
 		}
