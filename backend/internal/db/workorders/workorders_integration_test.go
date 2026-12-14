@@ -276,7 +276,8 @@ func seedFixture(t *testing.T, tid tenant.ID) fixture {
 			return err
 		}
 		if err := tx.QueryRow(t.Context(),
-			`SELECT id FROM public.asset_conditions WHERE code = 'BAIK'`).Scan(&f.condBaikID); err != nil {
+			`SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'BAIK'`,
+		).Scan(&f.condBaikID); err != nil {
 			return err
 		}
 		return nil
@@ -1100,7 +1101,7 @@ func TestWorkOrderExecution(t *testing.T) {
 			return err
 		}
 		if err := tx.QueryRow(ctx,
-			`SELECT id FROM public.asset_conditions WHERE code = 'RUSAK_RINGAN'`,
+			`SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'RUSAK_RINGAN'`,
 		).Scan(&condRusakID); err != nil {
 			return err
 		}
