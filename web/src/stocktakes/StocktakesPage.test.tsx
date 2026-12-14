@@ -6,7 +6,14 @@ import { ToastProvider } from '@/components/ui/toast'
 import { PermContext, type PermState } from '@/shell/permState'
 import { RouterProvider } from '@/shell/router'
 
-import type { CountItem, StocktakeDetail } from './api'
+import type {
+  CountItem,
+  FindingType,
+  ProposedAction,
+  ReconciliationItem,
+  ReconciliationSummary,
+  StocktakeDetail,
+} from './api'
 import { clearQueue } from './offlineQueue'
 import { StocktakeScanPage } from './StocktakeScanPage'
 import { StocktakesPage } from './StocktakesPage'
@@ -109,6 +116,162 @@ const sampleCounts: CountItem[] = [
   },
 ]
 
+const sampleReconciliations: ReconciliationItem[] = [
+  {
+    id: 'rec-matched',
+    stocktake_id: 'st-2',
+    asset_id: 'ast-1',
+    asset_code: 'AST-0001',
+    asset_name: 'Pompa Utama',
+    asset_status: 'AKTIF',
+    count_id: 'cnt-1',
+    scanned_code: 'AST-0001',
+    finding_type: 'SESUAI',
+    expected_location_id: 'loc-1',
+    expected_location_name: 'Gudang 1',
+    observed_location_id: 'loc-1',
+    observed_location_name: 'Gudang 1',
+    expected_condition_id: 'cond-1',
+    expected_condition_code: 'BAIK',
+    expected_condition_name: 'Baik',
+    observed_condition_id: 'cond-1',
+    observed_condition_code: 'BAIK',
+    observed_condition_name: 'Baik',
+    proposed_action: 'NONE',
+    proposed_payload: {},
+    resolution_notes: '',
+    applied_at: null,
+    applied_result: null,
+    created_at: '2026-06-03T10:00:00Z',
+    updated_at: '2026-06-03T10:00:00Z',
+  },
+  {
+    id: 'rec-moved',
+    stocktake_id: 'st-2',
+    asset_id: 'ast-2',
+    asset_code: 'AST-0002',
+    asset_name: 'Kompresor Cadangan',
+    asset_status: 'AKTIF',
+    count_id: 'cnt-2',
+    scanned_code: 'AST-0002',
+    finding_type: 'PINDAH_LOKASI',
+    expected_location_id: 'loc-1',
+    expected_location_name: 'Gudang 1',
+    observed_location_id: 'loc-2',
+    observed_location_name: 'Gudang 2',
+    expected_condition_id: null,
+    expected_condition_code: '',
+    expected_condition_name: '',
+    observed_condition_id: null,
+    observed_condition_code: '',
+    observed_condition_name: '',
+    proposed_action: 'MOVE_LOCATION',
+    proposed_payload: {},
+    resolution_notes: '',
+    applied_at: null,
+    applied_result: null,
+    created_at: '2026-06-03T10:00:00Z',
+    updated_at: '2026-06-03T10:00:00Z',
+  },
+  {
+    id: 'rec-missing',
+    stocktake_id: 'st-2',
+    asset_id: 'ast-3',
+    asset_code: 'AST-0003',
+    asset_name: 'Bor Listrik',
+    asset_status: 'AKTIF',
+    count_id: null,
+    scanned_code: '',
+    finding_type: 'TIDAK_DITEMUKAN',
+    expected_location_id: 'loc-1',
+    expected_location_name: 'Gudang 1',
+    observed_location_id: null,
+    observed_location_name: '',
+    expected_condition_id: null,
+    expected_condition_code: '',
+    expected_condition_name: '',
+    observed_condition_id: null,
+    observed_condition_code: '',
+    observed_condition_name: '',
+    proposed_action: 'MARK_LOST',
+    proposed_payload: {},
+    resolution_notes: '',
+    applied_at: null,
+    applied_result: null,
+    created_at: '2026-06-03T10:00:00Z',
+    updated_at: '2026-06-03T10:00:00Z',
+  },
+  {
+    id: 'rec-unreg',
+    stocktake_id: 'st-2',
+    asset_id: null,
+    asset_code: '',
+    asset_name: '',
+    asset_status: '',
+    count_id: 'cnt-3',
+    scanned_code: 'UNREG-99',
+    finding_type: 'TIDAK_TERDAFTAR',
+    expected_location_id: null,
+    expected_location_name: '',
+    observed_location_id: 'loc-1',
+    observed_location_name: 'Gudang 1',
+    expected_condition_id: null,
+    expected_condition_code: '',
+    expected_condition_name: '',
+    observed_condition_id: null,
+    observed_condition_code: '',
+    observed_condition_name: '',
+    proposed_action: 'IGNORE',
+    proposed_payload: {},
+    resolution_notes: '',
+    applied_at: null,
+    applied_result: null,
+    created_at: '2026-06-03T10:00:00Z',
+    updated_at: '2026-06-03T10:00:00Z',
+  },
+  {
+    id: 'rec-cond',
+    stocktake_id: 'st-2',
+    asset_id: 'ast-4',
+    asset_code: 'AST-0004',
+    asset_name: 'Panel Kontrol',
+    asset_status: 'AKTIF',
+    count_id: 'cnt-4',
+    scanned_code: 'AST-0004',
+    finding_type: 'KONDISI_BERBEDA',
+    expected_location_id: 'loc-1',
+    expected_location_name: 'Gudang 1',
+    observed_location_id: 'loc-1',
+    observed_location_name: 'Gudang 1',
+    expected_condition_id: 'cond-1',
+    expected_condition_code: 'BAIK',
+    expected_condition_name: 'Baik',
+    observed_condition_id: 'cond-2',
+    observed_condition_code: 'RUSAK_RINGAN',
+    observed_condition_name: 'Rusak Ringan',
+    proposed_action: 'UPDATE_CONDITION',
+    proposed_payload: {},
+    resolution_notes: '',
+    applied_at: null,
+    applied_result: null,
+    created_at: '2026-06-03T10:00:00Z',
+    updated_at: '2026-06-03T10:00:00Z',
+  },
+]
+
+function computeSummary(items: ReconciliationItem[]): ReconciliationSummary {
+  const count = (ft: FindingType) => items.filter((i) => i.finding_type === ft).length
+  return {
+    total_matched: count('SESUAI'),
+    total_moved: count('PINDAH_LOKASI'),
+    total_missing: count('TIDAK_DITEMUKAN'),
+    total_unregistered: count('TIDAK_TERDAFTAR'),
+    total_condition_diff: count('KONDISI_BERBEDA'),
+    total_actionable: items.filter((i) => i.proposed_action !== 'NONE' && i.proposed_action !== 'IGNORE')
+      .length,
+  }
+}
+
 interface RecordedCall {
   method: string
   url: string
@@ -117,6 +280,7 @@ interface RecordedCall {
 
 let calls: RecordedCall[]
 let store: Map<string, StocktakeDetail>
+let reconciliations: ReconciliationItem[]
 
 function renderStocktakesPage(permList?: string[]) {
   const perms: PermState = {
@@ -160,6 +324,7 @@ beforeEach(async () => {
     [draftSession.id, structuredClone(draftSession)],
     [runningSession.id, structuredClone(runningSession)],
   ])
+  reconciliations = structuredClone(sampleReconciliations)
 
   vi.stubGlobal(
     'fetch',
@@ -237,6 +402,76 @@ beforeEach(async () => {
         updated.status = 'BERJALAN'
         updated.version += 1
         updated.started_at = '2026-06-03T08:00:00Z'
+        store.set(updated.id, updated)
+        return new Response(JSON.stringify(updated), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+
+      const reconcileMatch = /^\/api\/v1\/stocktakes\/([^/]+)\/reconcile$/.exec(path)
+      if (method === 'POST' && reconcileMatch) {
+        const current = store.get(reconcileMatch[1])
+        if (!current) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+        const updated = structuredClone(current)
+        updated.status = 'REKONSILIASI'
+        updated.version += 1
+        updated.reconciliation_started_at = '2026-06-03T10:00:00Z'
+        store.set(updated.id, updated)
+        return new Response(JSON.stringify(updated), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+
+      const listRecMatch = /^\/api\/v1\/stocktakes\/([^/]+)\/reconciliations$/.exec(path)
+      if (method === 'GET' && listRecMatch) {
+        const ftParam = parsedUrl.searchParams.get('finding_type')
+        const filtered = ftParam
+          ? reconciliations.filter((r) => r.finding_type === ftParam)
+          : reconciliations
+        return new Response(
+          JSON.stringify({
+            items: filtered,
+            total: filtered.length,
+            summary: computeSummary(reconciliations),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+
+      const patchRecMatch = /^\/api\/v1\/stocktakes\/([^/]+)\/reconciliations\/([^/]+)$/.exec(path)
+      if (method === 'PATCH' && patchRecMatch) {
+        const recId = patchRecMatch[2]
+        const body = parsedBody as {
+          proposed_action: ProposedAction
+          resolution_notes?: string
+          proposed_payload?: Record<string, unknown>
+        }
+        const idx = reconciliations.findIndex((r) => r.id === recId)
+        if (idx === -1) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+        const updated: ReconciliationItem = {
+          ...reconciliations[idx],
+          proposed_action: body.proposed_action,
+          resolution_notes: body.resolution_notes ?? '',
+          proposed_payload: body.proposed_payload ?? {},
+          updated_at: '2026-06-03T10:15:00Z',
+        }
+        reconciliations[idx] = updated
+        return new Response(JSON.stringify(updated), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+
+      const submitApprovalMatch = /^\/api\/v1\/stocktakes\/([^/]+)\/submit-approval$/.exec(path)
+      if (method === 'POST' && submitApprovalMatch) {
+        const current = store.get(submitApprovalMatch[1])
+        if (!current) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+        const updated = structuredClone(current)
+        updated.status = 'MENUNGGU_APPROVAL'
+        updated.version += 1
+        updated.current_approval_request_id = 'apr-1'
         store.set(updated.id, updated)
         return new Response(JSON.stringify(updated), {
           status: 200,
@@ -421,5 +656,88 @@ describe('StocktakesPage & StocktakeScanPage', () => {
       expect(screen.getByTestId('scan-queue-badge')).toHaveTextContent('0 antrean')
     })
     expect(screen.getByTestId('scan-recent-list')).toHaveTextContent('Pompa Utama')
+  })
+
+  it('reconciles a BERJALAN session, updates a proposal, and submits for approval', async () => {
+    const user = userEvent.setup()
+    renderStocktakesPage()
+
+    expect(await screen.findByText('SO-2026-002')).toBeInTheDocument()
+
+    // Open detail modal for BERJALAN session
+    await user.click(screen.getByRole('button', { name: 'Detail SO-2026-002' }))
+    const dialog = await screen.findByRole('dialog')
+    const reconcileBtn = await within(dialog).findByRole('button', { name: /Mulai Rekonsiliasi/i })
+
+    // 1. Start reconciliation (BERJALAN -> REKONSILIASI)
+    await user.click(reconcileBtn)
+
+    await waitFor(() => {
+      const recCall = calls.find(
+        (c) => c.method === 'POST' && c.url === '/api/v1/stocktakes/st-2/reconcile',
+      )
+      expect(recCall).toBeDefined()
+      expect(recCall?.body).toMatchObject({ version: 2 })
+    })
+
+    // ADR-0012 banner and all 5 finding summary pills appear
+    expect(await within(dialog).findByTestId('reconciliation-adr-notice')).toHaveTextContent(
+      /setelah approval disetujui/i,
+    )
+    expect(within(dialog).getByTestId('finding-filter-SESUAI')).toHaveTextContent('Sesuai')
+    expect(within(dialog).getByTestId('finding-filter-PINDAH_LOKASI')).toHaveTextContent(
+      'Pindah Lokasi',
+    )
+    expect(within(dialog).getByTestId('finding-filter-TIDAK_DITEMUKAN')).toHaveTextContent(
+      'Tidak Ditemukan',
+    )
+    expect(within(dialog).getByTestId('finding-filter-TIDAK_TERDAFTAR')).toHaveTextContent(
+      'Tidak Terdaftar',
+    )
+    expect(within(dialog).getByTestId('finding-filter-KONDISI_BERBEDA')).toHaveTextContent(
+      'Kondisi Berbeda',
+    )
+
+    // 2. Edit proposal on KONDISI_BERBEDA -> CREATE_DAMAGE_REPORT
+    const condRow = await within(dialog).findByTestId('reconciliation-item-rec-cond')
+    await user.click(within(condRow).getByRole('button', { name: /Ubah Usulan/i }))
+
+    const editor = await within(condRow).findByTestId('reconciliation-editor-rec-cond')
+    await user.click(within(editor).getByLabelText(/Usulan tindakan/i))
+    await user.click(await screen.findByRole('option', { name: 'Buat laporan kerusakan' }))
+
+    await user.type(
+      within(editor).getByLabelText(/Catatan Penyelesaian/i),
+      'Perlu perbaikan teknisi',
+    )
+    await user.click(within(editor).getByRole('button', { name: /Simpan Usulan/i }))
+
+    await waitFor(() => {
+      const patchCall = calls.find(
+        (c) => c.method === 'PATCH' && c.url === '/api/v1/stocktakes/st-2/reconciliations/rec-cond',
+      )
+      expect(patchCall).toBeDefined()
+      expect(patchCall?.body).toMatchObject({
+        proposed_action: 'CREATE_DAMAGE_REPORT',
+        resolution_notes: 'Perlu perbaikan teknisi',
+        proposed_payload: { urgency: 'MEDIUM' },
+      })
+    })
+    expect(await screen.findByText(/Usulan rekonsiliasi disimpan/i)).toBeInTheDocument()
+
+    // 3. Submit for approval (REKONSILIASI -> MENUNGGU_APPROVAL)
+    await user.click(within(dialog).getByRole('button', { name: /Ajukan Approval/i }))
+
+    await waitFor(() => {
+      const submitCall = calls.find(
+        (c) => c.method === 'POST' && c.url === '/api/v1/stocktakes/st-2/submit-approval',
+      )
+      expect(submitCall).toBeDefined()
+      expect(submitCall?.body).toMatchObject({ version: 3 })
+    })
+
+    expect(
+      await within(dialog).findByRole('link', { name: /Lihat di Kotak Approval/i }),
+    ).toHaveAttribute('href', '/approval')
   })
 })

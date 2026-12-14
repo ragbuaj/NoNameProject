@@ -236,3 +236,132 @@ func TestBatchCountsInputValidate(t *testing.T) {
 		}
 	})
 }
+
+func TestAllowedActionsForFinding(t *testing.T) {
+	cases := []struct {
+		finding stocktakes.FindingType
+		allowed []stocktakes.ProposedAction
+		denied  []stocktakes.ProposedAction
+	}{
+		{
+			finding: stocktakes.FindingMatched,
+			allowed: []stocktakes.ProposedAction{stocktakes.ActionNone},
+			denied:  []stocktakes.ProposedAction{stocktakes.ActionMoveLocation, stocktakes.ActionMarkLost, stocktakes.ActionIgnore},
+		},
+		{
+			finding: stocktakes.FindingMoved,
+			allowed: []stocktakes.ProposedAction{stocktakes.ActionMoveLocation, stocktakes.ActionIgnore},
+			denied:  []stocktakes.ProposedAction{stocktakes.ActionMarkLost, stocktakes.ActionRegisterAsset},
+		},
+		{
+			finding: stocktakes.FindingMissing,
+			allowed: []stocktakes.ProposedAction{stocktakes.ActionMarkLost, stocktakes.ActionIgnore},
+			denied:  []stocktakes.ProposedAction{stocktakes.ActionMoveLocation, stocktakes.ActionUpdateCondition},
+		},
+		{
+			finding: stocktakes.FindingUnregistered,
+			allowed: []stocktakes.ProposedAction{stocktakes.ActionRegisterAsset, stocktakes.ActionIgnore},
+			denied:  []stocktakes.ProposedAction{stocktakes.ActionMoveLocation, stocktakes.ActionMarkLost},
+		},
+		{
+			finding: stocktakes.FindingConditionDiff,
+			allowed: []stocktakes.ProposedAction{stocktakes.ActionUpdateCondition, stocktakes.ActionCreateDamageReport, stocktakes.ActionIgnore},
+			denied:  []stocktakes.ProposedAction{stocktakes.ActionMarkLost, stocktakes.ActionRegisterAsset},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.finding), func(t *testing.T) {
+			got := stocktakes.AllowedActionsForFinding(tc.finding)
+			if len(got) != len(tc.allowed) {
+				t.Fatalf("AllowedActionsForFinding(%s) = %v, want %v", tc.finding, got, tc.allowed)
+			}
+			for _, a := range tc.allowed {
+				if !stocktakes.IsActionAllowed(tc.finding, a) {
+					t.Errorf("IsActionAllowed(%s, %s) = false, want true", tc.finding, a)
+				}
+			}
+			for _, a := range tc.denied {
+				if stocktakes.IsActionAllowed(tc.finding, a) {
+					t.Errorf("IsActionAllowed(%s, %s) = true, want false", tc.finding, a)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateReconciliationInputValidate(t *testing.T) {
+	validUUID := uuid.NewString()
+
+	t.Run("valid register asset payload", func(t *testing.T) {
+		in := stocktakes.UpdateReconciliationInput{
+			ProposedAction:  stocktakes.ActionRegisterAsset,
+			ResolutionNotes: "  Ditemukan di ruang genset  ",
+			ProposedPayload: map[string]any{
+				"name":          "Pompa Baru",
+				"category_id":   validUUID,
+				"department_id": validUUID,
+				"location_id":   validUUID,
+			},
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatalf("Validate() unexpected error: %v", err)
+		}
+		if in.ResolutionNotes != "Ditemukan di ruang genset" {
+			t.Fatalf("ResolutionNotes = %q, want trimmed", in.ResolutionNotes)
+		}
+	})
+
+	t.Run("invalid uuid in register asset payload", func(t *testing.T) {
+		in := stocktakes.UpdateReconciliationInput{
+			ProposedAction: stocktakes.ActionRegisterAsset,
+			ProposedPayload: map[string]any{
+				"category_id": "not-a-uuid",
+			},
+		}
+		err := in.Validate()
+		var ve *stocktakes.ValidationError
+		if !errors.As(err, &ve) || ve.Fields["proposed_payload.category_id"] != "invalid" {
+			t.Fatalf("err = %v, want proposed_payload.category_id=invalid", err)
+		}
+	})
+
+	t.Run("damage report accepts Indonesian and English urgency", func(t *testing.T) {
+		for _, u := range []string{"RENDAH", "NORMAL", "TINGGI", "KRITIS", "LOW", "MEDIUM", "HIGH", "CRITICAL"} {
+			in := stocktakes.UpdateReconciliationInput{
+				ProposedAction:  stocktakes.ActionCreateDamageReport,
+				ProposedPayload: map[string]any{"urgency": u},
+			}
+			if err := in.Validate(); err != nil {
+				t.Fatalf("urgency %q unexpected error: %v", u, err)
+			}
+		}
+	})
+
+	t.Run("damage report rejects invalid urgency", func(t *testing.T) {
+		in := stocktakes.UpdateReconciliationInput{
+			ProposedAction:  stocktakes.ActionCreateDamageReport,
+			ProposedPayload: map[string]any{"urgency": "DARURAT"},
+		}
+		err := in.Validate()
+		var ve *stocktakes.ValidationError
+		if !errors.As(err, &ve) || ve.Fields["proposed_payload.urgency"] != "invalid" {
+			t.Fatalf("err = %v, want proposed_payload.urgency=invalid", err)
+		}
+	})
+
+	t.Run("invalid action and overly long notes", func(t *testing.T) {
+		in := stocktakes.UpdateReconciliationInput{
+			ProposedAction:  "UNKNOWN",
+			ResolutionNotes: strings.Repeat("x", 1001),
+		}
+		err := in.Validate()
+		var ve *stocktakes.ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("err = %v, want ValidationError", err)
+		}
+		if ve.Fields["proposed_action"] != "invalid" || ve.Fields["resolution_notes"] != "too_long" {
+			t.Fatalf("fields = %v, want proposed_action=invalid & resolution_notes=too_long", ve.Fields)
+		}
+	})
+}

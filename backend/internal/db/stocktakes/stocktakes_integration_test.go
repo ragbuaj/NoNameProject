@@ -17,6 +17,8 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/config"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/stocktakes"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
@@ -96,10 +98,12 @@ func cleanup() {
 			}
 		}
 		for _, table := range []string{
-			"stocktake_counts", "stocktake_assignees", "stocktakes",
+			"stocktake_reconciliations", "stocktake_counts", "stocktake_assignees", "stocktakes",
+			"work_request_photos", "work_requests",
 			"approval_actions", "approval_request_steps", "approval_requests",
 			"approval_delegations", "approval_rule_steps", "approval_rules",
 			"asset_events", "assets",
+			"asset_code_counters", "asset_code_formats",
 			"asset_categories", "locations", "asset_conditions",
 			"user_role_assignments", "role_permissions", "roles",
 			"employees", "users", "departments", "sites", "companies",
@@ -284,7 +288,7 @@ func siteGrants(perm authz.Permission, companyID, siteID uuid.UUID) authz.Grants
 func TestStocktakeLifecycleAndIdempotentBatchSync(t *testing.T) {
 	ctx := tenant.WithID(t.Context(), tenantA)
 	f := seedFixture(t, tenantA)
-	store := stocktakes.NewStore(appDB)
+	store := stocktakes.NewStore(appDB, approvals.NewStore(appDB, nil))
 
 	site1Scope := siteGrants(authz.StocktakeManage, f.companyID, f.site1ID).Filter(authz.StocktakeManage, stocktakes.Data("st"))
 	site2Scope := siteGrants(authz.StocktakeManage, f.companyID, f.site2ID).Filter(authz.StocktakeManage, stocktakes.Data("st"))
@@ -487,5 +491,405 @@ func TestStocktakeLifecycleAndIdempotentBatchSync(t *testing.T) {
 	}
 	if cancelled.Status != stocktakes.StatusDibatalkan {
 		t.Fatalf("cancelled.Status = %s, want DIBATALKAN", cancelled.Status)
+	}
+}
+
+func TestStocktakeReconciliationAndApprovalLifecycle(t *testing.T) {
+	ctx := tenant.WithID(t.Context(), tenantA)
+	f := seedFixture(t, tenantA)
+
+	// Seed additional assets (total 4 expected in locParentID subtree + cat1ID),
+	// a second condition, an approver user, and an active STOCKTAKE_ADJUSTMENT rule.
+	var (
+		condDamagedID uuid.UUID
+		assetMissing  uuid.UUID
+		assetCondDiff uuid.UUID
+		approverID    uuid.UUID
+	)
+	tag := uuid.NewString()[:8]
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		// Set initial condition BAIK on existing expected assets so condition comparison is deterministic.
+		if _, err := tx.Exec(ctx, `UPDATE public.assets SET condition_id = $1 WHERE id IN ($2, $3)`, f.condGoodID, f.assetQR, f.assetManual); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT id FROM public.asset_conditions
+			 WHERE tenant_id = public.current_tenant_id() AND code <> 'BAIK'
+			 LIMIT 1`).Scan(&condDamagedID); err != nil {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO public.asset_conditions (code, name)
+				VALUES ($1, 'Rusak Berat') RETURNING id`, "RB-"+tag).Scan(&condDamagedID); err != nil {
+				return err
+			}
+		}
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO public.assets (asset_code, name, category_id, company_id, site_id, location_id, department_id, status, condition_id)
+			VALUES ($1, 'Kompresor Hilang', $2, $3, $4, $5, $6, 'AKTIF', $7) RETURNING id`,
+			"GS-MISS-"+tag, f.cat1ID, f.companyID, f.site1ID, f.locParentID, f.dept1ID, f.condGoodID).Scan(&assetMissing); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO public.assets (asset_code, name, category_id, company_id, site_id, location_id, department_id, status, condition_id)
+			VALUES ($1, 'Blower Rusak', $2, $3, $4, $5, $6, 'AKTIF', $7) RETURNING id`,
+			"GS-COND-"+tag, f.cat1ID, f.companyID, f.site1ID, f.locParentID, f.dept1ID, f.condGoodID).Scan(&assetCondDiff); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO public.users (idp_issuer, idp_subject, email, display_name, status)
+			VALUES ('http://itest', $1, $2, 'Approver Opname', 'active') RETURNING id`,
+			"apr-"+tag, "apr-"+tag+"@example.test").Scan(&approverID); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed reconciliation extras: %v", err)
+	}
+
+	appStore := approvals.NewStore(appDB, nil)
+	store := stocktakes.NewStore(appDB, appStore)
+	store.RegisterApprovalHook()
+
+	// Create an active STOCKTAKE_ADJUSTMENT approval rule targeting approverID.
+	if _, err := appStore.CreateRule(ctx, f.managerID, approvals.RuleInput{
+		Name:          "Stocktake Adjustment " + tag,
+		DocumentType:  approvals.DocStocktakeAdjustment,
+		SiteID:        &f.site1ID,
+		PriorityOrder: 10,
+		IsActive:      true,
+		Steps: []approvals.RuleStepInput{{
+			StepNo:         1,
+			ApproverType:   approvals.ApproverUser,
+			UserID:         &approverID,
+			EscalationType: approvals.EscalateTenantAdmin,
+		}},
+	}); err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	site1Scope := siteGrants(authz.StocktakeManage, f.companyID, f.site1ID).Filter(authz.StocktakeManage, stocktakes.Data("st"))
+
+	// 1. Create and Start stocktake (4 expected assets: assetQR, assetManual, assetMissing, assetCondDiff).
+	created, err := store.Create(ctx, site1Scope, f.managerID, stocktakes.CreateInput{
+		Title:           "Opname Rekonsiliasi " + tag,
+		SiteID:          f.site1ID,
+		LocationID:      &f.locParentID,
+		CategoryID:      &f.cat1ID,
+		PeriodStart:     "2026-12-01",
+		PeriodEnd:       "2026-12-20",
+		AssigneeUserIDs: []uuid.UUID{f.clerkID},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	started, err := store.Start(ctx, site1Scope, f.managerID, created.ID, created.Version)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if started.ExpectedCount != 4 {
+		t.Fatalf("ExpectedCount = %d, want 4", started.ExpectedCount)
+	}
+
+	// Snapshot versions of all 4 expected assets before counts/reconciliation/approval.
+	type assetSnap struct {
+		locationID  uuid.UUID
+		status      string
+		conditionID *uuid.UUID
+		version     int32
+	}
+	readAsset := func(assetID uuid.UUID) assetSnap {
+		t.Helper()
+		var s assetSnap
+		if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `
+				SELECT location_id, status, condition_id, version
+				  FROM public.assets
+				 WHERE tenant_id = public.current_tenant_id() AND id = $1`, assetID).Scan(
+				&s.locationID, &s.status, &s.conditionID, &s.version,
+			)
+		}); err != nil {
+			t.Fatalf("readAsset(%s): %v", assetID, err)
+		}
+		return s
+	}
+	snapQRBefore := readAsset(f.assetQR)
+	snapManualBefore := readAsset(f.assetManual)
+	snapMissingBefore := readAsset(assetMissing)
+	snapCondBefore := readAsset(assetCondDiff)
+
+	// 2. Record counts producing all 5 finding types:
+	//    - assetQR -> SESUAI (locParentID, condGoodID)
+	//    - assetManual (expected in locChildID) -> PINDAH_LOKASI (observed in locParentID)
+	//    - assetMissing -> TIDAK_DITEMUKAN (not scanned)
+	//    - assetCondDiff -> KONDISI_BERBEDA (observed condDamagedID at locParentID)
+	//    - UNREG-777 -> TIDAK_TERDAFTAR (observed in locChildID)
+	t0 := time.Now().UTC().Truncate(time.Second)
+	if _, err := store.RecordCountsBatch(ctx, site1Scope, f.clerkID, started.ID, stocktakes.BatchCountsInput{
+		Items: []stocktakes.BatchCountItemInput{
+			{
+				IdempotencyKey:      "rec-1",
+				ScannedCode:         f.assetQR.String(),
+				ObservedLocationID:  &f.locParentID,
+				ObservedConditionID: &f.condGoodID,
+				ScanMethod:          stocktakes.ScanMethodQR,
+				ScannedAt:           t0,
+			},
+			{
+				IdempotencyKey:      "rec-2",
+				ScannedCode:         f.assetManualCd,
+				ObservedLocationID:  &f.locParentID,
+				ObservedConditionID: &f.condGoodID,
+				ScanMethod:          stocktakes.ScanMethodManual,
+				ScannedAt:           t0.Add(time.Second),
+			},
+			{
+				IdempotencyKey:      "rec-3",
+				ScannedCode:         assetCondDiff.String(),
+				ObservedLocationID:  &f.locParentID,
+				ObservedConditionID: &condDamagedID,
+				ScanMethod:          stocktakes.ScanMethodQR,
+				ScannedAt:           t0.Add(2 * time.Second),
+			},
+			{
+				IdempotencyKey:      "rec-4",
+				ScannedCode:         "UNREG-777-" + tag,
+				ObservedLocationID:  &f.locChildID,
+				ObservedConditionID: &f.condGoodID,
+				ScanMethod:          stocktakes.ScanMethodManual,
+				ScannedAt:           t0.Add(3 * time.Second),
+			},
+		},
+	}); err != nil {
+		t.Fatalf("RecordCountsBatch: %v", err)
+	}
+
+	// 3. Reconcile -> BERJALAN -> REKONSILIASI; public.assets must remain untouched!
+	reconciled, err := store.Reconcile(ctx, site1Scope, f.managerID, started.ID, started.Version)
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if reconciled.Status != stocktakes.StatusRekonsiliasi || reconciled.ReconciliationStartedAt == nil {
+		t.Fatalf("reconciled = (status=%s, startedAt=%v), want (REKONSILIASI, non-nil)", reconciled.Status, reconciled.ReconciliationStartedAt)
+	}
+
+	listRes, err := store.ListReconciliations(ctx, site1Scope, reconciled.ID, stocktakes.ReconciliationListFilter{})
+	if err != nil {
+		t.Fatalf("ListReconciliations: %v", err)
+	}
+	if listRes.Summary.TotalMatched != 1 || listRes.Summary.TotalMoved != 1 ||
+		listRes.Summary.TotalMissing != 1 || listRes.Summary.TotalUnregistered != 1 ||
+		listRes.Summary.TotalConditionDiff != 1 || listRes.Summary.TotalActionable != 4 {
+		t.Fatalf("summary = %+v, want matched=1 moved=1 missing=1 unreg=1 condDiff=1 actionable=4", listRes.Summary)
+	}
+
+	assertAssetsUntouched := func(stage string) {
+		t.Helper()
+		if got := readAsset(f.assetQR); got.version != snapQRBefore.version {
+			t.Fatalf("%s: assetQR mutated: v%d -> v%d", stage, snapQRBefore.version, got.version)
+		}
+		if got := readAsset(f.assetManual); got.version != snapManualBefore.version {
+			t.Fatalf("%s: assetManual mutated: v%d -> v%d", stage, snapManualBefore.version, got.version)
+		}
+		if got := readAsset(assetMissing); got.version != snapMissingBefore.version {
+			t.Fatalf("%s: assetMissing mutated: v%d -> v%d", stage, snapMissingBefore.version, got.version)
+		}
+		if got := readAsset(assetCondDiff); got.version != snapCondBefore.version {
+			t.Fatalf("%s: assetCondDiff mutated: v%d -> v%d", stage, snapCondBefore.version, got.version)
+		}
+	}
+	assertAssetsUntouched("after Reconcile")
+
+	// Locate specific findings.
+	byFinding := map[stocktakes.FindingType]stocktakes.ReconciliationItem{}
+	for _, it := range listRes.Items {
+		byFinding[it.FindingType] = it
+	}
+
+	// SubmitApproval must fail with ValidationError before REGISTER_ASSET payload is configured.
+	if _, err := store.SubmitApproval(ctx, site1Scope, f.managerID, reconciled.ID, reconciled.Version); !errors.Is(err, stocktakes.ErrValidation) {
+		t.Fatalf("SubmitApproval without register payload err = %v, want ErrValidation", err)
+	}
+
+	// 4. UpdateReconciliation: configure REGISTER_ASSET payload & switch KONDISI_BERBEDA to CREATE_DAMAGE_REPORT.
+	if _, err := store.UpdateReconciliation(ctx, site1Scope, f.managerID, reconciled.ID, byFinding[stocktakes.FindingUnregistered].ID, stocktakes.UpdateReconciliationInput{
+		ProposedAction:  stocktakes.ActionRegisterAsset,
+		ResolutionNotes: "Daftarkan sebagai aset baru",
+		ProposedPayload: map[string]any{
+			"name":          "Motor Cadangan Baru " + tag,
+			"category_id":   f.cat1ID.String(),
+			"department_id": f.dept1ID.String(),
+			// Omit location_id to verify fallback to observed_location_id (locChildID).
+		},
+	}); err != nil {
+		t.Fatalf("UpdateReconciliation(REGISTER_ASSET): %v", err)
+	}
+
+	if _, err := store.UpdateReconciliation(ctx, site1Scope, f.managerID, reconciled.ID, byFinding[stocktakes.FindingConditionDiff].ID, stocktakes.UpdateReconciliationInput{
+		ProposedAction:  stocktakes.ActionCreateDamageReport,
+		ResolutionNotes: "Getaran berlebih pada blower",
+		ProposedPayload: map[string]any{
+			"title":   "Blower rusak ditemukan saat opname",
+			"urgency": "TINGGI",
+		},
+	}); err != nil {
+		t.Fatalf("UpdateReconciliation(CREATE_DAMAGE_REPORT): %v", err)
+	}
+
+	// Disallowed action on SESUAI must fail validation.
+	if _, err := store.UpdateReconciliation(ctx, site1Scope, f.managerID, reconciled.ID, byFinding[stocktakes.FindingMatched].ID, stocktakes.UpdateReconciliationInput{
+		ProposedAction: stocktakes.ActionMarkLost,
+	}); !errors.Is(err, stocktakes.ErrValidation) {
+		t.Fatalf("UpdateReconciliation(disallowed action) err = %v, want ErrValidation", err)
+	}
+
+	// 5. SubmitApproval -> MENUNGGU_APPROVAL; public.assets STILL untouched!
+	submitted, err := store.SubmitApproval(ctx, site1Scope, f.managerID, reconciled.ID, reconciled.Version)
+	if err != nil {
+		t.Fatalf("SubmitApproval #1: %v", err)
+	}
+	if submitted.Status != stocktakes.StatusMenungguApproval || submitted.CurrentApprovalRequestID == nil {
+		t.Fatalf("submitted = (status=%s, reqID=%v), want (MENUNGGU_APPROVAL, non-nil)", submitted.Status, submitted.CurrentApprovalRequestID)
+	}
+	assertAssetsUntouched("while MENUNGGU_APPROVAL")
+
+	// 6. Reject -> returns to REKONSILIASI; public.assets STILL untouched!
+	req1, err := appStore.GetRequest(ctx, approverID, *submitted.CurrentApprovalRequestID, true)
+	if err != nil {
+		t.Fatalf("GetRequest #1: %v", err)
+	}
+	if _, err := appStore.Reject(ctx, approverID, req1.ID, req1.Version, "Periksa ulang lokasi aset"); err != nil {
+		t.Fatalf("Reject: %v", err)
+	}
+	afterReject, err := store.Get(ctx, site1Scope, reconciled.ID)
+	if err != nil {
+		t.Fatalf("Get after reject: %v", err)
+	}
+	if afterReject.Status != stocktakes.StatusRekonsiliasi || afterReject.CurrentApprovalRequestID != nil {
+		t.Fatalf("afterReject = (status=%s, reqID=%v), want (REKONSILIASI, nil)", afterReject.Status, afterReject.CurrentApprovalRequestID)
+	}
+	assertAssetsUntouched("after Reject")
+
+	// 7. Re-submit -> Approve -> SELESAI + all adjustments applied atomically!
+	submitted2, err := store.SubmitApproval(ctx, site1Scope, f.managerID, afterReject.ID, afterReject.Version)
+	if err != nil {
+		t.Fatalf("SubmitApproval #2: %v", err)
+	}
+	req2, err := appStore.GetRequest(ctx, approverID, *submitted2.CurrentApprovalRequestID, true)
+	if err != nil {
+		t.Fatalf("GetRequest #2: %v", err)
+	}
+	if _, err := appStore.Approve(ctx, approverID, req2.ID, req2.Version, "Disetujui untuk penyesuaian aset"); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+
+	finalDetail, err := store.Get(ctx, site1Scope, reconciled.ID)
+	if err != nil {
+		t.Fatalf("Get final: %v", err)
+	}
+	if finalDetail.Status != stocktakes.StatusSelesai || finalDetail.CompletedAt == nil {
+		t.Fatalf("finalDetail = (status=%s, completedAt=%v), want (SELESAI, non-nil)", finalDetail.Status, finalDetail.CompletedAt)
+	}
+
+	// Verify moved asset: location_id updated to locParentID + MOVED event.
+	movedSnap := readAsset(f.assetManual)
+	if movedSnap.locationID != f.locParentID {
+		t.Fatalf("moved asset location_id = %s, want %s", movedSnap.locationID, f.locParentID)
+	}
+
+	// Verify missing asset: status == HILANG + STATUS_CHANGED event.
+	missingSnap := readAsset(assetMissing)
+	if missingSnap.status != assets.StatusLost {
+		t.Fatalf("missing asset status = %s, want HILANG", missingSnap.status)
+	}
+
+	// Verify condition-diff asset: condition_id == condDamagedID + CONDITION_CHANGED + work_requests row.
+	condSnap := readAsset(assetCondDiff)
+	if condSnap.conditionID == nil || *condSnap.conditionID != condDamagedID {
+		t.Fatalf("condDiff asset condition_id = %v, want %s", condSnap.conditionID, condDamagedID)
+	}
+
+	// Verify applied_at, applied_result, newly registered asset, work request, and asset_events.
+	finalRecs, err := store.ListReconciliations(ctx, site1Scope, reconciled.ID, stocktakes.ReconciliationListFilter{})
+	if err != nil {
+		t.Fatalf("ListReconciliations final: %v", err)
+	}
+	var newAssetID uuid.UUID
+	for _, it := range finalRecs.Items {
+		if it.FindingType == stocktakes.FindingMatched {
+			if it.AppliedAt != nil {
+				t.Fatalf("matched item should not have AppliedAt set")
+			}
+			continue
+		}
+		if it.AppliedAt == nil || len(it.AppliedResult) == 0 {
+			t.Fatalf("finding %s missing AppliedAt/AppliedResult: %+v", it.FindingType, it)
+		}
+		if it.FindingType == stocktakes.FindingUnregistered {
+			rawID, _ := it.AppliedResult["asset_id"].(string)
+			parsed, err := uuid.Parse(rawID)
+			if err != nil {
+				t.Fatalf("invalid registered asset_id %q: %v", rawID, err)
+			}
+			newAssetID = parsed
+		}
+	}
+	if newAssetID == uuid.Nil {
+		t.Fatalf("expected newly registered asset_id in AppliedResult")
+	}
+
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		checkEvent := func(assetID uuid.UUID, evType string) error {
+			var count int
+			if err := tx.QueryRow(ctx, `
+				SELECT count(*) FROM public.asset_events
+				 WHERE tenant_id = public.current_tenant_id() AND asset_id = $1 AND type = $2`,
+				assetID, evType).Scan(&count); err != nil {
+				return err
+			}
+			if count == 0 {
+				return fmt.Errorf("expected %s event for asset %s", evType, assetID)
+			}
+			return nil
+		}
+		if err := checkEvent(f.assetManual, assets.EventMoved); err != nil {
+			return err
+		}
+		if err := checkEvent(assetMissing, assets.EventStatusChanged); err != nil {
+			return err
+		}
+		if err := checkEvent(assetCondDiff, assets.EventConditionChanged); err != nil {
+			return err
+		}
+		if err := checkEvent(assetCondDiff, "DAMAGE_REPORTED"); err != nil {
+			return err
+		}
+		if err := checkEvent(newAssetID, assets.EventCreated); err != nil {
+			return err
+		}
+
+		// Check work_requests row for assetCondDiff.
+		var wrUrgency string
+		if err := tx.QueryRow(ctx, `
+			SELECT urgency FROM public.work_requests
+			 WHERE tenant_id = public.current_tenant_id() AND asset_id = $1`, assetCondDiff).Scan(&wrUrgency); err != nil {
+			return fmt.Errorf("work_requests row missing: %w", err)
+		}
+		if wrUrgency != "HIGH" {
+			return fmt.Errorf("work_request urgency = %s, want HIGH", wrUrgency)
+		}
+
+		// Check newly registered asset location fallback to locChildID.
+		var regLocID uuid.UUID
+		var regStatus string
+		if err := tx.QueryRow(ctx, `
+			SELECT location_id, status FROM public.assets
+			 WHERE tenant_id = public.current_tenant_id() AND id = $1`, newAssetID).Scan(&regLocID, &regStatus); err != nil {
+			return fmt.Errorf("registered asset missing: %w", err)
+		}
+		if regLocID != f.locChildID || regStatus != assets.StatusActive {
+			return fmt.Errorf("registered asset = (loc=%s, status=%s), want (%s, AKTIF)", regLocID, regStatus, f.locChildID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("post-approval DB assertions: %v", err)
 	}
 }
