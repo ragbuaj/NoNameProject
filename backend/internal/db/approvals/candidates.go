@@ -33,7 +33,7 @@ func ResolveStepCandidates(ctx context.Context, tx db.Tx, doc DocumentContext, s
 		if step.RoleID == nil || step.SiteMode == nil {
 			return nil, nil, nil
 		}
-		targetSite, found, err := resolveSiteIDTx(ctx, tx, doc.SiteID, *step.SiteMode, step.ParentLevels, step.SpecificSiteID)
+		targetSite, found, err := resolveSiteIDTx(ctx, tx, doc.SiteID, doc.DestinationSiteID, *step.SiteMode, step.ParentLevels, step.SpecificSiteID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -60,6 +60,7 @@ func resolveSiteIDTx(
 	ctx context.Context,
 	tx db.Tx,
 	docSiteID uuid.UUID,
+	destinationSiteID *uuid.UUID,
 	mode SiteMode,
 	parentLevels *int32,
 	specificSiteID *uuid.UUID,
@@ -67,6 +68,11 @@ func resolveSiteIDTx(
 	switch mode {
 	case SiteModeDocument:
 		return docSiteID, true, nil
+	case SiteModeDestination:
+		if destinationSiteID == nil || *destinationSiteID == uuid.Nil {
+			return uuid.Nil, false, nil
+		}
+		return *destinationSiteID, true, nil
 	case SiteModeSpecific:
 		if specificSiteID == nil || *specificSiteID == uuid.Nil {
 			return uuid.Nil, false, nil

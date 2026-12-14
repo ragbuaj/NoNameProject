@@ -250,28 +250,29 @@ type approvalActionJSON struct {
 }
 
 type approvalRequestJSON struct {
-	ID              uuid.UUID                 `json:"id"`
-	DocumentType    approvals.DocumentType    `json:"document_type"`
-	DocumentID      uuid.UUID                 `json:"document_id"`
-	DocumentRef     string                    `json:"document_ref"`
-	Round           int32                     `json:"round"`
-	RuleID          *uuid.UUID                `json:"rule_id"`
-	RuleName        string                    `json:"rule_name"`
-	CompanyID       uuid.UUID                 `json:"company_id"`
-	SiteID          uuid.UUID                 `json:"site_id"`
-	DepartmentID    *uuid.UUID                `json:"department_id"`
-	CategoryID      *uuid.UUID                `json:"category_id"`
-	Cost            *string                   `json:"cost"`
-	Priority        *approvals.Priority       `json:"priority"`
-	RequesterUserID uuid.UUID                 `json:"requester_user_id"`
-	Status          approvals.RequestStatus   `json:"status"`
-	CurrentStepNo   int32                     `json:"current_step_no"`
-	TotalSteps      int32                     `json:"total_steps"`
-	Version         int32                     `json:"version"`
-	SubmittedAt     time.Time                 `json:"submitted_at"`
-	DecidedAt       *time.Time                `json:"decided_at"`
-	Steps           []approvalRequestStepJSON `json:"steps"`
-	Actions         []approvalActionJSON      `json:"actions"`
+	ID                uuid.UUID                 `json:"id"`
+	DocumentType      approvals.DocumentType    `json:"document_type"`
+	DocumentID        uuid.UUID                 `json:"document_id"`
+	DocumentRef       string                    `json:"document_ref"`
+	Round             int32                     `json:"round"`
+	RuleID            *uuid.UUID                `json:"rule_id"`
+	RuleName          string                    `json:"rule_name"`
+	CompanyID         uuid.UUID                 `json:"company_id"`
+	SiteID            uuid.UUID                 `json:"site_id"`
+	DestinationSiteID *uuid.UUID                `json:"destination_site_id"`
+	DepartmentID      *uuid.UUID                `json:"department_id"`
+	CategoryID        *uuid.UUID                `json:"category_id"`
+	Cost              *string                   `json:"cost"`
+	Priority          *approvals.Priority       `json:"priority"`
+	RequesterUserID   uuid.UUID                 `json:"requester_user_id"`
+	Status            approvals.RequestStatus   `json:"status"`
+	CurrentStepNo     int32                     `json:"current_step_no"`
+	TotalSteps        int32                     `json:"total_steps"`
+	Version           int32                     `json:"version"`
+	SubmittedAt       time.Time                 `json:"submitted_at"`
+	DecidedAt         *time.Time                `json:"decided_at"`
+	Steps             []approvalRequestStepJSON `json:"steps"`
+	Actions           []approvalActionJSON      `json:"actions"`
 }
 
 func toApprovalRequestJSON(req approvals.Request) approvalRequestJSON {
@@ -312,28 +313,29 @@ func toApprovalRequestJSON(req approvals.Request) approvalRequestJSON {
 		})
 	}
 	return approvalRequestJSON{
-		ID:              req.ID,
-		DocumentType:    req.DocumentType,
-		DocumentID:      req.DocumentID,
-		DocumentRef:     req.DocumentRef,
-		Round:           req.Round,
-		RuleID:          req.RuleID,
-		RuleName:        req.RuleName,
-		CompanyID:       req.CompanyID,
-		SiteID:          req.SiteID,
-		DepartmentID:    req.DepartmentID,
-		CategoryID:      req.CategoryID,
-		Cost:            req.Cost,
-		Priority:        req.Priority,
-		RequesterUserID: req.RequesterUserID,
-		Status:          req.Status,
-		CurrentStepNo:   req.CurrentStepNo,
-		TotalSteps:      req.TotalSteps,
-		Version:         req.Version,
-		SubmittedAt:     req.SubmittedAt,
-		DecidedAt:       req.DecidedAt,
-		Steps:           steps,
-		Actions:         actions,
+		ID:                req.ID,
+		DocumentType:      req.DocumentType,
+		DocumentID:        req.DocumentID,
+		DocumentRef:       req.DocumentRef,
+		Round:             req.Round,
+		RuleID:            req.RuleID,
+		RuleName:          req.RuleName,
+		CompanyID:         req.CompanyID,
+		SiteID:            req.SiteID,
+		DestinationSiteID: req.DestinationSiteID,
+		DepartmentID:      req.DepartmentID,
+		CategoryID:        req.CategoryID,
+		Cost:              req.Cost,
+		Priority:          req.Priority,
+		RequesterUserID:   req.RequesterUserID,
+		Status:            req.Status,
+		CurrentStepNo:     req.CurrentStepNo,
+		TotalSteps:        req.TotalSteps,
+		Version:           req.Version,
+		SubmittedAt:       req.SubmittedAt,
+		DecidedAt:         req.DecidedAt,
+		Steps:             steps,
+		Actions:           actions,
 	}
 }
 

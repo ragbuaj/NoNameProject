@@ -9,6 +9,7 @@ import { jobtemplates } from './jobtemplates'
 import { master } from './master'
 import { pm } from './pm'
 import { shell } from './shell'
+import { transfers } from './transfers'
 import { workorders } from './workorders'
 import { workrequests } from './workrequests'
 
@@ -25,6 +26,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...approvals.id,
     ...jobtemplates.id,
     ...pm.id,
+    ...transfers.id,
     ...workorders.id,
     ...workrequests.id,
   },
@@ -36,6 +38,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...approvals.en,
     ...jobtemplates.en,
     ...pm.en,
+    ...transfers.en,
     ...workorders.en,
     ...workrequests.en,
   },

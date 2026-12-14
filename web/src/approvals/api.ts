@@ -6,7 +6,7 @@ import { ApiError, call, errorMessage } from '@/org/api'
 export type DocumentType = 'WORK_ORDER' | 'EMERGENCY_WO' | 'TRANSFER' | 'STOCKTAKE_ADJUSTMENT' | 'DISPOSAL'
 export type ApprovalPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 export type ApproverType = 'ROLE' | 'USER'
-export type SiteMode = 'DOCUMENT_SITE' | 'PARENT_SITE' | 'SPECIFIC_SITE'
+export type SiteMode = 'DOCUMENT_SITE' | 'DESTINATION_SITE' | 'PARENT_SITE' | 'SPECIFIC_SITE'
 export type EscalationType = 'NEXT_STEP' | 'ROLE' | 'USER' | 'TENANT_ADMIN'
 export type DelegationStatus = 'ACTIVE' | 'REVOKED'
 export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ESCALATED' | 'CANCELLED'
@@ -22,7 +22,7 @@ export const DOCUMENT_TYPES: readonly DocumentType[] = [
 ]
 
 export const APPROVAL_PRIORITIES: readonly ApprovalPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
-export const SITE_MODES: readonly SiteMode[] = ['DOCUMENT_SITE', 'PARENT_SITE', 'SPECIFIC_SITE']
+export const SITE_MODES: readonly SiteMode[] = ['DOCUMENT_SITE', 'DESTINATION_SITE', 'PARENT_SITE', 'SPECIFIC_SITE']
 export const ESCALATION_TYPES: readonly EscalationType[] = ['NEXT_STEP', 'ROLE', 'USER', 'TENANT_ADMIN']
 export const REQUEST_STATUSES: readonly RequestStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'ESCALATED', 'CANCELLED']
 
@@ -333,11 +333,13 @@ export function formatPriority(priority: ApprovalPriority, locale: Locale = 'id'
 export function formatSiteMode(mode: SiteMode, locale: Locale = 'id'): string {
   const idMap: Record<SiteMode, string> = {
     DOCUMENT_SITE: 'Site dokumen',
+    DESTINATION_SITE: 'Site tujuan',
     PARENT_SITE: 'Kantor induk (naik N tingkat)',
     SPECIFIC_SITE: 'Site tertentu',
   }
   const enMap: Record<SiteMode, string> = {
     DOCUMENT_SITE: 'Document site',
+    DESTINATION_SITE: 'Destination site',
     PARENT_SITE: 'Parent office (up N levels)',
     SPECIFIC_SITE: 'Specific site',
   }
