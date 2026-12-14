@@ -29,6 +29,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/meters"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/onboarding"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/pm"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
@@ -138,7 +139,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), pm.NewStore(database), files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

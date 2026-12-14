@@ -205,7 +205,7 @@ func serveJobTemplates(t *testing.T, g authz.Grants, jt *fakeJobTemplates, metho
 	)
 	h := NewRouter(fakePinger{}, authn, &fakeOrg{}, &fakeAccess{grants: g}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{},
 		&fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{},
-		&fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, jt, storage.NewMemory(), "https://app.test", quiet)
+		&fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, jt, &fakePM{}, storage.NewMemory(), "https://app.test", quiet)
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer x")
 	req.Header.Set("Content-Type", "application/json")
