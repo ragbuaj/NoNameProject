@@ -222,10 +222,10 @@ func seedFixture(t *testing.T, tid tenant.ID) fixture {
 			f.companyID, f.site2ID, f.dept2ID, "EMP2-"+tag).Scan(&f.emp2ID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT id FROM public.asset_conditions WHERE code = 'BAIK'`).Scan(&f.condBaikID); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'BAIK'`).Scan(&f.condBaikID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT id FROM public.asset_conditions WHERE code = 'RUSAK_RINGAN'`).Scan(&f.condRusakID); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'RUSAK_RINGAN'`).Scan(&f.condRusakID); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
