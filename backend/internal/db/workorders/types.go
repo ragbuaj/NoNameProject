@@ -158,6 +158,27 @@ func (a TimerAction) Valid() bool {
 	return a == TimerActionStart || a == TimerActionPause
 }
 
+// ToolStatus tracks the reservation and loan lifecycle of a tool line on a work order.
+type ToolStatus string
+
+const (
+	ToolStatusPlanned   ToolStatus = "RENCANA"
+	ToolStatusReserved  ToolStatus = "DIPESAN"
+	ToolStatusLoaned    ToolStatus = "DIPINJAM"
+	ToolStatusReturned  ToolStatus = "DIKEMBALIKAN"
+	ToolStatusCancelled ToolStatus = "DIBATALKAN"
+)
+
+// Valid reports whether s is a known tool status.
+func (s ToolStatus) Valid() bool {
+	switch s {
+	case ToolStatusPlanned, ToolStatusReserved, ToolStatusLoaned, ToolStatusReturned, ToolStatusCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 var allowedPhotoContentTypes = map[string][]string{
 	"image/jpeg": {".jpg", ".jpeg"},
 	"image/png":  {".png"},
@@ -277,16 +298,30 @@ type Part struct {
 	UpdatedAt              time.Time
 }
 
-// Tool is one planned tool or equipment line on a work order.
+// Tool is one planned, reserved, or loaned tool or equipment line on a work order.
 type Tool struct {
-	ID          uuid.UUID
-	WorkOrderID uuid.UUID
-	ToolName    string
-	ToolAssetID *uuid.UUID
-	PlannedQty  int32
-	Notes       string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                  uuid.UUID
+	WorkOrderID         uuid.UUID
+	ToolName            string
+	ToolAssetID         *uuid.UUID
+	ToolAssetCode       string
+	ToolAssetName       string
+	PlannedQty          int32
+	Status              ToolStatus
+	ReservedFrom        *time.Time
+	ReservedUntil       *time.Time
+	BorrowerEmployeeID  *uuid.UUID
+	BorrowerName        string
+	CheckedOutAt        *time.Time
+	CheckedOutBy        *uuid.UUID
+	ReturnedAt          *time.Time
+	ReturnedBy          *uuid.UUID
+	ReturnConditionID   *uuid.UUID
+	ReturnConditionName string
+	ReturnNotes         string
+	Notes               string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // Labor is one planned or actual labor allocation line on a work order.

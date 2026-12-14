@@ -1070,4 +1070,150 @@ describe('WorkOrdersPage', () => {
       })
     })
   })
+
+  it('renders Alat Dipinjam tab with KPIs, overdue badge, and return action', async () => {
+    handlers['GET /api/v1/work-orders/tools/loans'] = () => ({
+      status: 200,
+      body: {
+        summary: {
+          total_loaned: 2,
+          total_overdue: 1,
+          total_reserved: 3,
+        },
+        items: [
+          {
+            id: 'tl-loan-1',
+            work_order_id: 'wo-2',
+            work_order_no: 'WO-2026-0002',
+            work_order_title: 'Perbaikan kebocoran seal pompa',
+            work_order_status: 'DIKERJAKAN',
+            site_id: 'site-1',
+            site_name: 'Cabang Surabaya',
+            tool_name: 'Tang Ampere Fluke 376',
+            tool_asset_id: 'tool-ast-1',
+            tool_asset_code: 'AU-007',
+            tool_asset_name: 'Tang Ampere Fluke 376',
+            planned_qty: 1,
+            status: 'DIPINJAM',
+            reserved_from: '2026-05-01T01:00:00Z',
+            reserved_until: '2026-05-02T10:00:00Z',
+            borrower_employee_id: 'emp-1',
+            borrower_name: 'Hendra Wijaya',
+            notes: '',
+            is_overdue: true,
+          },
+        ],
+        total: 1,
+      },
+    })
+    handlers['GET /api/v1/asset-conditions'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'cond-good', code: 'BAIK', name: 'Baik', severity: 10, is_active: true, version: 1 }] },
+    })
+    handlers['POST /api/v1/work-orders/wo-2/tools/tl-loan-1/return'] = () => ({
+      status: 200,
+      body: {
+        tool: {
+          id: 'tl-loan-1',
+          tool_name: 'Tang Ampere Fluke 376',
+          tool_asset_id: 'tool-ast-1',
+          tool_asset_code: 'AU-007',
+          tool_asset_name: 'Tang Ampere Fluke 376',
+          planned_qty: 1,
+          status: 'DIKEMBALIKAN',
+          notes: '',
+        },
+        version: 5,
+      },
+    })
+
+    renderPage()
+    await screen.findByRole('button', { name: 'WO-2026-0001' })
+
+    await userEvent.click(screen.getByRole('tab', { name: /Alat Dipinjam/i }))
+
+    expect(await screen.findByText('Sedang Dipinjam')).toBeInTheDocument()
+    expect(screen.getByText('Terlambat Kembali')).toBeInTheDocument()
+    const loanTable = await screen.findByRole('table', { name: /Daftar peminjaman dan reservasi alat/i })
+    expect(within(loanTable).getByText('AU-007')).toBeInTheDocument()
+    expect(within(loanTable).getByText('Terlambat')).toBeInTheDocument()
+
+    // Click Kembalikan -> opens ReturnToolDialog -> confirm
+    await userEvent.click(within(loanTable).getByRole('button', { name: /Kembalikan/i }))
+    const returnDialog = await screen.findByRole('dialog', { name: /Kembalikan Alat Kerja/i })
+    await userEvent.click(within(returnDialog).getByRole('button', { name: /Konfirmasi Pengembalian/i }))
+
+    await waitFor(() => {
+      const returnCall = calls.find(
+        (c) => c.method === 'POST' && c.url === '/api/v1/work-orders/wo-2/tools/tl-loan-1/return',
+      )
+      expect(returnCall).toBeDefined()
+    })
+  })
+
+  it('supports checkout and return actions inside WorkOrderDetailModal', async () => {
+    const woWithReservedTool: WorkOrderDetail = {
+      ...inProgressWo,
+      tools: [
+        {
+          id: 'tl-res-1',
+          tool_name: 'Tang Ampere Fluke 376',
+          tool_asset_id: 'tool-ast-1',
+          tool_asset_code: 'AU-007',
+          tool_asset_name: 'Tang Ampere Fluke 376',
+          planned_qty: 1,
+          status: 'DIPESAN',
+          reserved_from: '2026-06-15T01:00:00Z',
+          reserved_until: '2026-06-15T10:00:00Z',
+          borrower_employee_id: 'emp-1',
+          borrower_name: 'Hendra Wijaya',
+          notes: 'Uji arus beban',
+        },
+      ],
+    }
+
+    handlers['GET /api/v1/work-orders/wo-2'] = () => ({ status: 200, body: woWithReservedTool })
+    handlers['GET /api/v1/asset-conditions'] = () => ({
+      status: 200,
+      body: { items: [{ id: 'cond-good', code: 'BAIK', name: 'Baik', severity: 10, is_active: true, version: 1 }] },
+    })
+    handlers['POST /api/v1/work-orders/wo-2/tools/tl-res-1/checkout'] = () => ({
+      status: 200,
+      body: {
+        tool: { ...woWithReservedTool.tools[0], status: 'DIPINJAM' },
+        version: 5,
+      },
+    })
+    handlers['POST /api/v1/work-orders/wo-2/tools/tl-res-1/return'] = () => ({
+      status: 200,
+      body: {
+        tool: {
+          ...woWithReservedTool.tools[0],
+          status: 'DIKEMBALIKAN',
+          return_condition_id: 'cond-good',
+          return_condition_name: 'Baik',
+        },
+        version: 6,
+      },
+    })
+
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'WO-2026-0002' }))
+    const detailDialog = await screen.findByRole('dialog', { name: /Detail Work Order/i })
+
+    await userEvent.click(within(detailDialog).getByRole('tab', { name: /Part & Alat/i }))
+    expect(within(detailDialog).getByText('Reservasi & Peminjaman Alat')).toBeInTheDocument()
+    expect(within(detailDialog).getByText('AU-007')).toBeInTheDocument()
+
+    // Checkout tool -> status transitions to Dipinjam
+    await userEvent.click(within(detailDialog).getByRole('button', { name: /Pinjamkan/i }))
+    expect(await within(detailDialog).findByText('Dipinjam')).toBeInTheDocument()
+
+    // Return tool -> opens ReturnToolDialog -> confirms -> status becomes Dikembalikan
+    await userEvent.click(within(detailDialog).getByRole('button', { name: /Kembalikan/i }))
+    const returnDialog = await screen.findByRole('dialog', { name: /Kembalikan Alat Kerja/i })
+    await userEvent.click(within(returnDialog).getByRole('button', { name: /Konfirmasi Pengembalian/i }))
+
+    expect(await within(detailDialog).findByText('Dikembalikan')).toBeInTheDocument()
+  })
 })

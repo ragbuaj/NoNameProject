@@ -38,6 +38,14 @@ type fakeWorkOrders struct {
 	lastActualLabor     workorders.RecordActualLaborInput
 	lastLaborTimer      workorders.LaborTimerInput
 	lastExecution       workorders.UpdateExecutionInput
+	lastReserveTool     workorders.ReserveToolInput
+	lastCheckoutTool    workorders.CheckoutToolInput
+	lastReturnTool      workorders.ReturnToolInput
+	lastToolLoanFilter  workorders.ToolLoanFilter
+	lastToolSchedFilter workorders.ToolScheduleFilter
+	lastToolSchedAsset  uuid.UUID
+	toolLoans           workorders.ToolLoanListResult
+	toolSchedule        []workorders.ToolScheduleEntry
 	reapprovalTriggered bool
 }
 
@@ -602,6 +610,197 @@ func (f *fakeWorkOrders) UpdateExecution(_ context.Context, _ authz.Scoped, _ uu
 	d.UpdatedAt = time.Now().UTC()
 	f.rows[woID] = d
 	return d, nil
+}
+
+func (f *fakeWorkOrders) ReserveTool(_ context.Context, _ authz.Scoped, _ uuid.UUID, woID uuid.UUID, in workorders.ReserveToolInput) (workorders.ToolResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReserveTool = in
+	if f.err != nil {
+		return workorders.ToolResult{}, f.err
+	}
+	d, ok := f.rows[woID]
+	if !ok {
+		return workorders.ToolResult{}, workorders.ErrNotFound
+	}
+	now := time.Now().UTC()
+	from := in.ReservedFrom
+	until := in.ReservedUntil
+	assetID := in.ToolAssetID
+	if in.ToolID != nil {
+		for i := range d.Tools {
+			if d.Tools[i].ID == *in.ToolID {
+				if d.Tools[i].Status != workorders.ToolStatusPlanned {
+					return workorders.ToolResult{}, workorders.ErrInvalidToolStatus
+				}
+				d.Tools[i].ToolAssetID = &assetID
+				d.Tools[i].ToolAssetCode = "TL-001"
+				d.Tools[i].ToolAssetName = "Torque Wrench"
+				d.Tools[i].Status = workorders.ToolStatusReserved
+				d.Tools[i].ReservedFrom = &from
+				d.Tools[i].ReservedUntil = &until
+				d.Tools[i].BorrowerEmployeeID = in.BorrowerEmployeeID
+				if in.Notes != "" {
+					d.Tools[i].Notes = in.Notes
+				}
+				d.Tools[i].UpdatedAt = now
+				d.Version++
+				d.UpdatedAt = now
+				f.rows[woID] = d
+				return workorders.ToolResult{Tool: d.Tools[i], Version: d.Version}, nil
+			}
+		}
+		return workorders.ToolResult{}, workorders.ErrToolNotFound
+	}
+	toolName := in.ToolName
+	if toolName == "" {
+		toolName = "Torque Wrench"
+	}
+	qty := in.PlannedQty
+	if qty <= 0 {
+		qty = 1
+	}
+	t := workorders.Tool{
+		ID:                 uuid.New(),
+		WorkOrderID:        woID,
+		ToolName:           toolName,
+		ToolAssetID:        &assetID,
+		ToolAssetCode:      "TL-001",
+		ToolAssetName:      "Torque Wrench",
+		PlannedQty:         qty,
+		Status:             workorders.ToolStatusReserved,
+		ReservedFrom:       &from,
+		ReservedUntil:      &until,
+		BorrowerEmployeeID: in.BorrowerEmployeeID,
+		BorrowerName:       "Budi",
+		Notes:              in.Notes,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	d.Tools = append(d.Tools, t)
+	d.Version++
+	d.UpdatedAt = now
+	f.rows[woID] = d
+	return workorders.ToolResult{Tool: t, Version: d.Version}, nil
+}
+
+func (f *fakeWorkOrders) CancelToolReservation(_ context.Context, _ authz.Scoped, _ uuid.UUID, woID, toolID uuid.UUID) (workorders.ToolResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return workorders.ToolResult{}, f.err
+	}
+	d, ok := f.rows[woID]
+	if !ok {
+		return workorders.ToolResult{}, workorders.ErrNotFound
+	}
+	now := time.Now().UTC()
+	for i := range d.Tools {
+		if d.Tools[i].ID == toolID {
+			if d.Tools[i].Status != workorders.ToolStatusReserved {
+				return workorders.ToolResult{}, workorders.ErrInvalidToolStatus
+			}
+			d.Tools[i].Status = workorders.ToolStatusCancelled
+			d.Tools[i].UpdatedAt = now
+			d.Version++
+			d.UpdatedAt = now
+			f.rows[woID] = d
+			return workorders.ToolResult{Tool: d.Tools[i], Version: d.Version}, nil
+		}
+	}
+	return workorders.ToolResult{}, workorders.ErrToolNotFound
+}
+
+func (f *fakeWorkOrders) CheckoutTool(_ context.Context, _ authz.Scoped, actor, woID, toolID uuid.UUID, in workorders.CheckoutToolInput) (workorders.ToolResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastCheckoutTool = in
+	if f.err != nil {
+		return workorders.ToolResult{}, f.err
+	}
+	d, ok := f.rows[woID]
+	if !ok {
+		return workorders.ToolResult{}, workorders.ErrNotFound
+	}
+	now := time.Now().UTC()
+	for i := range d.Tools {
+		if d.Tools[i].ID == toolID {
+			if d.Tools[i].Status != workorders.ToolStatusReserved {
+				return workorders.ToolResult{}, workorders.ErrInvalidToolStatus
+			}
+			d.Tools[i].Status = workorders.ToolStatusLoaned
+			if in.BorrowerEmployeeID != nil {
+				d.Tools[i].BorrowerEmployeeID = in.BorrowerEmployeeID
+			}
+			if in.Notes != "" {
+				d.Tools[i].Notes = in.Notes
+			}
+			d.Tools[i].CheckedOutAt = &now
+			d.Tools[i].CheckedOutBy = &actor
+			d.Tools[i].UpdatedAt = now
+			d.Version++
+			d.UpdatedAt = now
+			f.rows[woID] = d
+			return workorders.ToolResult{Tool: d.Tools[i], Version: d.Version}, nil
+		}
+	}
+	return workorders.ToolResult{}, workorders.ErrToolNotFound
+}
+
+func (f *fakeWorkOrders) ReturnTool(_ context.Context, _ authz.Scoped, actor, woID, toolID uuid.UUID, in workorders.ReturnToolInput) (workorders.ToolResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReturnTool = in
+	if f.err != nil {
+		return workorders.ToolResult{}, f.err
+	}
+	d, ok := f.rows[woID]
+	if !ok {
+		return workorders.ToolResult{}, workorders.ErrNotFound
+	}
+	now := time.Now().UTC()
+	for i := range d.Tools {
+		if d.Tools[i].ID == toolID {
+			if d.Tools[i].Status != workorders.ToolStatusLoaned {
+				return workorders.ToolResult{}, workorders.ErrInvalidToolStatus
+			}
+			d.Tools[i].Status = workorders.ToolStatusReturned
+			d.Tools[i].ReturnedAt = &now
+			d.Tools[i].ReturnedBy = &actor
+			d.Tools[i].ReturnConditionID = in.ReturnConditionID
+			if in.ReturnConditionID != nil {
+				d.Tools[i].ReturnConditionName = "Baik"
+			}
+			d.Tools[i].ReturnNotes = in.ReturnNotes
+			d.Tools[i].UpdatedAt = now
+			d.Version++
+			d.UpdatedAt = now
+			f.rows[woID] = d
+			return workorders.ToolResult{Tool: d.Tools[i], Version: d.Version}, nil
+		}
+	}
+	return workorders.ToolResult{}, workorders.ErrToolNotFound
+}
+
+func (f *fakeWorkOrders) ListToolLoans(_ context.Context, _ authz.Scoped, filter workorders.ToolLoanFilter) (workorders.ToolLoanListResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastToolLoanFilter = filter
+	if f.err != nil {
+		return workorders.ToolLoanListResult{}, f.err
+	}
+	return f.toolLoans, nil
+}
+
+func (f *fakeWorkOrders) ListToolSchedule(_ context.Context, _ authz.Scoped, toolAssetID uuid.UUID, filter workorders.ToolScheduleFilter) ([]workorders.ToolScheduleEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastToolSchedAsset = toolAssetID
+	f.lastToolSchedFilter = filter
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.toolSchedule, nil
 }
 
 func serveWorkOrders(t *testing.T, g authz.Grants, wo *fakeWorkOrders, method, path, body string) *httptest.ResponseRecorder {
@@ -1672,4 +1871,514 @@ func TestWorkOrdersUpdateExecutionAndCompletionGate(t *testing.T) {
 		compResp.Reasons[0] != "tasks_incomplete" || compResp.Reasons[1] != "timer_running" || compResp.Reasons[2] != "condition_required" {
 		t.Fatalf("unexpected completion gate response: %+v", compResp)
 	}
+}
+
+func TestWorkOrdersToolsRBAC(t *testing.T) {
+	wo := &fakeWorkOrders{}
+	woID := uuid.New()
+	toolAssetID := uuid.New()
+	toolID := uuid.New()
+	from := time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	wo.put(workorders.WorkOrderDetail{
+		WorkOrder: workorders.WorkOrder{
+			ID: woID, WONo: "WO-TL-RBAC", AssetID: uuid.New(), Title: "Tool RBAC",
+			WOType: workorders.TypeRepair, Priority: workorders.PriorityMedium,
+			ExecutorType: workorders.ExecutorInternal, Status: workorders.StatusDijadwalkan,
+			EstimatedCost: "0.00", HoldTimeoutHours: 48, Version: 1,
+		},
+		Tools: []workorders.Tool{
+			{
+				ID: toolID, WorkOrderID: woID, ToolName: "Torque Wrench",
+				ToolAssetID: &toolAssetID, PlannedQty: 1, Status: workorders.ToolStatusReserved,
+				ReservedFrom: &from, ReservedUntil: &until,
+			},
+		},
+	})
+
+	reader := tenantGrants(authz.WORead)
+	creator := tenantGrants(authz.WOCreate)
+	executor := tenantGrants(authz.WOExecute)
+	reserveBody := `{
+		"tool_asset_id": "` + toolAssetID.String() + `",
+		"reserved_from": "2026-05-02T08:00:00Z",
+		"reserved_until": "2026-05-02T12:00:00Z"
+	}`
+
+	// GET /tools/loans requires wo.read.
+	if rec := serveWorkOrders(t, reader, wo, "GET", "/api/v1/work-orders/tools/loans", ""); rec.Code != http.StatusOK {
+		t.Fatalf("reader GET tools/loans = %d, want 200", rec.Code)
+	}
+	if rec := serveWorkOrders(t, creator, wo, "GET", "/api/v1/work-orders/tools/loans", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("creator without wo.read GET tools/loans = %d, want 403", rec.Code)
+	}
+	if rec := serveWorkOrders(t, executor, wo, "GET", "/api/v1/work-orders/tools/loans", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("executor without wo.read GET tools/loans = %d, want 403", rec.Code)
+	}
+
+	// GET /tools/{toolAssetId}/schedule allows wo.read, wo.create, or wo.execute.
+	for name, g := range map[string]authz.Grants{"reader": reader, "creator": creator, "executor": executor} {
+		if rec := serveWorkOrders(t, g, wo, "GET", "/api/v1/work-orders/tools/"+toolAssetID.String()+"/schedule", ""); rec.Code != http.StatusOK {
+			t.Errorf("%s GET tools/schedule = %d, want 200", name, rec.Code)
+		}
+	}
+	if rec := serveWorkOrders(t, tenantGrants(authz.OrgRead), wo, "GET", "/api/v1/work-orders/tools/"+toolAssetID.String()+"/schedule", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("unrelated grant GET tools/schedule = %d, want 403", rec.Code)
+	}
+
+	// Mutations forbid reader (wo.read only).
+	if rec := serveWorkOrders(t, reader, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", reserveBody); rec.Code != http.StatusForbidden {
+		t.Errorf("reader POST tools/reserve = %d, want 403", rec.Code)
+	}
+	if rec := serveWorkOrders(t, reader, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+toolID.String()+"/cancel", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("reader POST tools/cancel = %d, want 403", rec.Code)
+	}
+	if rec := serveWorkOrders(t, reader, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+toolID.String()+"/checkout", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("reader POST tools/checkout = %d, want 403", rec.Code)
+	}
+	if rec := serveWorkOrders(t, reader, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+toolID.String()+"/return", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("reader POST tools/return = %d, want 403", rec.Code)
+	}
+
+	// Creator and executor are both allowed on mutations.
+	if rec := serveWorkOrders(t, creator, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", reserveBody); rec.Code != http.StatusCreated {
+		t.Fatalf("creator POST tools/reserve = %d (%s), want 201", rec.Code, rec.Body.String())
+	}
+	if rec := serveWorkOrders(t, executor, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+toolID.String()+"/checkout", ""); rec.Code != http.StatusOK {
+		t.Fatalf("executor POST tools/checkout = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if rec := serveWorkOrders(t, creator, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+toolID.String()+"/return", ""); rec.Code != http.StatusOK {
+		t.Fatalf("creator POST tools/return = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWorkOrdersToolReserveCancelCheckoutReturn(t *testing.T) {
+	woID := uuid.New()
+	plannedToolID := uuid.New()
+	toolAssetID := uuid.New()
+	borrowerID := uuid.New()
+	condID := uuid.New()
+
+	newWO := func() *fakeWorkOrders {
+		wo := &fakeWorkOrders{}
+		wo.put(workorders.WorkOrderDetail{
+			WorkOrder: workorders.WorkOrder{
+				ID: woID, WONo: "WO-TL-1", AssetID: uuid.New(), Title: "Maintenance",
+				WOType: workorders.TypeMaintenance, Priority: workorders.PriorityMedium,
+				ExecutorType: workorders.ExecutorInternal, Status: workorders.StatusDikerjakan,
+				EstimatedCost: "0.00", HoldTimeoutHours: 48, Version: 1,
+			},
+			Tools: []workorders.Tool{
+				{
+					ID: plannedToolID, WorkOrderID: woID, ToolName: "Kunci Torsi",
+					PlannedQty: 1, Status: workorders.ToolStatusPlanned,
+				},
+			},
+		})
+		return wo
+	}
+	grants := tenantGrants(authz.WOCreate, authz.WOExecute, authz.WORead)
+
+	t.Run("reserve new returns 201 and upgrade existing returns 200", func(t *testing.T) {
+		wo := newWO()
+
+		// New reservation (tool_id omitted) -> 201.
+		rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-01T08:00:00Z",
+			"reserved_until": "2026-05-01T12:00:00Z",
+			"borrower_employee_id": "`+borrowerID.String()+`",
+			"notes": "Untuk pengencangan baut"
+		}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("reserve new = %d (%s), want 201", rec.Code, rec.Body.String())
+		}
+		var created struct {
+			Tool    woToolJSON `json:"tool"`
+			Version int32      `json:"version"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		if created.Version != 2 || created.Tool.Status != workorders.ToolStatusReserved ||
+			created.Tool.ToolAssetID == nil || *created.Tool.ToolAssetID != toolAssetID ||
+			created.Tool.ToolAssetCode != "TL-001" || created.Tool.ToolAssetName != "Torque Wrench" ||
+			created.Tool.BorrowerEmployeeID == nil || *created.Tool.BorrowerEmployeeID != borrowerID ||
+			created.Tool.BorrowerName != "Budi" ||
+			created.Tool.ReservedFrom == nil || created.Tool.ReservedUntil == nil {
+			t.Fatalf("unexpected reserve response: %+v", created)
+		}
+
+		// Upgrade existing RENCANA row (tool_id set) -> 200.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_id": "`+plannedToolID.String()+`",
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-02T08:00:00Z",
+			"reserved_until": "2026-05-02T10:00:00Z"
+		}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("reserve upgrade = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		var upgraded struct {
+			Tool    woToolJSON `json:"tool"`
+			Version int32      `json:"version"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &upgraded); err != nil {
+			t.Fatal(err)
+		}
+		if upgraded.Tool.ID != plannedToolID || upgraded.Tool.Status != workorders.ToolStatusReserved || upgraded.Version != 3 {
+			t.Fatalf("unexpected upgrade response: %+v", upgraded)
+		}
+	})
+
+	t.Run("reserve validation 422 and unknown field 400", func(t *testing.T) {
+		wo := newWO()
+
+		// Missing required fields -> 422.
+		rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("empty reserve = %d (%s), want 422", rec.Code, rec.Body.String())
+		}
+		var errResp errorResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+			t.Fatal(err)
+		}
+		if errResp.Fields["tool_asset_id"] != "required" || errResp.Fields["reserved_from"] != "required" || errResp.Fields["reserved_until"] != "required" {
+			t.Errorf("unexpected fields: %+v", errResp.Fields)
+		}
+
+		// reserved_until <= reserved_from -> 422.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-01T12:00:00Z",
+			"reserved_until": "2026-05-01T08:00:00Z"
+		}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("inverted range = %d (%s), want 422", rec.Code, rec.Body.String())
+		}
+		errResp = errorResponse{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+			t.Fatal(err)
+		}
+		if errResp.Fields["reserved_until"] != "must_be_after_from" {
+			t.Errorf("expected reserved_until=must_be_after_from, got %+v", errResp.Fields)
+		}
+
+		// Unknown field -> 400 invalid_json.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-01T08:00:00Z",
+			"reserved_until": "2026-05-01T12:00:00Z",
+			"unknown_field": 1
+		}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalid_json"`) {
+			t.Fatalf("unknown field = %d (%s), want 400 invalid_json", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("checkout and return tolerate empty body and optional JSON body", func(t *testing.T) {
+		wo := newWO()
+		// Reserve first.
+		rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-01T08:00:00Z",
+			"reserved_until": "2026-05-01T12:00:00Z"
+		}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("reserve = %d (%s)", rec.Code, rec.Body.String())
+		}
+		var reserved struct {
+			Tool woToolJSON `json:"tool"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &reserved); err != nil {
+			t.Fatal(err)
+		}
+		tid := reserved.Tool.ID
+
+		// Checkout with empty body ("") -> 200.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+tid.String()+"/checkout", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("checkout empty body = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		var checkedOut struct {
+			Tool    woToolJSON `json:"tool"`
+			Version int32      `json:"version"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &checkedOut); err != nil {
+			t.Fatal(err)
+		}
+		if checkedOut.Tool.Status != workorders.ToolStatusLoaned || checkedOut.Tool.CheckedOutAt == nil || checkedOut.Tool.CheckedOutBy == nil || *checkedOut.Tool.CheckedOutBy != actorID {
+			t.Fatalf("unexpected checkout response: %+v", checkedOut)
+		}
+
+		// Return with condition & notes -> 200.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+tid.String()+"/return", `{
+			"return_condition_id": "`+condID.String()+`",
+			"return_notes": "Dikembalikan lengkap dan bersih"
+		}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("return = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		var returned struct {
+			Tool    woToolJSON `json:"tool"`
+			Version int32      `json:"version"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &returned); err != nil {
+			t.Fatal(err)
+		}
+		if returned.Tool.Status != workorders.ToolStatusReturned ||
+			returned.Tool.ReturnedAt == nil || returned.Tool.ReturnedBy == nil || *returned.Tool.ReturnedBy != actorID ||
+			returned.Tool.ReturnConditionID == nil || *returned.Tool.ReturnConditionID != condID ||
+			returned.Tool.ReturnConditionName != "Baik" ||
+			returned.Tool.ReturnNotes != "Dikembalikan lengkap dan bersih" {
+			t.Fatalf("unexpected return response: %+v", returned)
+		}
+
+		// Cancel another reservation -> 200 DIBATALKAN.
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/reserve", `{
+			"tool_asset_id": "`+toolAssetID.String()+`",
+			"reserved_from": "2026-05-03T08:00:00Z",
+			"reserved_until": "2026-05-03T12:00:00Z"
+		}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("reserve 2 = %d", rec.Code)
+		}
+		reserved = struct {
+			Tool woToolJSON `json:"tool"`
+		}{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &reserved); err != nil {
+			t.Fatal(err)
+		}
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+reserved.Tool.ID.String()+"/cancel", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("cancel = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		var cancelled struct {
+			Tool woToolJSON `json:"tool"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &cancelled); err != nil {
+			t.Fatal(err)
+		}
+		if cancelled.Tool.Status != workorders.ToolStatusCancelled {
+			t.Fatalf("expected DIBATALKAN, got %s", cancelled.Tool.Status)
+		}
+	})
+
+	t.Run("checkout and return reject invalid body fields with 422", func(t *testing.T) {
+		wo := newWO()
+		rec := serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+plannedToolID.String()+"/checkout", `{"borrower_employee_id":"not-a-uuid"}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("checkout bad uuid = %d (%s), want 422", rec.Code, rec.Body.String())
+		}
+		rec = serveWorkOrders(t, grants, wo, "POST", "/api/v1/work-orders/"+woID.String()+"/tools/"+plannedToolID.String()+"/return", `{"return_condition_id":"not-a-uuid"}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("return bad uuid = %d (%s), want 422", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("domain error mappings 404 and 409", func(t *testing.T) {
+		reserveBody := `{
+			"tool_asset_id": "` + toolAssetID.String() + `",
+			"reserved_from": "2026-05-01T08:00:00Z",
+			"reserved_until": "2026-05-01T12:00:00Z"
+		}`
+		cases := []struct {
+			name     string
+			err      error
+			path     string
+			body     string
+			wantCode int
+			wantErr  string
+		}{
+			{
+				name:     "ErrToolConflict -> 409 tool_reservation_conflict",
+				err:      workorders.ErrToolConflict,
+				path:     "/api/v1/work-orders/" + woID.String() + "/tools/reserve",
+				body:     reserveBody,
+				wantCode: http.StatusConflict,
+				wantErr:  `"tool_reservation_conflict"`,
+			},
+			{
+				name:     "ErrToolAlreadyLoaned -> 409 tool_already_loaned",
+				err:      workorders.ErrToolAlreadyLoaned,
+				path:     "/api/v1/work-orders/" + woID.String() + "/tools/" + plannedToolID.String() + "/checkout",
+				body:     `{}`,
+				wantCode: http.StatusConflict,
+				wantErr:  `"tool_already_loaned"`,
+			},
+			{
+				name:     "ErrInvalidToolStatus -> 409 invalid_tool_status",
+				err:      workorders.ErrInvalidToolStatus,
+				path:     "/api/v1/work-orders/" + woID.String() + "/tools/" + plannedToolID.String() + "/cancel",
+				body:     "",
+				wantCode: http.StatusConflict,
+				wantErr:  `"invalid_tool_status"`,
+			},
+			{
+				name:     "ErrToolNotFound -> 404 not_found",
+				err:      workorders.ErrToolNotFound,
+				path:     "/api/v1/work-orders/" + woID.String() + "/tools/" + uuid.NewString() + "/return",
+				body:     "",
+				wantCode: http.StatusNotFound,
+				wantErr:  `"not_found"`,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				wo := newWO()
+				wo.err = tc.err
+				rec := serveWorkOrders(t, grants, wo, "POST", tc.path, tc.body)
+				if rec.Code != tc.wantCode || !strings.Contains(rec.Body.String(), tc.wantErr) {
+					t.Fatalf("got %d (%s), want %d %s", rec.Code, rec.Body.String(), tc.wantCode, tc.wantErr)
+				}
+			})
+		}
+	})
+}
+
+func TestWorkOrdersListToolLoansAndSchedule(t *testing.T) {
+	grants := tenantGrants(authz.WORead)
+	toolAssetID := uuid.New()
+	siteID := uuid.New()
+	woID := uuid.New()
+	from := time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	wo := &fakeWorkOrders{
+		toolLoans: workorders.ToolLoanListResult{
+			Summary: workorders.ToolLoanSummary{TotalLoaned: 3, TotalOverdue: 1, TotalReserved: 2},
+			Items: []workorders.ToolLoanItem{
+				{
+					Tool: workorders.Tool{
+						ID:            uuid.New(),
+						WorkOrderID:   woID,
+						ToolName:      "Torque Wrench",
+						ToolAssetID:   &toolAssetID,
+						ToolAssetCode: "TL-001",
+						ToolAssetName: "Torque Wrench 50Nm",
+						PlannedQty:    1,
+						Status:        workorders.ToolStatusLoaned,
+						ReservedFrom:  &from,
+						ReservedUntil: &until,
+					},
+					WorkOrderNo:     "WO-20260501-AAAABBBB",
+					WorkOrderTitle:  "Overhaul Pompa",
+					WorkOrderStatus: workorders.StatusDikerjakan,
+					SiteID:          siteID,
+					SiteName:        "Site Utama",
+					IsOverdue:       true,
+				},
+			},
+			Total: 1,
+		},
+		toolSchedule: []workorders.ToolScheduleEntry{
+			{
+				ID:            uuid.New(),
+				WorkOrderID:   woID,
+				WorkOrderNo:   "WO-20260501-AAAABBBB",
+				Status:        workorders.ToolStatusReserved,
+				ReservedFrom:  from,
+				ReservedUntil: until,
+			},
+		},
+	}
+
+	t.Run("list tool loans defaults to DIPINJAM and returns summary + pagination", func(t *testing.T) {
+		rec := serveWorkOrders(t, grants, wo, "GET", "/api/v1/work-orders/tools/loans", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET tools/loans = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		if wo.lastToolLoanFilter.Status != workorders.ToolStatusLoaned || wo.lastToolLoanFilter.Limit != workorders.DefaultListLimit || wo.lastToolLoanFilter.Offset != 0 {
+			t.Errorf("unexpected default filter: %+v", wo.lastToolLoanFilter)
+		}
+		var resp toolLoanListJSON
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Summary.TotalLoaned != 3 || resp.Summary.TotalOverdue != 1 || resp.Summary.TotalReserved != 2 ||
+			resp.Total != 1 || resp.Limit != workorders.DefaultListLimit || resp.Offset != 0 ||
+			len(resp.Items) != 1 || !resp.Items[0].IsOverdue || resp.Items[0].WorkOrderNo != "WO-20260501-AAAABBBB" {
+			t.Fatalf("unexpected loans response: %+v", resp)
+		}
+	})
+
+	t.Run("list tool loans parses status=ALL and all filters", func(t *testing.T) {
+		rec := serveWorkOrders(t, grants, wo, "GET",
+			"/api/v1/work-orders/tools/loans?status=ALL&tool_asset_id="+toolAssetID.String()+
+				"&site_id="+siteID.String()+"&overdue_only=true&q=torque&limit=25&offset=10", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET tools/loans filtered = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		f := wo.lastToolLoanFilter
+		if f.Status != "" || f.ToolAssetID != toolAssetID || f.SiteID != siteID || !f.OverdueOnly || f.Query != "torque" || f.Limit != 25 || f.Offset != 10 {
+			t.Errorf("unexpected parsed filter: %+v", f)
+		}
+	})
+
+	t.Run("list tool loans rejects invalid query params with 400", func(t *testing.T) {
+		rec := serveWorkOrders(t, grants, wo, "GET",
+			"/api/v1/work-orders/tools/loans?status=BAD&tool_asset_id=bad&site_id=bad&overdue_only=yes&limit=0&offset=-1", "")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid loans query = %d (%s), want 400", rec.Code, rec.Body.String())
+		}
+		var errResp errorResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+			t.Fatal(err)
+		}
+		if errResp.Error != "invalid_request" {
+			t.Errorf("error = %q, want invalid_request", errResp.Error)
+		}
+		for _, field := range []string{"status", "tool_asset_id", "site_id", "overdue_only", "limit", "offset"} {
+			if errResp.Fields[field] != "invalid" {
+				t.Errorf("expected fields[%s]=invalid, got %+v", field, errResp.Fields)
+			}
+		}
+	})
+
+	t.Run("list tool schedule happy path and validation", func(t *testing.T) {
+		rec := serveWorkOrders(t, grants, wo, "GET",
+			"/api/v1/work-orders/tools/"+toolAssetID.String()+"/schedule?from=2026-05-01T00:00:00Z&to=2026-05-07T00:00:00Z", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET schedule = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		if wo.lastToolSchedAsset != toolAssetID || wo.lastToolSchedFilter.From == nil || wo.lastToolSchedFilter.To == nil {
+			t.Errorf("unexpected schedule call: asset=%s filter=%+v", wo.lastToolSchedAsset, wo.lastToolSchedFilter)
+		}
+		var resp struct {
+			Items []toolScheduleEntryJSON `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Items) != 1 || resp.Items[0].WorkOrderNo != "WO-20260501-AAAABBBB" || resp.Items[0].Status != workorders.ToolStatusReserved {
+			t.Fatalf("unexpected schedule response: %+v", resp)
+		}
+
+		// to <= from -> 400 invalid_request.
+		rec = serveWorkOrders(t, grants, wo, "GET",
+			"/api/v1/work-orders/tools/"+toolAssetID.String()+"/schedule?from=2026-05-07T00:00:00Z&to=2026-05-07T00:00:00Z", "")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("equal from/to = %d (%s), want 400", rec.Code, rec.Body.String())
+		}
+		var errResp errorResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+			t.Fatal(err)
+		}
+		if errResp.Error != "invalid_request" || errResp.Fields["to"] != "must_be_after_from" {
+			t.Errorf("unexpected error response: %+v", errResp)
+		}
+
+		// Invalid RFC3339 -> 400 invalid_request.
+		rec = serveWorkOrders(t, grants, wo, "GET",
+			"/api/v1/work-orders/tools/"+toolAssetID.String()+"/schedule?from=bad&to=bad", "")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("bad timestamps = %d (%s), want 400", rec.Code, rec.Body.String())
+		}
+
+		// Invalid toolAssetId -> 404.
+		rec = serveWorkOrders(t, grants, wo, "GET", "/api/v1/work-orders/tools/not-a-uuid/schedule", "")
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("bad toolAssetId = %d, want 404", rec.Code)
+		}
+	})
 }

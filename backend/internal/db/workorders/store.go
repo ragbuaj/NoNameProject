@@ -776,7 +776,7 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_parts WHERE work_order_id = $1 AND actual_qty = 0 AND NOT component_event_recorded`, id); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_tools WHERE work_order_id = $1`, id); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_tools WHERE work_order_id = $1 AND status = 'RENCANA'`, id); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_labor WHERE work_order_id = $1 AND actual_minutes = 0 AND timer_started_at IS NULL`, id); err != nil {
@@ -786,10 +786,13 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 				return err
 			}
 		} else {
-			for _, table := range []string{"wo_tasks", "wo_parts", "wo_tools", "wo_labor"} {
+			for _, table := range []string{"wo_tasks", "wo_parts", "wo_labor"} {
 				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE work_order_id = $1`, id); err != nil {
 					return err
 				}
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_tools WHERE work_order_id = $1 AND status = 'RENCANA'`, id); err != nil {
+				return err
 			}
 			if err := insertPlanItemsTx(ctx, tx, id, in.Tasks, in.Parts, in.Tools, in.Labor); err != nil {
 				return err
@@ -1952,21 +1955,16 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 		return WorkOrderDetail{}, err
 	}
 
-	toolRows, err := tx.Query(ctx, `
-		SELECT id, work_order_id, tool_name, tool_asset_id, planned_qty, notes, created_at, updated_at
-		  FROM public.wo_tools
-		 WHERE work_order_id = $1
-		 ORDER BY created_at ASC, id ASC`, wo.ID)
+	toolRows, err := tx.Query(ctx, selectTool+`
+		 WHERE wt.work_order_id = $1
+		 ORDER BY wt.created_at ASC, wt.id ASC`, wo.ID)
 	if err != nil {
 		return WorkOrderDetail{}, err
 	}
 	defer toolRows.Close()
 	for toolRows.Next() {
-		var t Tool
-		if err := toolRows.Scan(
-			&t.ID, &t.WorkOrderID, &t.ToolName, &t.ToolAssetID, &t.PlannedQty,
-			&t.Notes, &t.CreatedAt, &t.UpdatedAt,
-		); err != nil {
+		t, err := scanTool(toolRows)
+		if err != nil {
 			return WorkOrderDetail{}, err
 		}
 		detail.Tools = append(detail.Tools, t)

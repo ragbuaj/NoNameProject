@@ -74,12 +74,105 @@ export interface WorkOrderPart {
   notes: string
 }
 
+export const TOOL_STATUSES = [
+  'RENCANA',
+  'DIPESAN',
+  'DIPINJAM',
+  'DIKEMBALIKAN',
+  'DIBATALKAN',
+] as const
+export type ToolStatus = (typeof TOOL_STATUSES)[number]
+
 export interface WorkOrderTool {
   id: string
   tool_name: string
   tool_asset_id: string | null
+  tool_asset_code?: string
+  tool_asset_name?: string
   planned_qty: number
+  status?: ToolStatus
+  reserved_from?: string | null
+  reserved_until?: string | null
+  borrower_employee_id?: string | null
+  borrower_name?: string
+  checked_out_at?: string | null
+  checked_out_by?: string | null
+  returned_at?: string | null
+  returned_by?: string | null
+  return_condition_id?: string | null
+  return_condition_name?: string
+  return_notes?: string
   notes: string
+}
+
+export interface WorkOrderToolResult {
+  tool: WorkOrderTool
+  version: number
+}
+
+export interface ToolLoanSummary {
+  total_loaned: number
+  total_overdue: number
+  total_reserved: number
+}
+
+export interface ToolLoanItem extends WorkOrderTool {
+  work_order_id: string
+  work_order_no: string
+  work_order_title: string
+  work_order_status: WorkOrderStatus
+  site_id: string
+  site_name: string
+  is_overdue: boolean
+}
+
+export interface ToolLoanListResponse {
+  summary: ToolLoanSummary
+  items: ToolLoanItem[]
+  total: number
+}
+
+export interface ToolLoanFilter {
+  status?: ToolStatus | 'ALL' | ''
+  tool_asset_id?: string
+  site_id?: string
+  overdue_only?: boolean
+  q?: string
+  limit?: number
+  offset?: number
+}
+
+export interface ToolScheduleEntry {
+  id: string
+  work_order_id: string
+  work_order_no: string
+  status: ToolStatus
+  reserved_from: string
+  reserved_until: string
+}
+
+export interface ToolScheduleResponse {
+  tool_asset_id?: string
+  items: ToolScheduleEntry[]
+}
+
+export interface ReserveWorkOrderToolInput {
+  tool_id?: string
+  tool_asset_id: string
+  reserved_from: string
+  reserved_until: string
+  borrower_employee_id?: string | null
+  notes?: string
+}
+
+export interface CheckoutWorkOrderToolInput {
+  borrower_employee_id?: string | null
+  notes?: string
+}
+
+export interface ReturnWorkOrderToolInput {
+  return_condition_id?: string | null
+  return_notes?: string
 }
 
 export interface WorkOrderLabor {
@@ -635,6 +728,99 @@ export function updateExecution(
   return call<WorkOrderDetail>(token, 'PATCH', `${one(woId)}/execution`, input, signal)
 }
 
+export function listToolLoans(
+  token: string,
+  params: ToolLoanFilter = {},
+  signal?: AbortSignal,
+): Promise<ToolLoanListResponse> {
+  const qs = new URLSearchParams()
+  if (params.status) qs.set('status', params.status)
+  if (params.tool_asset_id) qs.set('tool_asset_id', params.tool_asset_id)
+  if (params.site_id) qs.set('site_id', params.site_id)
+  if (params.overdue_only) qs.set('overdue_only', 'true')
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.limit && params.limit > 0) qs.set('limit', String(params.limit))
+  if (params.offset && params.offset > 0) qs.set('offset', String(params.offset))
+  const query = qs.toString()
+  return call<ToolLoanListResponse>(
+    token,
+    'GET',
+    query ? `${base}/tools/loans?${query}` : `${base}/tools/loans`,
+    undefined,
+    signal,
+  )
+}
+
+export function listToolSchedule(
+  token: string,
+  toolAssetId: string,
+  params: { from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<ToolScheduleResponse> {
+  const qs = new URLSearchParams()
+  if (params.from) qs.set('from', params.from)
+  if (params.to) qs.set('to', params.to)
+  const query = qs.toString()
+  const path = `${base}/tools/${encodeURIComponent(toolAssetId)}/schedule`
+  return call<ToolScheduleResponse>(token, 'GET', query ? `${path}?${query}` : path, undefined, signal)
+}
+
+export function reserveWorkOrderTool(
+  token: string,
+  woId: string,
+  body: ReserveWorkOrderToolInput,
+  signal?: AbortSignal,
+): Promise<WorkOrderToolResult> {
+  return call<WorkOrderToolResult>(token, 'POST', `${one(woId)}/tools/reserve`, body, signal)
+}
+
+export function cancelWorkOrderTool(
+  token: string,
+  woId: string,
+  toolId: string,
+  signal?: AbortSignal,
+): Promise<WorkOrderToolResult> {
+  return call<WorkOrderToolResult>(
+    token,
+    'POST',
+    `${one(woId)}/tools/${encodeURIComponent(toolId)}/cancel`,
+    {},
+    signal,
+  )
+}
+
+export function checkoutWorkOrderTool(
+  token: string,
+  woId: string,
+  toolId: string,
+  body: CheckoutWorkOrderToolInput = {},
+  signal?: AbortSignal,
+): Promise<WorkOrderToolResult> {
+  return call<WorkOrderToolResult>(
+    token,
+    'POST',
+    `${one(woId)}/tools/${encodeURIComponent(toolId)}/checkout`,
+    body,
+    signal,
+  )
+}
+
+export function returnWorkOrderTool(
+  token: string,
+  woId: string,
+  toolId: string,
+  body: ReturnWorkOrderToolInput = {},
+  signal?: AbortSignal,
+): Promise<WorkOrderToolResult> {
+  return call<WorkOrderToolResult>(
+    token,
+    'POST',
+    `${one(woId)}/tools/${encodeURIComponent(toolId)}/return`,
+    body,
+    signal,
+  )
+}
+
 export const workOrderApi = {
   list: listWorkOrders,
   get: getWorkOrder,
@@ -652,6 +838,12 @@ export const workOrderApi = {
   getPhotoDownloadUrl,
   uploadPhoto: uploadWorkOrderPhoto,
   updateExecution,
+  listToolLoans,
+  listToolSchedule,
+  reserveTool: reserveWorkOrderTool,
+  cancelTool: cancelWorkOrderTool,
+  checkoutTool: checkoutWorkOrderTool,
+  returnTool: returnWorkOrderTool,
 }
 
 const statusLabels: Record<WorkOrderStatus, { id: string; en: string }> = {
@@ -765,6 +957,35 @@ export function retroactiveStatusVariant(
       return 'success'
     case 'REJECTED':
       return 'danger'
+  }
+}
+
+const toolStatusLabels: Record<ToolStatus, { id: string; en: string }> = {
+  RENCANA: { id: 'Rencana', en: 'Planned' },
+  DIPESAN: { id: 'Dipesan', en: 'Reserved' },
+  DIPINJAM: { id: 'Dipinjam', en: 'Checked Out' },
+  DIKEMBALIKAN: { id: 'Dikembalikan', en: 'Returned' },
+  DIBATALKAN: { id: 'Dibatalkan', en: 'Cancelled' },
+}
+
+export function formatToolStatus(status: ToolStatus | undefined, locale: Locale = 'id'): string {
+  const key = status ?? 'RENCANA'
+  const entry = toolStatusLabels[key]
+  return entry ? entry[locale] : key.replace(/_/g, ' ')
+}
+
+export function toolStatusBadgeVariant(status: ToolStatus | undefined): BadgeProps['variant'] {
+  switch (status ?? 'RENCANA') {
+    case 'RENCANA':
+      return 'neutral'
+    case 'DIPESAN':
+      return 'warning'
+    case 'DIPINJAM':
+      return 'info'
+    case 'DIKEMBALIKAN':
+      return 'success'
+    case 'DIBATALKAN':
+      return 'secondary'
   }
 }
 
@@ -911,6 +1132,33 @@ export function workOrderFieldMessage(
   if (field === 'completion_notes') {
     if (code === 'too_long') return en ? 'Completion notes are too long.' : 'Catatan hasil kerja terlalu panjang.'
     return en ? 'Invalid completion notes.' : 'Catatan hasil kerja tidak valid.'
+  }
+  if (field === 'tool_asset_id') {
+    if (code === 'required') return en ? 'Select a tool asset.' : 'Pilih aset alat kerja.'
+    return en ? 'Selected tool asset is invalid.' : 'Aset alat yang dipilih tidak valid.'
+  }
+  if (field === 'reserved_from') {
+    if (code === 'required') return en ? 'Reservation start is required.' : 'Waktu mulai reservasi wajib diisi.'
+    return en ? 'Invalid reservation start.' : 'Waktu mulai reservasi tidak valid.'
+  }
+  if (field === 'reserved_until') {
+    if (code === 'required') return en ? 'Reservation end is required.' : 'Waktu selesai reservasi wajib diisi.'
+    if (code === 'must_be_after_from') {
+      return en
+        ? 'Reservation end must be after start.'
+        : 'Waktu selesai reservasi harus setelah waktu mulai.'
+    }
+    return en ? 'Invalid reservation end.' : 'Waktu selesai reservasi tidak valid.'
+  }
+  if (field === 'borrower_employee_id') {
+    return en ? 'Selected borrower is invalid.' : 'Peminjam yang dipilih tidak valid.'
+  }
+  if (field === 'return_condition_id') {
+    return en ? 'Selected return condition is invalid.' : 'Kondisi pengembalian yang dipilih tidak valid.'
+  }
+  if (field === 'return_notes') {
+    if (code === 'too_long') return en ? 'Return notes are too long.' : 'Catatan pengembalian terlalu panjang.'
+    return en ? 'Invalid return notes.' : 'Catatan pengembalian tidak valid.'
   }
   return undefined
 }
@@ -1064,6 +1312,51 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
         ? 'The uploaded file changed before completion. Please upload the photo again.'
         : 'File yang diunggah berubah sebelum selesai. Silakan unggah ulang foto.'
     }
+    if (err.code === 'tool_reservation_conflict') {
+      return en
+        ? 'This tool is already reserved or checked out for an overlapping time window.'
+        : 'Alat ini sudah dipesan atau dipinjam pada rentang jadwal yang bentrok.'
+    }
+    if (err.code === 'asset_not_tool') {
+      return en
+        ? 'The selected asset is not marked as a tool.'
+        : 'Aset yang dipilih bukan termasuk kategori alat kerja.'
+    }
+    if (err.code === 'tool_asset_unavailable') {
+      return en
+        ? 'The selected tool asset is currently unavailable for reservation or loan.'
+        : 'Aset alat yang dipilih sedang tidak tersedia untuk dipesan atau dipinjam.'
+    }
+    if (err.code === 'tool_not_found') {
+      return en
+        ? 'Tool entry was not found on this Work Order.'
+        : 'Data alat tidak ditemukan pada Work Order ini.'
+    }
+    if (err.code === 'tool_already_checked_out') {
+      return en
+        ? 'This tool is currently checked out on another Work Order.'
+        : 'Alat ini sedang dipinjam pada Work Order lain.'
+    }
+    if (err.code === 'tool_not_reserved') {
+      return en
+        ? 'Only reserved tools can be checked out.'
+        : 'Hanya alat berstatus Dipesan yang dapat dipinjamkan.'
+    }
+    if (err.code === 'tool_not_checked_out') {
+      return en
+        ? 'Only checked-out tools can be returned.'
+        : 'Hanya alat berstatus Dipinjam yang dapat dikembalikan.'
+    }
+    if (err.code === 'tool_cannot_cancel') {
+      return en
+        ? 'This tool reservation can no longer be cancelled.'
+        : 'Reservasi alat ini sudah tidak dapat dibatalkan.'
+    }
+    if (err.code === 'borrower_inactive') {
+      return en
+        ? 'The selected borrower is inactive.'
+        : 'Peminjam yang dipilih sudah tidak aktif.'
+    }
     if (err.code === 'validation_failed') {
       const ordered = [
         'asset_id',
@@ -1086,6 +1379,12 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
         'size_bytes',
         'file',
         'completion_notes',
+        'tool_asset_id',
+        'reserved_from',
+        'reserved_until',
+        'borrower_employee_id',
+        'return_condition_id',
+        'return_notes',
       ]
       for (const f of ordered) {
         const msg = workOrderFieldMessage(f, err.fields[f], locale)

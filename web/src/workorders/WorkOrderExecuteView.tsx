@@ -15,9 +15,11 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  PackageCheck,
   Pause,
   Play,
   Plus,
+  RotateCcw,
   Save,
   Search,
   Wrench,
@@ -48,10 +50,12 @@ import { configApi, type Condition, type FailureCode } from '@/tenantconfig/api'
 
 import {
   ALLOWED_WO_PHOTO_TYPES,
+  formatToolStatus,
   formatWOPriority,
   formatWOStatus,
   MAX_WO_PHOTO_BYTES,
   resolveWoPhotoContentType,
+  toolStatusBadgeVariant,
   woPriorityBadgeVariant,
   workOrderApi,
   workOrderErrorMessage,
@@ -63,7 +67,10 @@ import {
   type WorkOrderPhoto,
   type WorkOrderPhotoPhase,
   type WorkOrderTask,
+  type WorkOrderTool,
+  type WorkOrderToolResult,
 } from './api'
+import { ReturnToolDialog } from './ToolLoanDialogs'
 
 export interface WorkOrderExecuteViewProps {
   woId: string
@@ -249,6 +256,10 @@ export function WorkOrderExecuteView({
   // Completion bar state
   const [completing, setCompleting] = useState(false)
 
+  // Tool loan actions state
+  const [toolBusyId, setToolBusyId] = useState<string | null>(null)
+  const [returningTool, setReturningTool] = useState<WorkOrderTool | null>(null)
+
   // Accessible IDs
   const unmetSummaryId = useId()
   const compSearchId = useId()
@@ -388,6 +399,50 @@ export function WorkOrderExecuteView({
       finishController(ctrl)
     }
   }, [finishController, getToken, startController, syncOutcomeFromDetail, t, toast, woId])
+
+  const handleToolMutationResult = useCallback((res: WorkOrderToolResult) => {
+    setDetail((cur) => {
+      if (!cur) return cur
+      const exists = cur.tools.some((item) => item.id === res.tool.id)
+      const nextTools = exists
+        ? cur.tools.map((item) => (item.id === res.tool.id ? res.tool : item))
+        : [...cur.tools, res.tool]
+      return {
+        ...cur,
+        version: Math.max(cur.version, res.version),
+        tools: nextTools,
+      }
+    })
+    setNotifyTick((n) => n + 1)
+  }, [])
+
+  const handleCheckoutTool = async (tool: WorkOrderTool) => {
+    if (!detail || toolBusyId) return
+    setToolBusyId(tool.id)
+    const ctrl = startController()
+    try {
+      const res = await workOrderApi.checkoutTool(getToken(), detail.id, tool.id, {}, ctrl.signal)
+      if (ctrl.signal.aborted) return
+      handleToolMutationResult(res)
+      toast({
+        title: t('wo.tools.toast.checkoutSuccessTitle'),
+        description: t('wo.tools.toast.checkoutSuccessDesc', {
+          name: res.tool.tool_asset_name || res.tool.tool_name,
+        }),
+        variant: 'success',
+      })
+    } catch (err) {
+      if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
+      toast({
+        title: t('wo.tools.toast.checkoutFailTitle'),
+        description: workOrderErrorMessage(err, localeRef.current),
+        variant: 'danger',
+      })
+    } finally {
+      finishController(ctrl)
+      if (!ctrl.signal.aborted) setToolBusyId(null)
+    }
+  }
 
   // --- Tab 1: Checklist optimistic toggle ---
   const handleToggleTask = async (task: WorkOrderTask) => {
@@ -1038,6 +1093,82 @@ export function WorkOrderExecuteView({
           </p>
         </div>
       </div>
+
+      {/* Mobile-friendly Tools & Loans card */}
+      {detail.tools.length > 0 && (
+        <section
+          aria-label={t('wo.exec.tools.title')}
+          className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 shadow-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+              <Wrench className="size-4 text-primary" aria-hidden="true" />
+              {t('wo.exec.tools.title')}
+            </h2>
+            <Badge variant="neutral" className="font-mono tabular-nums">
+              {detail.tools.length}
+            </Badge>
+          </div>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {detail.tools.map((tool) => {
+              const toolStatus = tool.status ?? 'RENCANA'
+              const busy = toolBusyId === tool.id
+              return (
+                <li
+                  key={tool.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {tool.tool_asset_code && (
+                        <span className="font-mono text-xs font-semibold text-primary tabular-nums">
+                          {tool.tool_asset_code}
+                        </span>
+                      )}
+                      <span className="truncate font-medium text-foreground">
+                        {tool.tool_asset_name || tool.tool_name}
+                      </span>
+                      <Badge variant={toolStatusBadgeVariant(toolStatus)} dot>
+                        {formatToolStatus(toolStatus, locale)}
+                      </Badge>
+                    </div>
+                    {tool.borrower_name && (
+                      <p className="text-xs text-muted-foreground">
+                        {t('wo.tools.borrowerPrefix', { name: tool.borrower_name })}
+                      </p>
+                    )}
+                  </div>
+                  {!isReadOnly && toolStatus === 'DIPESAN' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-11 shrink-0 px-3.5 sm:min-h-9"
+                      disabled={busy}
+                      onClick={() => void handleCheckoutTool(tool)}
+                    >
+                      <PackageCheck className="size-4" aria-hidden="true" />
+                      {t('wo.tools.checkoutAction')}
+                    </Button>
+                  )}
+                  {toolStatus === 'DIPINJAM' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11 shrink-0 px-3.5 sm:min-h-9"
+                      disabled={busy}
+                      onClick={() => setReturningTool(tool)}
+                    >
+                      <RotateCcw className="size-4" aria-hidden="true" />
+                      {t('wo.tools.returnAction')}
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       {/* 5 Horizontal-Only Tabs */}
       <Tabs
@@ -2014,6 +2145,19 @@ export function WorkOrderExecuteView({
             {completing ? t('wo.exec.complete.completing') : t('wo.exec.complete.cta')}
           </Button>
         </div>
+      )}
+      {returningTool && (
+        <ReturnToolDialog
+          open={Boolean(returningTool)}
+          onOpenChange={(next) => {
+            if (!next) setReturningTool(null)
+          }}
+          token={token}
+          woId={detail.id}
+          tool={returningTool}
+          conditions={conditions}
+          onReturned={handleToolMutationResult}
+        />
       )}
     </div>
   )
