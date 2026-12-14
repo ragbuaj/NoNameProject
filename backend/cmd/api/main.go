@@ -112,7 +112,7 @@ func run() error {
 	pmStore := pm.NewStore(database)
 	transferStore := transfers.NewStore(database, approvalStore)
 	disposalStore := disposals.NewStore(database, approvalStore)
-	stocktakeStore := stocktakes.NewStore(database)
+	stocktakeStore := stocktakes.NewStore(database, approvalStore)
 	workers := river.NewWorkers()
 	imports.RegisterWorkers(workers, imports.NewRunner(importStore, files, log))
 	approvals.RegisterWorkers(workers, approvalStore, log)
@@ -128,6 +128,7 @@ func run() error {
 	woStore.RegisterApprovalHook()
 	transferStore.RegisterApprovalHook()
 	disposalStore.RegisterApprovalHook()
+	stocktakeStore.RegisterApprovalHook()
 	if err := jobs.Start(ctx); err != nil {
 		return err
 	}

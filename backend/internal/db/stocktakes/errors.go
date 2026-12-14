@@ -3,12 +3,14 @@ package stocktakes
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 )
 
 var (
@@ -20,6 +22,8 @@ var (
 	ErrVersionConflict = errors.New("stocktakes: version conflict")
 	// ErrInvalidStatus: operation is not allowed in the current stocktake status.
 	ErrInvalidStatus = errors.New("stocktakes: invalid status for operation")
+	// ErrNoApprovalRule: no active approval rule matched this stocktake adjustment.
+	ErrNoApprovalRule = errors.New("stocktakes: no matching approval rule")
 	// ErrBusy: lock timeout or deadlock; caller may retry.
 	ErrBusy = errors.New("stocktakes: busy, try again")
 )
@@ -45,16 +49,21 @@ func fieldErr(field, code string) error {
 }
 
 var fkConstraintFields = map[string]string{
-	"stocktakes_company_fk":          "company_id",
-	"stocktakes_site_fk":             "site_id",
-	"stocktakes_location_fk":         "location_id",
-	"stocktakes_category_fk":         "category_id",
-	"stocktakes_created_by_fk":       "created_by",
-	"stocktake_assignees_user_fk":    "assignee_user_ids",
-	"stocktake_counts_asset_fk":      "asset_id",
-	"stocktake_counts_location_fk":   "observed_location_id",
-	"stocktake_counts_condition_fk":  "observed_condition_id",
-	"stocktake_counts_counted_by_fk": "counted_by",
+	"stocktakes_company_fk":                      "company_id",
+	"stocktakes_site_fk":                         "site_id",
+	"stocktakes_location_fk":                     "location_id",
+	"stocktakes_category_fk":                     "category_id",
+	"stocktakes_created_by_fk":                   "created_by",
+	"stocktake_assignees_user_fk":                "assignee_user_ids",
+	"stocktake_counts_asset_fk":                  "asset_id",
+	"stocktake_counts_location_fk":               "observed_location_id",
+	"stocktake_counts_condition_fk":              "observed_condition_id",
+	"stocktake_counts_counted_by_fk":             "counted_by",
+	"stocktake_reconciliations_asset_fk":         "asset_id",
+	"stocktake_reconciliations_expected_loc_fk":  "expected_location_id",
+	"stocktake_reconciliations_observed_loc_fk":  "observed_location_id",
+	"stocktake_reconciliations_expected_cond_fk": "expected_condition_id",
+	"stocktake_reconciliations_observed_cond_fk": "observed_condition_id",
 }
 
 func isDomainError(err error) bool {
@@ -62,6 +71,7 @@ func isDomainError(err error) bool {
 		errors.Is(err, ErrValidation) ||
 		errors.Is(err, ErrVersionConflict) ||
 		errors.Is(err, ErrInvalidStatus) ||
+		errors.Is(err, ErrNoApprovalRule) ||
 		errors.Is(err, ErrBusy)
 }
 
@@ -72,7 +82,20 @@ func mapPGError(err error, op string) error {
 	if errors.Is(err, db.ErrNoRows) {
 		return ErrNotFound
 	}
-	if isDomainError(err) {
+	if errors.Is(err, approvals.ErrNoMatchingRule) {
+		return fmt.Errorf("%w: %w", ErrNoApprovalRule, err)
+	}
+	if errors.Is(err, approvals.ErrBusy) {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	var appValErr *approvals.ValidationError
+	if errors.As(err, &appValErr) {
+		return &ValidationError{Fields: maps.Clone(appValErr.Fields)}
+	}
+	if errors.Is(err, approvals.ErrValidation) {
+		return fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	if isDomainError(err) || errors.Is(err, approvals.ErrAlreadyPending) || errors.Is(err, approvals.ErrSelfApproval) {
 		return err
 	}
 	var pgErr *pgconn.PgError

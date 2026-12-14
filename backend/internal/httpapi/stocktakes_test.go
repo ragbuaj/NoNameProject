@@ -17,6 +17,7 @@ import (
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/auth"
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/stocktakes"
 	"github.com/ragbuaj/NoNameProject/backend/internal/storage"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
@@ -27,6 +28,8 @@ type fakeStocktakes struct {
 	err             error
 	rows            map[uuid.UUID]stocktakes.StocktakeDetail
 	counts          map[uuid.UUID][]stocktakes.CountItem
+	reconciliations map[uuid.UUID][]stocktakes.ReconciliationItem
+	recSummary      stocktakes.ReconciliationSummary
 	summary         stocktakes.Summary
 	batchRes        stocktakes.BatchCountsResult
 	lastReadScope   authz.Scoped
@@ -34,8 +37,11 @@ type fakeStocktakes struct {
 	lastCountScope  authz.Scoped
 	lastFilter      stocktakes.ListFilter
 	lastCountFilter stocktakes.CountListFilter
+	lastRecFilter   stocktakes.ReconciliationListFilter
 	lastCreate      stocktakes.CreateInput
 	lastBatch       stocktakes.BatchCountsInput
+	lastRecUpdate   stocktakes.UpdateReconciliationInput
+	lastRecUpdateID uuid.UUID
 	lastVersion     int32
 }
 
@@ -229,6 +235,99 @@ func (f *fakeStocktakes) RecordCountsBatch(_ context.Context, scope authz.Scoped
 	}, nil
 }
 
+func (f *fakeStocktakes) Reconcile(_ context.Context, scope authz.Scoped, _ uuid.UUID, id uuid.UUID, version int32) (stocktakes.StocktakeDetail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastManageScope = scope
+	f.lastVersion = version
+	if f.err != nil {
+		return stocktakes.StocktakeDetail{}, f.err
+	}
+	d, ok := f.rows[id]
+	if !ok {
+		return stocktakes.StocktakeDetail{}, stocktakes.ErrNotFound
+	}
+	if d.Version != version {
+		return stocktakes.StocktakeDetail{}, stocktakes.ErrVersionConflict
+	}
+	now := time.Now().UTC()
+	d.Status = stocktakes.StatusRekonsiliasi
+	d.ReconciliationStartedAt = &now
+	d.Version++
+	f.rows[id] = d
+	return d, nil
+}
+
+func (f *fakeStocktakes) ListReconciliations(_ context.Context, scope authz.Scoped, stocktakeID uuid.UUID, filter stocktakes.ReconciliationListFilter) (stocktakes.ReconciliationListResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReadScope = scope
+	f.lastRecFilter = filter
+	if f.err != nil {
+		return stocktakes.ReconciliationListResult{}, f.err
+	}
+	if _, ok := f.rows[stocktakeID]; !ok {
+		return stocktakes.ReconciliationListResult{}, stocktakes.ErrNotFound
+	}
+	items := f.reconciliations[stocktakeID]
+	return stocktakes.ReconciliationListResult{
+		Items:   items,
+		Total:   len(items),
+		Summary: f.recSummary,
+	}, nil
+}
+
+func (f *fakeStocktakes) UpdateReconciliation(_ context.Context, scope authz.Scoped, _ uuid.UUID, stocktakeID, recID uuid.UUID, in stocktakes.UpdateReconciliationInput) (stocktakes.ReconciliationItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastManageScope = scope
+	f.lastRecUpdateID = recID
+	f.lastRecUpdate = in
+	if f.err != nil {
+		return stocktakes.ReconciliationItem{}, f.err
+	}
+	if _, ok := f.rows[stocktakeID]; !ok {
+		return stocktakes.ReconciliationItem{}, stocktakes.ErrNotFound
+	}
+	items := f.reconciliations[stocktakeID]
+	for i := range items {
+		if items[i].ID == recID {
+			items[i].ProposedAction = in.ProposedAction
+			items[i].ResolutionNotes = in.ResolutionNotes
+			if in.ProposedPayload != nil {
+				items[i].ProposedPayload = in.ProposedPayload
+			}
+			items[i].UpdatedAt = time.Now().UTC()
+			f.reconciliations[stocktakeID] = items
+			return items[i], nil
+		}
+	}
+	return stocktakes.ReconciliationItem{}, stocktakes.ErrNotFound
+}
+
+func (f *fakeStocktakes) SubmitApproval(_ context.Context, scope authz.Scoped, _ uuid.UUID, id uuid.UUID, version int32) (stocktakes.StocktakeDetail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastManageScope = scope
+	f.lastVersion = version
+	if f.err != nil {
+		return stocktakes.StocktakeDetail{}, f.err
+	}
+	d, ok := f.rows[id]
+	if !ok {
+		return stocktakes.StocktakeDetail{}, stocktakes.ErrNotFound
+	}
+	if d.Version != version {
+		return stocktakes.StocktakeDetail{}, stocktakes.ErrVersionConflict
+	}
+	reqID := uuid.New()
+	d.Status = stocktakes.StatusMenungguApproval
+	d.CurrentApprovalRequestID = &reqID
+	d.Version++
+	f.rows[id] = d
+	return d, nil
+}
+
 func serveStocktakes(t *testing.T, g authz.Grants, st *fakeStocktakes, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	quiet := slog.New(slog.DiscardHandler)
@@ -292,8 +391,10 @@ func TestStocktakesRBAC(t *testing.T) {
 
 	createBody := fmt.Sprintf(`{"title":"Q2 Audit","site_id":"%s","period_start":"2026-04-01","period_end":"2026-04-30"}`, siteID)
 	batchBody := `{"items":[{"idempotency_key":"k1","scanned_code":"AST-001","scan_method":"QR","scanned_at":"2026-04-18T10:00:00Z"}]}`
+	recID := uuid.New()
+	patchRecBody := `{"proposed_action":"IGNORE","resolution_notes":"Verified"}`
 
-	// Counter role (stocktake.count only): can read and submit batch counts, cannot create/start/cancel.
+	// Counter role (stocktake.count only): can read and submit batch counts, cannot create/start/cancel/reconcile/update/submit-approval.
 	counterGrants := tenantGrants(authz.StocktakeCount)
 	for _, tc := range []struct {
 		method, path, body string
@@ -302,10 +403,14 @@ func TestStocktakesRBAC(t *testing.T) {
 		{"GET", "/api/v1/stocktakes", "", http.StatusOK},
 		{"GET", "/api/v1/stocktakes/" + id.String(), "", http.StatusOK},
 		{"GET", "/api/v1/stocktakes/" + id.String() + "/counts", "", http.StatusOK},
+		{"GET", "/api/v1/stocktakes/" + id.String() + "/reconciliations", "", http.StatusOK},
 		{"POST", "/api/v1/stocktakes/" + id.String() + "/counts/batch", batchBody, http.StatusOK},
 		{"POST", "/api/v1/stocktakes", createBody, http.StatusForbidden},
 		{"POST", "/api/v1/stocktakes/" + id.String() + "/start", `{"version":1}`, http.StatusForbidden},
 		{"POST", "/api/v1/stocktakes/" + id.String() + "/cancel", `{"version":1}`, http.StatusForbidden},
+		{"POST", "/api/v1/stocktakes/" + id.String() + "/reconcile", `{"version":1}`, http.StatusForbidden},
+		{"PATCH", "/api/v1/stocktakes/" + id.String() + "/reconciliations/" + recID.String(), patchRecBody, http.StatusForbidden},
+		{"POST", "/api/v1/stocktakes/" + id.String() + "/submit-approval", `{"version":1}`, http.StatusForbidden},
 	} {
 		rec := serveStocktakes(t, counterGrants, st, tc.method, tc.path, tc.body)
 		if rec.Code != tc.want {
@@ -323,6 +428,10 @@ func TestStocktakesRBAC(t *testing.T) {
 		{"POST", "/api/v1/stocktakes/" + id.String() + "/cancel"},
 		{"GET", "/api/v1/stocktakes/" + id.String() + "/counts"},
 		{"POST", "/api/v1/stocktakes/" + id.String() + "/counts/batch"},
+		{"POST", "/api/v1/stocktakes/" + id.String() + "/reconcile"},
+		{"GET", "/api/v1/stocktakes/" + id.String() + "/reconciliations"},
+		{"PATCH", "/api/v1/stocktakes/" + id.String() + "/reconciliations/" + recID.String()},
+		{"POST", "/api/v1/stocktakes/" + id.String() + "/submit-approval"},
 	} {
 		rec := serveStocktakes(t, otherGrants, st, tc.method, tc.path, `{}`)
 		if rec.Code != http.StatusForbidden {
@@ -687,6 +796,9 @@ func TestStocktakesErrorMapping(t *testing.T) {
 		{"generic validation", stocktakes.ErrValidation, http.StatusUnprocessableEntity, "validation_failed", ""},
 		{"version conflict", stocktakes.ErrVersionConflict, http.StatusConflict, "version_conflict", ""},
 		{"invalid status", stocktakes.ErrInvalidStatus, http.StatusConflict, "invalid_status", ""},
+		{"no approval rule", stocktakes.ErrNoApprovalRule, http.StatusConflict, "no_approval_rule", ""},
+		{"already pending", approvals.ErrAlreadyPending, http.StatusConflict, "already_pending", ""},
+		{"self approval", approvals.ErrSelfApproval, http.StatusForbidden, "self_approval_forbidden", ""},
 		{"busy", stocktakes.ErrBusy, http.StatusServiceUnavailable, "busy", "1"},
 		{"canceled", context.Canceled, http.StatusServiceUnavailable, "unavailable", ""},
 		{"deadline", context.DeadlineExceeded, http.StatusServiceUnavailable, "unavailable", ""},
@@ -710,5 +822,262 @@ func TestStocktakesErrorMapping(t *testing.T) {
 				t.Errorf("Retry-After = %q, want %q", rec.Header().Get("Retry-After"), tc.wantRetry)
 			}
 		})
+	}
+}
+
+func TestStocktakesReconciliationAndApprovalJSONShape(t *testing.T) {
+	id := uuid.New()
+	siteID := uuid.New()
+	assetID := uuid.New()
+	countID := uuid.New()
+	expLocID := uuid.New()
+	obsLocID := uuid.New()
+	expCondID := uuid.New()
+	obsCondID := uuid.New()
+	recID := uuid.New()
+	now := time.Now().UTC()
+
+	st := &fakeStocktakes{
+		recSummary: stocktakes.ReconciliationSummary{
+			TotalMatched:       5,
+			TotalMoved:         2,
+			TotalMissing:       1,
+			TotalUnregistered:  1,
+			TotalConditionDiff: 1,
+			TotalActionable:    4,
+		},
+		reconciliations: map[uuid.UUID][]stocktakes.ReconciliationItem{
+			id: {
+				{
+					ID:                    recID,
+					StocktakeID:           id,
+					AssetID:               &assetID,
+					AssetCode:             "AST-010",
+					AssetName:             "Compressor",
+					AssetStatus:           "AKTIF",
+					CountID:               &countID,
+					ScannedCode:           "AST-010",
+					FindingType:           stocktakes.FindingMoved,
+					ExpectedLocationID:    &expLocID,
+					ExpectedLocationName:  "Hall A",
+					ObservedLocationID:    &obsLocID,
+					ObservedLocationName:  "Hall B",
+					ExpectedConditionID:   &expCondID,
+					ExpectedConditionCode: "BAIK",
+					ExpectedConditionName: "Good",
+					ObservedConditionID:   &obsCondID,
+					ObservedConditionCode: "BAIK",
+					ObservedConditionName: "Good",
+					ProposedAction:        stocktakes.ActionMoveLocation,
+					ProposedPayload:       nil, // verify serialized as {}
+					ResolutionNotes:       "",
+					AppliedAt:             nil,
+					AppliedResult:         nil, // verify serialized as {}
+					CreatedAt:             now,
+					UpdatedAt:             now,
+				},
+			},
+		},
+	}
+	st.put(stocktakes.StocktakeDetail{
+		Stocktake: stocktakes.Stocktake{
+			ID:          id,
+			SessionNo:   "OPN-20260418-REC1",
+			Title:       "Warehouse Audit",
+			CompanyID:   companyID,
+			SiteID:      siteID,
+			Status:      stocktakes.StatusBerjalan,
+			PeriodStart: "2026-04-01",
+			PeriodEnd:   "2026-04-30",
+			Version:     2,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		},
+	})
+	grants := tenantGrants(authz.StocktakeManage)
+
+	// 1. POST /reconcile -> 200 REKONSILIASI
+	rec := serveStocktakes(t, grants, st, "POST", "/api/v1/stocktakes/"+id.String()+"/reconcile", `{"version":2}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reconcile = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if st.lastVersion != 2 {
+		t.Errorf("reconcile version = %d, want 2", st.lastVersion)
+	}
+	var reconciled map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &reconciled); err != nil {
+		t.Fatalf("unmarshal reconcile: %v", err)
+	}
+	if reconciled["status"] != string(stocktakes.StatusRekonsiliasi) {
+		t.Errorf("status = %v, want %s", reconciled["status"], stocktakes.StatusRekonsiliasi)
+	}
+
+	// 2. GET /reconciliations -> 200 with filters, summary, and full ReconciliationItemJSON shape
+	rec = serveStocktakes(t, grants, st, "GET",
+		"/api/v1/stocktakes/"+id.String()+"/reconciliations?finding_type=PINDAH_LOKASI&action=MOVE_LOCATION&limit=25&offset=5", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("listReconciliations = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if st.lastRecFilter.FindingType != stocktakes.FindingMoved ||
+		st.lastRecFilter.Action != stocktakes.ActionMoveLocation ||
+		st.lastRecFilter.Limit != 25 ||
+		st.lastRecFilter.Offset != 5 {
+		t.Errorf("unexpected reconciliation filter: %+v", st.lastRecFilter)
+	}
+	var listResp struct {
+		Items   []map[string]any          `json:"items"`
+		Total   int                       `json:"total"`
+		Summary reconciliationSummaryJSON `json:"summary"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("unmarshal listReconciliations: %v", err)
+	}
+	if listResp.Total != 1 || len(listResp.Items) != 1 {
+		t.Fatalf("reconciliations total=%d len=%d, want 1", listResp.Total, len(listResp.Items))
+	}
+	if listResp.Summary.TotalMatched != 5 ||
+		listResp.Summary.TotalMoved != 2 ||
+		listResp.Summary.TotalMissing != 1 ||
+		listResp.Summary.TotalUnregistered != 1 ||
+		listResp.Summary.TotalConditionDiff != 1 ||
+		listResp.Summary.TotalActionable != 4 {
+		t.Errorf("unexpected reconciliation summary: %+v", listResp.Summary)
+	}
+	item := listResp.Items[0]
+	for _, key := range []string{
+		"id", "stocktake_id", "asset_id", "asset_code", "asset_name", "asset_status",
+		"count_id", "scanned_code", "finding_type",
+		"expected_location_id", "expected_location_name",
+		"observed_location_id", "observed_location_name",
+		"expected_condition_id", "expected_condition_code", "expected_condition_name",
+		"observed_condition_id", "observed_condition_code", "observed_condition_name",
+		"proposed_action", "proposed_payload", "resolution_notes",
+		"applied_at", "applied_result", "created_at", "updated_at",
+	} {
+		if _, ok := item[key]; !ok {
+			t.Errorf("reconciliation item missing key %q", key)
+		}
+	}
+	if payload, ok := item["proposed_payload"].(map[string]any); !ok || payload == nil {
+		t.Errorf("proposed_payload = %#v, want non-nil JSON object {}", item["proposed_payload"])
+	}
+	if applied, ok := item["applied_result"].(map[string]any); !ok || applied == nil {
+		t.Errorf("applied_result = %#v, want non-nil JSON object {}", item["applied_result"])
+	}
+
+	// 3. PATCH /reconciliations/{recId} -> 200
+	patchBody := `{"proposed_action":"IGNORE","resolution_notes":"Temporary relocation","proposed_payload":{"reason":"maintenance"}}`
+	rec = serveStocktakes(t, grants, st, "PATCH", "/api/v1/stocktakes/"+id.String()+"/reconciliations/"+recID.String(), patchBody)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("updateReconciliation = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if st.lastRecUpdateID != recID || st.lastRecUpdate.ProposedAction != stocktakes.ActionIgnore || st.lastRecUpdate.ResolutionNotes != "Temporary relocation" {
+		t.Errorf("unexpected update input: id=%s in=%+v", st.lastRecUpdateID, st.lastRecUpdate)
+	}
+	var updated map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("unmarshal updateReconciliation: %v", err)
+	}
+	if updated["proposed_action"] != string(stocktakes.ActionIgnore) || updated["resolution_notes"] != "Temporary relocation" {
+		t.Errorf("unexpected updated item: %+v", updated)
+	}
+
+	// 4. POST /submit-approval -> 200 MENUNGGU_APPROVAL
+	rec = serveStocktakes(t, grants, st, "POST", "/api/v1/stocktakes/"+id.String()+"/submit-approval", `{"version":3}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submitApproval = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if st.lastVersion != 3 {
+		t.Errorf("submitApproval version = %d, want 3", st.lastVersion)
+	}
+	var submitted map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &submitted); err != nil {
+		t.Fatalf("unmarshal submitApproval: %v", err)
+	}
+	if submitted["status"] != string(stocktakes.StatusMenungguApproval) {
+		t.Errorf("status = %v, want %s", submitted["status"], stocktakes.StatusMenungguApproval)
+	}
+	if submitted["current_approval_request_id"] == nil {
+		t.Errorf("expected current_approval_request_id to be set")
+	}
+}
+
+func TestStocktakesReconciliationValidation(t *testing.T) {
+	grants := tenantGrants(authz.StocktakeManage)
+	id := uuid.New()
+	recID := uuid.New()
+
+	// Query validation on GET /reconciliations
+	queryCases := []struct {
+		name  string
+		query string
+		field string
+	}{
+		{"bad finding_type", "?finding_type=UNKNOWN", "finding_type"},
+		{"bad action", "?action=DELETE_ASSET", "action"},
+		{"limit zero", "?limit=0", "limit"},
+		{"limit too large", "?limit=999", "limit"},
+		{"negative offset", "?offset=-1", "offset"},
+	}
+	for _, tc := range queryCases {
+		t.Run("query/"+tc.name, func(t *testing.T) {
+			rec := serveStocktakes(t, grants, &fakeStocktakes{}, "GET", "/api/v1/stocktakes/"+id.String()+"/reconciliations"+tc.query, "")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d %s, want 400", rec.Code, rec.Body.String())
+			}
+			var body struct {
+				Fields map[string]string `json:"fields"`
+			}
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if body.Fields[tc.field] == "" {
+				t.Errorf("missing field error %q in %v", tc.field, body.Fields)
+			}
+		})
+	}
+
+	// Invalid recId path param -> 404
+	rec := serveStocktakes(t, grants, &fakeStocktakes{}, "PATCH", "/api/v1/stocktakes/"+id.String()+"/reconciliations/not-a-uuid", `{"proposed_action":"IGNORE"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("invalid recId = %d %s, want 404", rec.Code, rec.Body.String())
+	}
+
+	// Missing version on /reconcile and /submit-approval -> 422
+	for _, suffix := range []string{"/reconcile", "/submit-approval"} {
+		rec = serveStocktakes(t, grants, &fakeStocktakes{}, "POST", "/api/v1/stocktakes/"+id.String()+suffix, `{}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s missing version = %d %s, want 422", suffix, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Unknown field on PATCH /reconciliations/{recId} -> 400
+	rec = serveStocktakes(t, grants, &fakeStocktakes{}, "PATCH", "/api/v1/stocktakes/"+id.String()+"/reconciliations/"+recID.String(), `{"unknown":true}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field on patch = %d %s, want 400", rec.Code, rec.Body.String())
+	}
+
+	// Invalid proposed_action & proposed_payload on PATCH -> 422
+	rec = serveStocktakes(t, grants, &fakeStocktakes{}, "PATCH", "/api/v1/stocktakes/"+id.String()+"/reconciliations/"+recID.String(), `{"proposed_action":"INVALID"}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid proposed_action = %d %s, want 422", rec.Code, rec.Body.String())
+	}
+	var errResp struct {
+		Fields map[string]string `json:"fields"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &errResp)
+	if errResp.Fields["proposed_action"] != "invalid" {
+		t.Errorf("fields[proposed_action] = %q, want invalid", errResp.Fields["proposed_action"])
+	}
+
+	rec = serveStocktakes(t, grants, &fakeStocktakes{}, "PATCH", "/api/v1/stocktakes/"+id.String()+"/reconciliations/"+recID.String(), `{
+		"proposed_action": "REGISTER_ASSET",
+		"proposed_payload": {"category_id": "not-a-uuid"}
+	}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid proposed_payload = %d %s, want 422", rec.Code, rec.Body.String())
+	}
+	errResp.Fields = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &errResp)
+	if errResp.Fields["proposed_payload.category_id"] != "invalid" {
+		t.Errorf("fields[proposed_payload.category_id] = %q, want invalid", errResp.Fields["proposed_payload.category_id"])
 	}
 }

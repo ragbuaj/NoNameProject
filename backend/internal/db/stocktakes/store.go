@@ -15,21 +15,34 @@ import (
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
 )
 
 const lockTimeout = "5s"
 
-// Store manages stocktake sessions and field count batches.
+// Store manages stocktake sessions, field count batches, reconciliation, and approval integration.
 // Scoped methods expect authz.Scoped built with Data("st").
 type Store struct {
-	db *db.DB
+	db        *db.DB
+	approvals *approvals.Store
 }
 
 // NewStore creates a stocktakes Store.
-func NewStore(d *db.DB) *Store {
-	return &Store{db: d}
+func NewStore(d *db.DB, app *approvals.Store) *Store {
+	return &Store{
+		db:        d,
+		approvals: app,
+	}
+}
+
+// RegisterApprovalHook registers OnApprovalDecision on the approval store for STOCKTAKE_ADJUSTMENT documents.
+func (s *Store) RegisterApprovalHook() {
+	if s.approvals == nil {
+		return
+	}
+	s.approvals.RegisterDecisionHook(approvals.DocStocktakeAdjustment, s.OnApprovalDecision)
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx) error) error {
@@ -440,6 +453,7 @@ type lockedStocktake struct {
 	siteID     uuid.UUID
 	locationID *uuid.UUID
 	categoryID *uuid.UUID
+	createdBy  uuid.UUID
 	status     Status
 	version    int32
 }
@@ -456,12 +470,12 @@ func lockStocktakeTx(ctx context.Context, tx db.Tx, scope authz.Scoped, id uuid.
 	)
 	err := tx.QueryRow(ctx, `
 		SELECT st.id, st.session_no, st.company_id, st.site_id,
-		       st.location_id, st.category_id, st.status, st.version
+		       st.location_id, st.category_id, st.created_by, st.status, st.version
 		  FROM public.stocktakes st
 		 WHERE st.id = $1 AND (`+cond+`)
 		   `+lockClause, args...).Scan(
 		&ls.id, &ls.sessionNo, &ls.companyID, &ls.siteID,
-		&ls.locationID, &ls.categoryID, &statusStr, &ls.version,
+		&ls.locationID, &ls.categoryID, &ls.createdBy, &statusStr, &ls.version,
 	)
 	if err != nil {
 		return lockedStocktake{}, err

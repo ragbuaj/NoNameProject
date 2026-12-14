@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ragbuaj/NoNameProject/backend/internal/authz"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/stocktakes"
 )
@@ -30,6 +31,10 @@ type Stocktakes interface {
 	Cancel(ctx context.Context, scope authz.Scoped, actor, id uuid.UUID, version int32) (stocktakes.StocktakeDetail, error)
 	ListCounts(ctx context.Context, scope authz.Scoped, stocktakeID uuid.UUID, filter stocktakes.CountListFilter) (stocktakes.CountListResult, error)
 	RecordCountsBatch(ctx context.Context, scope authz.Scoped, actor, id uuid.UUID, in stocktakes.BatchCountsInput) (stocktakes.BatchCountsResult, error)
+	Reconcile(ctx context.Context, scope authz.Scoped, actor, id uuid.UUID, version int32) (stocktakes.StocktakeDetail, error)
+	ListReconciliations(ctx context.Context, scope authz.Scoped, stocktakeID uuid.UUID, filter stocktakes.ReconciliationListFilter) (stocktakes.ReconciliationListResult, error)
+	UpdateReconciliation(ctx context.Context, scope authz.Scoped, actor, stocktakeID, recID uuid.UUID, in stocktakes.UpdateReconciliationInput) (stocktakes.ReconciliationItem, error)
+	SubmitApproval(ctx context.Context, scope authz.Scoped, actor, id uuid.UUID, version int32) (stocktakes.StocktakeDetail, error)
 }
 
 var _ Stocktakes = (*stocktakes.Store)(nil)
@@ -51,6 +56,10 @@ func (h stocktakeHandlers) register(rs *routes) {
 	rs.handle("POST /api/v1/stocktakes/{id}/cancel", manage, h.cancel)
 	rs.handle("GET /api/v1/stocktakes/{id}/counts", read, plain(h.listCounts))
 	rs.handle("POST /api/v1/stocktakes/{id}/counts/batch", count, h.recordCountsBatch)
+	rs.handle("POST /api/v1/stocktakes/{id}/reconcile", manage, h.reconcile)
+	rs.handle("GET /api/v1/stocktakes/{id}/reconciliations", read, plain(h.listReconciliations))
+	rs.handle("PATCH /api/v1/stocktakes/{id}/reconciliations/{recId}", manage, h.updateReconciliation)
+	rs.handle("POST /api/v1/stocktakes/{id}/submit-approval", manage, h.submitApproval)
 }
 
 func stocktakeReadScope(r *http.Request) authz.Scoped {
@@ -164,6 +173,44 @@ type stocktakeBatchCountsResultJSON struct {
 	DuplicateCount int                            `json:"duplicate_count"`
 }
 
+type reconciliationSummaryJSON struct {
+	TotalMatched       int `json:"total_matched"`
+	TotalMoved         int `json:"total_moved"`
+	TotalMissing       int `json:"total_missing"`
+	TotalUnregistered  int `json:"total_unregistered"`
+	TotalConditionDiff int `json:"total_condition_diff"`
+	TotalActionable    int `json:"total_actionable"`
+}
+
+type reconciliationItemJSON struct {
+	ID                    uuid.UUID                 `json:"id"`
+	StocktakeID           uuid.UUID                 `json:"stocktake_id"`
+	AssetID               *uuid.UUID                `json:"asset_id"`
+	AssetCode             string                    `json:"asset_code"`
+	AssetName             string                    `json:"asset_name"`
+	AssetStatus           string                    `json:"asset_status"`
+	CountID               *uuid.UUID                `json:"count_id"`
+	ScannedCode           string                    `json:"scanned_code"`
+	FindingType           stocktakes.FindingType    `json:"finding_type"`
+	ExpectedLocationID    *uuid.UUID                `json:"expected_location_id"`
+	ExpectedLocationName  string                    `json:"expected_location_name"`
+	ObservedLocationID    *uuid.UUID                `json:"observed_location_id"`
+	ObservedLocationName  string                    `json:"observed_location_name"`
+	ExpectedConditionID   *uuid.UUID                `json:"expected_condition_id"`
+	ExpectedConditionCode string                    `json:"expected_condition_code"`
+	ExpectedConditionName string                    `json:"expected_condition_name"`
+	ObservedConditionID   *uuid.UUID                `json:"observed_condition_id"`
+	ObservedConditionCode string                    `json:"observed_condition_code"`
+	ObservedConditionName string                    `json:"observed_condition_name"`
+	ProposedAction        stocktakes.ProposedAction `json:"proposed_action"`
+	ProposedPayload       map[string]any            `json:"proposed_payload"`
+	ResolutionNotes       string                    `json:"resolution_notes"`
+	AppliedAt             *time.Time                `json:"applied_at"`
+	AppliedResult         map[string]any            `json:"applied_result"`
+	CreatedAt             time.Time                 `json:"created_at"`
+	UpdatedAt             time.Time                 `json:"updated_at"`
+}
+
 func toStocktakeJSON(st stocktakes.Stocktake) stocktakeJSON {
 	return stocktakeJSON{
 		ID:                       st.ID,
@@ -262,6 +309,45 @@ func toStocktakeBatchCountsResultJSON(res stocktakes.BatchCountsResult) stocktak
 	}
 }
 
+func toReconciliationItemJSON(item stocktakes.ReconciliationItem) reconciliationItemJSON {
+	proposedPayload := item.ProposedPayload
+	if proposedPayload == nil {
+		proposedPayload = map[string]any{}
+	}
+	appliedResult := item.AppliedResult
+	if appliedResult == nil {
+		appliedResult = map[string]any{}
+	}
+	return reconciliationItemJSON{
+		ID:                    item.ID,
+		StocktakeID:           item.StocktakeID,
+		AssetID:               item.AssetID,
+		AssetCode:             item.AssetCode,
+		AssetName:             item.AssetName,
+		AssetStatus:           item.AssetStatus,
+		CountID:               item.CountID,
+		ScannedCode:           item.ScannedCode,
+		FindingType:           item.FindingType,
+		ExpectedLocationID:    item.ExpectedLocationID,
+		ExpectedLocationName:  item.ExpectedLocationName,
+		ObservedLocationID:    item.ObservedLocationID,
+		ObservedLocationName:  item.ObservedLocationName,
+		ExpectedConditionID:   item.ExpectedConditionID,
+		ExpectedConditionCode: item.ExpectedConditionCode,
+		ExpectedConditionName: item.ExpectedConditionName,
+		ObservedConditionID:   item.ObservedConditionID,
+		ObservedConditionCode: item.ObservedConditionCode,
+		ObservedConditionName: item.ObservedConditionName,
+		ProposedAction:        item.ProposedAction,
+		ProposedPayload:       proposedPayload,
+		ResolutionNotes:       item.ResolutionNotes,
+		AppliedAt:             item.AppliedAt,
+		AppliedResult:         appliedResult,
+		CreatedAt:             item.CreatedAt,
+		UpdatedAt:             item.UpdatedAt,
+	}
+}
+
 // ------------------------------------------------------------------ bodies
 
 type createStocktakeBody struct {
@@ -291,6 +377,12 @@ type batchCountItemBody struct {
 
 type batchCountsBody struct {
 	Items []batchCountItemBody `json:"items"`
+}
+
+type updateReconciliationBody struct {
+	ProposedAction  *string        `json:"proposed_action"`
+	ResolutionNotes *string        `json:"resolution_notes"`
+	ProposedPayload map[string]any `json:"proposed_payload"`
 }
 
 // ---------------------------------------------------------------- handlers
@@ -601,6 +693,171 @@ func (h stocktakeHandlers) recordCountsBatch(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, toStocktakeBatchCountsResultJSON(res))
 }
 
+func pathRecID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue("recId"))
+	if err != nil || id == uuid.Nil {
+		writeErr(w, http.StatusNotFound, "not_found")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h stocktakeHandlers) reconcile(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body stocktakeVersionBody
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	requireVersion(errs, body.Version)
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	d, err := h.store.Reconcile(r.Context(), stocktakeManageScope(r), actor, id, *body.Version)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toStocktakeDetailJSON(d))
+}
+
+func (h stocktakeHandlers) listReconciliations(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	q := r.URL.Query()
+	var filter stocktakes.ReconciliationListFilter
+
+	if raw := q.Get("finding_type"); raw != "" {
+		ft := stocktakes.FindingType(raw)
+		if !ft.Valid() {
+			errs["finding_type"] = "invalid"
+		} else {
+			filter.FindingType = ft
+		}
+	}
+	if raw := q.Get("action"); raw != "" {
+		act := stocktakes.ProposedAction(raw)
+		if !act.Valid() {
+			errs["action"] = "invalid"
+		} else {
+			filter.Action = act
+		}
+	}
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > stocktakes.MaxListLimit {
+			errs["limit"] = "invalid"
+		} else {
+			filter.Limit = n
+		}
+	}
+	if raw := q.Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > stocktakes.MaxOffset {
+			errs["offset"] = "invalid"
+		} else {
+			filter.Offset = n
+		}
+	}
+	if !validOrReport400(w, errs) {
+		return
+	}
+
+	res, err := h.store.ListReconciliations(r.Context(), stocktakeReadScope(r), id, filter)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+
+	items := make([]reconciliationItemJSON, 0, len(res.Items))
+	for _, item := range res.Items {
+		items = append(items, toReconciliationItemJSON(item))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+		"total": res.Total,
+		"summary": reconciliationSummaryJSON{
+			TotalMatched:       res.Summary.TotalMatched,
+			TotalMoved:         res.Summary.TotalMoved,
+			TotalMissing:       res.Summary.TotalMissing,
+			TotalUnregistered:  res.Summary.TotalUnregistered,
+			TotalConditionDiff: res.Summary.TotalConditionDiff,
+			TotalActionable:    res.Summary.TotalActionable,
+		},
+	})
+}
+
+func (h stocktakeHandlers) updateReconciliation(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	recID, ok := pathRecID(w, r)
+	if !ok {
+		return
+	}
+	var body updateReconciliationBody
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	in := stocktakes.UpdateReconciliationInput{
+		ProposedAction:  stocktakes.ProposedAction(strings.TrimSpace(deref(body.ProposedAction))),
+		ResolutionNotes: deref(body.ResolutionNotes),
+		ProposedPayload: body.ProposedPayload,
+	}
+	if err := in.Validate(); err != nil {
+		var valErr *stocktakes.ValidationError
+		if errors.As(err, &valErr) {
+			errs = merge(errs, organization.FieldErrors(valErr.Fields))
+		}
+	}
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	item, err := h.store.UpdateReconciliation(r.Context(), stocktakeManageScope(r), actor, id, recID, in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toReconciliationItemJSON(item))
+}
+
+func (h stocktakeHandlers) submitApproval(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body stocktakeVersionBody
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	requireVersion(errs, body.Version)
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	d, err := h.store.SubmitApproval(r.Context(), stocktakeManageScope(r), actor, id, *body.Version)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toStocktakeDetailJSON(d))
+}
+
 func (h stocktakeHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var valErr *stocktakes.ValidationError
 	switch {
@@ -614,6 +871,12 @@ func (h stocktakeHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		writeErr(w, http.StatusConflict, "version_conflict")
 	case errors.Is(err, stocktakes.ErrInvalidStatus):
 		writeErr(w, http.StatusConflict, "invalid_status")
+	case errors.Is(err, stocktakes.ErrNoApprovalRule):
+		writeErr(w, http.StatusConflict, "no_approval_rule")
+	case errors.Is(err, approvals.ErrAlreadyPending):
+		writeErr(w, http.StatusConflict, "already_pending")
+	case errors.Is(err, approvals.ErrSelfApproval):
+		writeErr(w, http.StatusForbidden, "self_approval_forbidden")
 	case errors.Is(err, stocktakes.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		writeErr(w, http.StatusServiceUnavailable, "busy")

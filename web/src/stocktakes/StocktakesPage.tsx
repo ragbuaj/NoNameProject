@@ -14,6 +14,7 @@ import {
   Scale,
   ScanLine,
   Search,
+  Send,
   Users,
   X,
   XCircle,
@@ -63,6 +64,7 @@ import {
   type StocktakeStatus,
   type StocktakeSummary,
 } from './api'
+import { ReconciliationPanel } from './ReconciliationPanel'
 import { StocktakeFormModal } from './StocktakeFormModal'
 
 const PAGE_SIZE = 25
@@ -180,6 +182,11 @@ function StocktakeStepper({ status }: { status: StocktakeStatus }) {
 }
 
 type CountsTab = 'all' | 'registered' | 'unregistered'
+type DetailSectionTab = 'counts' | 'reconciliation'
+
+function isReconciledStatus(status: StocktakeStatus | undefined): boolean {
+  return status === 'REKONSILIASI' || status === 'MENUNGGU_APPROVAL' || status === 'SELESAI'
+}
 
 interface StocktakeDetailModalProps {
   stocktakeId: string | null
@@ -231,6 +238,10 @@ function StocktakeDetailModalInner({
   const [reloadSeq, setReloadSeq] = useState(0)
 
   const [countsTab, setCountsTab] = useState<CountsTab>('all')
+  const [sectionTab, setSectionTab] = useState<DetailSectionTab>(() =>
+    isReconciledStatus(initialStocktake?.status) ? 'reconciliation' : 'counts',
+  )
+  const sectionTabManualRef = useRef(false)
   const [countsState, setCountsState] = useState<{
     loaded: boolean
     items: CountItem[]
@@ -258,6 +269,9 @@ function StocktakeDetailModalInner({
       .then((d) => {
         if (!ctrl.signal.aborted) {
           setDetailState({ seq: currentSeq, detail: d, error: null })
+          if (!sectionTabManualRef.current && isReconciledStatus(d.status)) {
+            setSectionTab('reconciliation')
+          }
         }
       })
       .catch((err: unknown) => {
@@ -345,9 +359,66 @@ function StocktakeDetailModalInner({
     }
   }
 
+  const handleReconcile = async () => {
+    if (!detail || busy) return
+    setBusy(true)
+    setActionError('')
+    try {
+      const updated = await stocktakeApi.reconcile(token, detail.id, detail.version)
+      setDetail(updated)
+      setSectionTab('reconciliation')
+      sectionTabManualRef.current = true
+      setReloadSeq((n) => n + 1)
+      toast({
+        title: t('stocktakes.toast.reconciledTitle'),
+        description: t('stocktakes.toast.reconciledDesc', { code: updated.session_no }),
+        variant: 'success',
+      })
+      onChanged()
+    } catch (err) {
+      handleActionError(err, 'stocktakes.toast.reconcileFailTitle')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSubmitApproval = async () => {
+    if (!detail || busy) return
+    setBusy(true)
+    setActionError('')
+    try {
+      const updated = await stocktakeApi.submitApproval(token, detail.id, detail.version)
+      setDetail(updated)
+      setReloadSeq((n) => n + 1)
+      const isAutoApproved = updated.status === 'SELESAI'
+      toast({
+        title: t(
+          isAutoApproved
+            ? 'stocktakes.toast.autoApprovedTitle'
+            : 'stocktakes.toast.submittedTitle',
+        ),
+        description: t(
+          isAutoApproved ? 'stocktakes.toast.autoApprovedDesc' : 'stocktakes.toast.submittedDesc',
+          { code: updated.session_no },
+        ),
+        variant: 'success',
+      })
+      onChanged()
+    } catch (err) {
+      handleActionError(err, 'stocktakes.toast.submitFailTitle')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const headerData = detail ?? initialStocktake
   const canStart = canManage && detail && detail.status === 'DRAFT'
   const canScan = detail && detail.status === 'BERJALAN'
+  const canReconcile = canManage && detail && detail.status === 'BERJALAN'
+  const canSubmitApproval = canManage && detail && detail.status === 'REKONSILIASI'
+  const showReconciliationTab = Boolean(detail && isReconciledStatus(detail.status))
+  const activeSectionTab: DetailSectionTab =
+    showReconciliationTab && sectionTab === 'reconciliation' ? 'reconciliation' : 'counts'
   const canCancel =
     canManage && detail && (detail.status === 'DRAFT' || detail.status === 'BERJALAN')
 
@@ -549,8 +620,65 @@ function StocktakeDetailModalInner({
                     )}
                   </div>
 
-                  {/* Scanned Counts Tabs */}
-                  <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+                  {/* Detail Section Tabs: Scanned Counts & Reconciliation */}
+                  {showReconciliationTab && (
+                    <div
+                      role="tablist"
+                      aria-label={t('stocktakes.detail.tabsAria')}
+                      data-testid="detail-section-tabs"
+                      className="inline-flex w-full rounded-md border border-border bg-muted/40 p-1 sm:w-auto"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeSectionTab === 'reconciliation'}
+                        data-testid="tab-reconciliation"
+                        onClick={() => {
+                          setSectionTab('reconciliation')
+                          sectionTabManualRef.current = true
+                        }}
+                        className={cn(
+                          'min-h-11 flex-1 rounded-sm px-3.5 text-xs font-semibold transition-colors sm:min-h-9 sm:flex-initial',
+                          activeSectionTab === 'reconciliation'
+                            ? 'bg-card text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {t('stocktakes.detail.tabReconciliation')}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeSectionTab === 'counts'}
+                        data-testid="tab-counts"
+                        onClick={() => {
+                          setSectionTab('counts')
+                          sectionTabManualRef.current = true
+                        }}
+                        className={cn(
+                          'min-h-11 flex-1 rounded-sm px-3.5 text-xs font-semibold transition-colors sm:min-h-9 sm:flex-initial',
+                          activeSectionTab === 'counts'
+                            ? 'bg-card text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {t('stocktakes.detail.tabCounts')}
+                      </button>
+                    </div>
+                  )}
+
+                  {activeSectionTab === 'reconciliation' && showReconciliationTab ? (
+                    <ReconciliationPanel
+                      detail={detail}
+                      token={token}
+                      canManage={canManage}
+                      reloadSeq={reloadSeq}
+                      onNavigateAway={onClose}
+                      onItemUpdated={() => setActionError('')}
+                    />
+                  ) : (
+                    /* Scanned Counts Tabs */
+                    <div className="space-y-3 rounded-lg border border-border bg-card p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-foreground">
                         {t('stocktakes.counts.title')}
@@ -654,7 +782,8 @@ function StocktakeDetailModalInner({
                         })}
                       </ul>
                     )}
-                  </div>
+                    </div>
+                  )}
                 </>
               )}
             </>
@@ -716,7 +845,7 @@ function StocktakeDetailModalInner({
                 </Button>
               )}
               {canScan && detail && (
-                <Button asChild className="min-h-11 sm:min-h-9">
+                <Button asChild variant="outline" className="min-h-11 sm:min-h-9">
                   <Link
                     to={`/scan?session=${encodeURIComponent(detail.id)}`}
                     onNavigate={onClose}
@@ -725,6 +854,30 @@ function StocktakeDetailModalInner({
                     <ScanLine className="size-4" aria-hidden="true" />
                     {t('stocktakes.action.openScanner')}
                   </Link>
+                </Button>
+              )}
+              {canReconcile && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleReconcile()}
+                  className="min-h-11 sm:min-h-9"
+                >
+                  <Scale className="size-4" aria-hidden="true" />
+                  {busy ? t('stocktakes.action.reconciling') : t('stocktakes.action.startReconcile')}
+                </Button>
+              )}
+              {canSubmitApproval && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSubmitApproval()}
+                  className="min-h-11 sm:min-h-9"
+                >
+                  <Send className="size-4" aria-hidden="true" />
+                  {busy
+                    ? t('stocktakes.action.submittingApproval')
+                    : t('stocktakes.action.submitApproval')}
                 </Button>
               )}
               <Button
