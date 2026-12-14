@@ -34,6 +34,11 @@ func JobFor(ctx context.Context) (Job, error) {
 	return Job{TenantID: id}, nil
 }
 
+// NewJob builds a Job for a verified tenant ID (e.g. from a cross-tenant periodic dispatcher).
+func NewJob(id ID) Job {
+	return Job{TenantID: id}
+}
+
 // Context restores the job's tenant into ctx for the worker. On error it
 // returns ctx unchanged (never nil), still without a tenant.
 func (j Job) Context(ctx context.Context) (context.Context, error) {

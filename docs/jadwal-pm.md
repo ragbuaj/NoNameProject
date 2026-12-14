@@ -77,6 +77,7 @@ Endpoint `GET /api/v1/maintenance-schedules/calendar` mengembalikan daftar kejad
 |---|---|---|---|
 | `GET` | `/api/v1/maintenance-schedules` | `pm.manage` atau `wo.read` | Daftar jadwal terpaginasi `{ summary, items, total, limit, offset }`. Filter opsional: `q` (atau `search`), `target_type`, `trigger_type`, `asset_id`, `category_id`, `site_id`, `job_template_id`, `is_active` (`true`/`false`), `due_only` (`true`/`false`), `limit` (`1..200`, default `50`), `offset` (`0..100000`). |
 | `GET` | `/api/v1/maintenance-schedules/calendar` | `pm.manage` atau `wo.read` | Proyeksi kalender `{ from, to, items }` (format tanggal `YYYY-MM-DD`). Query opsional: `from`, `to` (rentang maks. `93` hari). |
+| `POST` | `/api/v1/maintenance-schedules/generate` | `pm.manage` | Jalankan generator WO jatuh tempo secara manual untuk cakupan pemanggil (`200` `{ generated, generated_count, skipped_count, checked_count }`). Idempoten. |
 | `POST` | `/api/v1/maintenance-schedules` | `pm.manage` | Buat jadwal perawatan baru (`201`). Tanggal `anchor_date` dan `next_due_date` memakai format `YYYY-MM-DD`. |
 | `GET` | `/api/v1/maintenance-schedules/{id}` | `pm.manage` atau `wo.read` | Detail satu jadwal beserta nilai meter terkini (`200`). |
 | `PATCH` | `/api/v1/maintenance-schedules/{id}` | `pm.manage` | Perbarui jadwal dengan optimistic locking `version` (`200`). |
@@ -95,3 +96,19 @@ Endpoint `GET /api/v1/maintenance-schedules/calendar` mengembalikan daftar kejad
 | `*pm.ValidationError` / `ErrValidation` | `422` | `validation_failed` (dengan `fields`) |
 | `ErrBusy` | `503` | `busy` (`Retry-After: 1`) |
 | `context.Canceled`, `context.DeadlineExceeded` | `503` | `unavailable` |
+
+---
+
+## 6. Generator WO otomatis (River · Issue #30)
+
+- **Migrasi `00025_pm_wo_generator.sql`**:
+  - Menambahkan `work_orders.maintenance_schedule_id` (FK komposit ke `maintenance_schedules`) untuk melacak asal jadwal PM pada setiap WO.
+  - Membuat tabel `public.pm_generation_runs` ber-RLS dengan constraint `UNIQUE (tenant_id, schedule_id, asset_id, due_key)` sehingga satu jatuh tempo (`date:YYYY-MM-DD` atau `meter:<nilai>`) menghasilkan tepat satu WO secara atomik dan idempoten.
+  - Menyediakan fungsi `SECURITY DEFINER` terbatas `public.list_active_pm_tenant_ids()` yang hanya mengembalikan UUID tenant dengan jadwal aktif.
+- **Alur River (ADR-0007)**:
+  - Job periodik `pm_wo_dispatch` berjalan setiap 1 jam (dijamin berjalan sekali antar instance oleh leader election River) dan mengantrekan job bertenant `pm_wo_generate` (`tenant.Job`, `UniqueOpts{ByArgs: true}`, `MaxAttempts: 5`, timeout 2 menit).
+  - Worker `pm_wo_generate` memulihkan konteks tenant (`job.Args.Context(ctx)`), lalu menjalankan `GenerateDueWorkOrders` di dalam transaksi RLS.
+- **Pemajuan jadwal**:
+  - `TIME_FIXED`: `next_due_date` langsung dimajukan satu interval saat WO dibuat agar ritme kalender tetap.
+  - `TIME_FLOATING`: `next_due_date` dipertahankan hingga WO selesai (`SELESAI`), lalu dimajukan dari tanggal penyelesaian (`AdvanceFloatingOnWOCompleteTx`).
+  - `METER` (aset): `last_meter_value` diperbarui ke pembacaan terkini dan `next_due_meter` dimajukan melampaui pembacaan tersebut.

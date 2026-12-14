@@ -22,6 +22,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/approvals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/audit"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/pm"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
 	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
@@ -1127,6 +1128,9 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 				return err
 			}
 			if err := applyPostWorkConditionTx(ctx, tx, id, locked.assetID, *locked.postWorkConditionID, actor); err != nil {
+				return err
+			}
+			if err := pm.AdvanceFloatingOnWOCompleteTx(ctx, tx, id); err != nil {
 				return err
 			}
 

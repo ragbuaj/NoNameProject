@@ -87,6 +87,7 @@ func cleanup() {
 	for _, id := range []tenant.ID{tenantA, tenantB} {
 		err := asOwner(ctx, id, func(tx pgx.Tx) error {
 			for _, stmt := range []string{
+				`ALTER TABLE public.wo_status_history DISABLE TRIGGER wo_status_history_append_only`,
 				`ALTER TABLE public.meter_readings DISABLE TRIGGER meter_readings_append_only`,
 				`ALTER TABLE public.asset_events DISABLE TRIGGER asset_events_append_only`,
 				`ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only`,
@@ -102,6 +103,10 @@ func cleanup() {
 			}
 			for _, table := range []string{
 				"audit_log",
+				"pm_generation_runs",
+				"wo_status_history",
+				"wo_tools", "wo_parts", "wo_tasks", "wo_labor", "wo_photos",
+				"work_orders",
 				"maintenance_schedules",
 				"meter_readings",
 				"asset_meters",
@@ -119,6 +124,7 @@ func cleanup() {
 				`ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only`,
 				`ALTER TABLE public.asset_events ENABLE TRIGGER asset_events_append_only`,
 				`ALTER TABLE public.meter_readings ENABLE TRIGGER meter_readings_append_only`,
+				`ALTER TABLE public.wo_status_history ENABLE TRIGGER wo_status_history_append_only`,
 			} {
 				if _, err := tx.Exec(ctx, stmt); err != nil {
 					return err

@@ -5,6 +5,8 @@ export const pm: { id: Record<string, string>; en: Record<string, string> } = {
     'pm.page.subtitle':
       'Kelola jadwal perawatan berbasis waktu (tetap & mengambang) serta berbasis meter untuk aset dan kategori.',
     'pm.page.createCta': 'Buat Jadwal PM',
+    'pm.page.generateCta': 'Jalankan Generator WO',
+    'pm.page.generating': 'Memproses…',
     'pm.page.refresh': 'Muat ulang',
     'pm.page.loading': 'Memuat daftar jadwal perawatan…',
     'pm.page.count': 'Menampilkan {count} jadwal',
@@ -167,6 +169,10 @@ export const pm: { id: Record<string, string>; en: Record<string, string> } = {
     'pm.toast.activatedDesc': 'Jadwal {code} kembali aktif.',
     'pm.toast.deactivatedTitle': 'Jadwal PM dinonaktifkan',
     'pm.toast.deactivatedDesc': 'Jadwal {code} dinonaktifkan.',
+    'pm.toast.generateSuccessTitle': 'Generator WO selesai',
+    'pm.toast.generateSuccessDesc': '{generated} WO baru dibuat ({skipped} sudah ada, {checked} jadwal diperiksa).',
+    'pm.toast.generateNoneDesc': 'Tidak ada jadwal jatuh tempo baru ({checked} jadwal diperiksa).',
+    'pm.toast.generateFailTitle': 'Gagal menjalankan generator WO',
     'pm.toast.statusFailTitle': 'Gagal mengubah status jadwal PM',
   },
   en: {
@@ -175,6 +181,8 @@ export const pm: { id: Record<string, string>; en: Record<string, string> } = {
     'pm.page.subtitle':
       'Manage fixed-time, floating-time, and meter-based preventive maintenance schedules for assets and categories.',
     'pm.page.createCta': 'Create PM Schedule',
+    'pm.page.generateCta': 'Run WO Generator',
+    'pm.page.generating': 'Running…',
     'pm.page.refresh': 'Refresh',
     'pm.page.loading': 'Loading maintenance schedules…',
     'pm.page.count': 'Showing {count} schedules',
@@ -337,6 +345,10 @@ export const pm: { id: Record<string, string>; en: Record<string, string> } = {
     'pm.toast.activatedDesc': 'Schedule {code} is active again.',
     'pm.toast.deactivatedTitle': 'PM schedule deactivated',
     'pm.toast.deactivatedDesc': 'Schedule {code} has been deactivated.',
+    'pm.toast.generateSuccessTitle': 'WO generator completed',
+    'pm.toast.generateSuccessDesc': '{generated} new WO created ({skipped} already generated, {checked} schedules checked).',
+    'pm.toast.generateNoneDesc': 'No new due schedules found ({checked} schedules checked).',
+    'pm.toast.generateFailTitle': 'Failed to run WO generator',
     'pm.toast.statusFailTitle': 'Failed to update PM schedule status',
   },
 }

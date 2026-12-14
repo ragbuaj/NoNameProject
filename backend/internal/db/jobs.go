@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/ragbuaj/NoNameProject/backend/internal/tenant"
 )
 
 // Jobs is the background job queue (ADR-0007, River on the same PostgreSQL).
@@ -24,12 +26,14 @@ type Jobs struct {
 }
 
 // NewJobs builds the queue client. workers holds the job types this process
-// can run; Start begins running them.
-func (d *DB) NewJobs(workers *river.Workers, log *slog.Logger) (*Jobs, error) {
+// can run; optional periodic jobs run on a River leader schedule; Start begins
+// running them.
+func (d *DB) NewJobs(workers *river.Workers, log *slog.Logger, periodic ...*river.PeriodicJob) (*Jobs, error) {
 	client, err := river.NewClient(riverpgxv5.New(d.pool), &river.Config{
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
-		Workers: workers,
-		Logger:  log,
+		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
+		Workers:      workers,
+		PeriodicJobs: periodic,
+		Logger:       log,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("db: create job client: %w", err)
@@ -64,4 +68,40 @@ func (j *Jobs) Enqueue(ctx context.Context, tx Tx, args river.JobArgs, opts *riv
 		return fmt.Errorf("db: enqueue %s: %w", args.Kind(), err)
 	}
 	return nil
+}
+
+// EnqueueDirect inserts a job outside a tenant transaction, for periodic
+// dispatcher jobs that fan out tenant-scoped jobs.
+func (j *Jobs) EnqueueDirect(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) error {
+	if _, err := j.client.Insert(ctx, args, opts); err != nil {
+		return fmt.Errorf("db: enqueue direct %s: %w", args.Kind(), err)
+	}
+	return nil
+}
+
+// ListActivePMTenantIDs returns tenant IDs that have at least one active
+// maintenance schedule, using the SECURITY DEFINER helper function.
+func (d *DB) ListActivePMTenantIDs(ctx context.Context) ([]tenant.ID, error) {
+	rows, err := d.pool.Query(ctx, `SELECT public.list_active_pm_tenant_ids()::text`)
+	if err != nil {
+		return nil, fmt.Errorf("db: list active pm tenants: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []tenant.ID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("db: scan active pm tenant: %w", err)
+		}
+		tid, err := tenant.Parse(raw)
+		if err != nil {
+			return nil, fmt.Errorf("db: parse active pm tenant: %w", err)
+		}
+		ids = append(ids, tid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: list active pm tenants: %w", err)
+	}
+	return ids, nil
 }
