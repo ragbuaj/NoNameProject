@@ -29,6 +29,8 @@ const loadLocationsPage = () => import('@/locations/LocationsPage').then((m) => 
 const loadMaintenanceSchedulesPage = () => import('@/pm/MaintenanceSchedulesPage').then((m) => ({ default: m.MaintenanceSchedulesPage }))
 const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
+const loadStocktakeScanPage = () => import('@/stocktakes/StocktakeScanPage').then((m) => ({ default: m.StocktakeScanPage }))
+const loadStocktakesPage = () => import('@/stocktakes/StocktakesPage').then((m) => ({ default: m.StocktakesPage }))
 const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
 const loadTransfersPage = () => import('@/transfers/TransfersPage').then((m) => ({ default: m.TransfersPage }))
 const loadVendorsPage = () => import('@/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
@@ -443,6 +445,18 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadDisposalsPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'stocktake':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadStocktakesPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'scan':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadStocktakeScanPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'org':
