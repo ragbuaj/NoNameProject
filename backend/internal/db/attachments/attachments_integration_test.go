@@ -35,6 +35,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/assets"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/attachments"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/categories"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/disposals"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/employees"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/imports"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/jobtemplates"
@@ -600,7 +601,7 @@ func router(w world, grants authz.Grants) http.Handler {
 	return httpapi.NewRouter(pinger{}, auth.Middleware(verifier{w.id}, resolver{w.actor}, quiet),
 		organization.NewStore(appDB), fixedAccess{grants: grants}, employees.NewStore(appDB), categories.NewStore(appDB),
 		locations.NewStore(appDB), vendors.NewStore(appDB), tenantconfig.NewStore(appDB), assets.NewStore(appDB),
-		attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), files, nil), onboarding.NewStore(appDB, nil, nil, ""), approvals.NewStore(appDB, nil), workrequests.NewStore(appDB), workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil), jobtemplates.NewStore(appDB), pm.NewStore(appDB), transfers.NewStore(appDB, approvals.NewStore(appDB, nil)), files, "https://app.test", quiet)
+		attachments.NewStore(appDB), meters.NewStore(appDB), imports.NewService(appDB, imports.NewStore(appDB), files, nil), onboarding.NewStore(appDB, nil, nil, ""), approvals.NewStore(appDB, nil), workrequests.NewStore(appDB), workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil), jobtemplates.NewStore(appDB), pm.NewStore(appDB), transfers.NewStore(appDB, approvals.NewStore(appDB, nil)), disposals.NewStore(appDB, approvals.NewStore(appDB, nil)), files, "https://app.test", quiet)
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {

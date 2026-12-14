@@ -5,6 +5,7 @@ import { useLocale, type Locale } from '@/components/ui/language-toggle'
 import { approvals } from './approvals'
 import { assets } from './assets'
 import { common } from './common'
+import { disposals } from './disposals'
 import { jobtemplates } from './jobtemplates'
 import { master } from './master'
 import { pm } from './pm'
@@ -27,6 +28,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...jobtemplates.id,
     ...pm.id,
     ...transfers.id,
+    ...disposals.id,
     ...workorders.id,
     ...workrequests.id,
   },
@@ -39,6 +41,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...jobtemplates.en,
     ...pm.en,
     ...transfers.en,
+    ...disposals.en,
     ...workorders.en,
     ...workrequests.en,
   },
