@@ -40,14 +40,23 @@ export class ApiError extends Error {
   readonly fields: FieldErrors
   /** Permission codes the caller lacks (error "escalation"). */
   readonly permissions: string[]
+  /** Optional list of reason codes (e.g. completion_requirements_unmet). */
+  readonly reasons: string[]
 
-  constructor(status: number, code: string, fields: FieldErrors = {}, permissions: string[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    fields: FieldErrors = {},
+    permissions: string[] = [],
+    reasons: string[] = [],
+  ) {
     super(`API ${status} ${code}`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
     this.permissions = permissions
+    this.reasons = reasons
   }
 }
 
@@ -69,10 +78,11 @@ export async function call<T>(token: string, method: string, path: string, body?
     // Not JSON (a proxy error page and the like); handled below.
   }
   if (!res.ok) {
-    const err = (data ?? {}) as { error?: unknown; fields?: unknown; permissions?: unknown }
+    const err = (data ?? {}) as { error?: unknown; fields?: unknown; permissions?: unknown; reasons?: unknown }
     const fields = err.fields && typeof err.fields === 'object' ? (err.fields as FieldErrors) : {}
     const permissions = Array.isArray(err.permissions) ? err.permissions.filter((p): p is string => typeof p === 'string') : []
-    throw new ApiError(res.status, typeof err.error === 'string' ? err.error : 'unknown', fields, permissions)
+    const reasons = Array.isArray(err.reasons) ? err.reasons.filter((r): r is string => typeof r === 'string') : []
+    throw new ApiError(res.status, typeof err.error === 'string' ? err.error : 'unknown', fields, permissions, reasons)
   }
   return data as T
 }

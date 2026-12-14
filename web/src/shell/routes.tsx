@@ -75,7 +75,7 @@ export const routes: readonly AppRoute[] = [
 
   // Reached from the bottom navigation on phones (ADR-0018).
   { id: 'scan', path: '/scan', label: 'Scan', labelKey: 'route.scan.label', title: 'Scan QR', titleKey: 'route.scan.title', icon: ScanLine, access: ['asset.read'], placeholder: true },
-  { id: 'tasks', path: '/tugas', label: 'Tugas', labelKey: 'route.tasks.label', title: 'Tugas saya', titleKey: 'route.tasks.title', icon: ClipboardList, access: 'signed-in', placeholder: true },
+  { id: 'tasks', path: '/tugas', label: 'Tugas', labelKey: 'route.tasks.label', title: 'Tugas saya', titleKey: 'route.tasks.title', icon: ClipboardList, access: 'signed-in' },
   { id: 'account', path: '/akun', label: 'Akun', labelKey: 'route.account.label', title: 'Akun', titleKey: 'route.account.title', icon: UserRound, access: 'public' },
 ]
 

@@ -30,7 +30,7 @@ func apiRoutes(org Organization, acc Access, emp Employees, cat Categories, loc 
 	onboardingHandlers{store: ob, log: log}.register(rs)
 	approvalHandlers{store: app, access: acc, log: log}.register(rs)
 	workRequestHandlers{store: wr, files: files, log: log}.register(rs)
-	workOrderHandlers{store: wo, log: log}.register(rs)
+	workOrderHandlers{store: wo, files: files, log: log}.register(rs)
 	jobTemplateHandlers{store: jt, log: log}.register(rs)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})

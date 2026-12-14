@@ -96,17 +96,41 @@ Untuk kondisi kritis yang membutuhkan tindakan segera tanpa menunggu persetujuan
 
 ---
 
-## 6. HTTP API (`/api/v1/work-orders`)
+## 6. Eksekusi Work Order di lapangan
+
+Saat WO berada pada status `DIKERJAKAN`, teknisi (dengan izin `wo.execute` pada cakupan `workorders.Data("w")`) mencatat realisasi pekerjaan secara bertahap:
+
+1. **Checklist tugas (`PATCH /api/v1/work-orders/{id}/tasks/{taskId}`)**: menandai langkah kerja selesai/belum selesai (`is_completed`), mencatat `completed_by` & `completed_at`, dan menaikkan `version` WO.
+2. **Realisasi suku cadang & komponen (`POST /api/v1/work-orders/{id}/parts/actual`)**: memperbarui `actual_qty` pada baris `wo_parts` yang ada (`part_id`) atau menambahkan suku cadang tak terencana. Bila `asset_component_id` dan `component_action` (`INSTALL` / `REMOVE`) diisi, transaksi memperbarui `parent_asset_id` aset komponen secara atomik serta menulis event `INSTALLED`/`REMOVED` pada aset komponen dan aset induk (dengan `component_event_recorded = true` agar idempoten).
+3. **Realisasi tenaga kerja & timer (`POST /api/v1/work-orders/{id}/labor/actual`, `POST /api/v1/work-orders/{id}/labor/timer`)**: mencatat `actual_minutes` secara manual atau menjalankan timer `START` / `PAUSE` (saat `PAUSE`, durasi sejak `timer_started_at` dibulatkan ke menit dengan minimal 1 menit dan ditambahkan ke `actual_minutes`).
+4. **Foto bukti sebelum/sesudah (`BEFORE` / `AFTER`, maks. 10 foto/WO, maks. 10 MiB/foto)**:
+   - `POST /api/v1/work-orders/{id}/photos/upload` membuat baris `wo_photos` berstatus `PENDING` dan mengembalikan URL PUT bertanda tangan (`upload_url`, `expires_in`) ke staging key (`tenants/{tenant}/work-orders/{woId}/photos/{photoId}.pending`, diverifikasi dengan `storage.CheckKey`).
+   - Setelah klien mengunggah langsung ke object storage, klien memanggil `POST /api/v1/work-orders/{id}/photos/{photoId}/complete`. Server memverifikasi `Stat` (ukuran & `content_type`), membaca 512 byte pertama dengan `If-Match` ETag (`Head`) dan memeriksa magic bytes (`image/jpeg`, `image/png`, `image/webp`), menyalin secara server-side (`Copy` dengan `If-Match` ETag) ke final key (`tenants/{tenant}/work-orders/{woId}/photos/{photoId}`), mengubah status menjadi `READY`, lalu menghapus objek staging. Jika validasi gagal, objek staging dan baris `PENDING` dibersihkan otomatis.
+   - `GET /api/v1/work-orders/{id}/photos/{photoId}/download` (`wo.read`) menandatangani URL GET berumur pendek (`url`, `expires_in`) hanya untuk foto berstatus `READY`.
+5. **Klasifikasi kerusakan, kondisi pasca-kerja & catatan (`PATCH /api/v1/work-orders/{id}/execution`)**: menyimpan `failure_symptom_id` → `failure_cause_id` → `failure_action_id` (hierarki `SYMPTOM`/`CAUSE`/`ACTION` aktif), `post_work_condition_id` (kondisi aset aktif), dan `completion_notes` dengan optimistic locking (`version`).
+6. **Gerbang penyelesaian (`DIKERJAKAN → SELESAI`)**: transisi ke `SELESAI` memverifikasi bahwa (a) seluruh checklist tugas selesai (`tasks_incomplete`), (b) tidak ada timer tenaga kerja yang masih berjalan (`timer_running`), dan (c) `post_work_condition_id` telah diisi (`condition_required`). Jika ada syarat yang belum terpenuhi, server menolak dengan `409` `{ "error": "completion_requirements_unmet", "reasons": [...] }`. Jika terpenuhi, kondisi aset diperbarui dan event `CONDITION_CHANGED` dicatat bila kondisi berubah.
+
+---
+
+## 7. HTTP API (`/api/v1/work-orders`)
 
 | Method | Path | Izin route | Cakupan data & keterangan |
 |---|---|---|---|
 | `GET` | `/api/v1/work-orders` | `wo.read` | Daftar WO dalam cakupan `wo.read`; filter opsional `status`, `priority`, `wo_type`, `executor_type`, `asset_id`, `site_id`, `work_request_id`, `assigned_employee_id`, `vendor_id`, `is_emergency`, `retroactive_approval_status`, `search` (atau `q`), `limit` (1..200), `offset`. Mengembalikan `{ items, total }`. |
 | `GET` | `/api/v1/work-orders/emergency-report` | `wo.read` | Laporan audit WO darurat dalam cakupan `wo.read`; filter opsional `site_id`, `from`, `to` (RFC3339), `retroactive_approval_status`, `limit` (1..200), `offset`. Mengembalikan `{ summary, by_site, items, total }`. |
 | `POST` | `/api/v1/work-orders` | `wo.create` | Buat WO baru (`DRAFT` untuk normal, atau `DIKERJAKAN` + `retroactive_approval_status = REQUIRED` jika `is_emergency: true` dengan `emergency_reason`) beserta rencana kerja (`tasks`, `parts`, `tools`, `labor`) dan opsional `job_template_id` (lihat [template-pekerjaan.md](template-pekerjaan.md)). Aset target harus dalam cakupan `wo.create` (`201`). |
-| `GET` | `/api/v1/work-orders/{id}` | `wo.read` | Detail WO lengkap termasuk `allowed_transitions`, `tasks`, `parts`, `tools`, `labor`, dan `status_history` (`200`). |
+| `GET` | `/api/v1/work-orders/{id}` | `wo.read` | Detail WO lengkap termasuk `allowed_transitions`, `tasks`, `parts`, `tools`, `labor`, `photos`, dan `status_history` (`200`). |
 | `PATCH` | `/api/v1/work-orders/{id}` | `wo.create` | Perbarui header & rencana kerja dengan cek `version`. Mengembalikan `{ work_order, reapproval_triggered }` (`200`). |
 | `POST` | `/api/v1/work-orders/{id}/submit` | `wo.create` | Ajukan WO `DRAFT` ke `MENUNGGU_APPROVAL` (`WORK_ORDER`), atau ajukan approval retroaktif (`EMERGENCY_WO`) untuk WO darurat berstatus `REQUIRED`/`REJECTED` (`{ version }` → `200`). |
 | `POST` | `/api/v1/work-orders/{id}/transition` | `wo.create` atau `wo.execute` | Pindahkan status (`{ target_status, version, reason?, scheduled_start?, scheduled_end?, hold_timeout_hours? }` → `200`). `DIJADWALKAN` & `DITUTUP` memerlukan `wo.create`; `DIKERJAKAN`, `DITUNDA`, & `SELESAI` memerlukan `wo.execute`. |
+| `PATCH` | `/api/v1/work-orders/{id}/tasks/{taskId}` | `wo.execute` | Ubah status checklist tugas (`{ is_completed }` → `200 { task, version }`). |
+| `POST` | `/api/v1/work-orders/{id}/parts/actual` | `wo.execute` | Catat pemakaian suku cadang aktual / tak terencana serta aksi komponen opsional (`{ part_id?, part_name?, part_code?, asset_component_id?, actual_qty, unit?, unit_cost?, component_action?, notes? }` → `200 { part, version }`). |
+| `POST` | `/api/v1/work-orders/{id}/labor/actual` | `wo.execute` | Catat menit kerja aktual secara manual (`{ labor_id?, employee_id?, role_label?, actual_minutes, hourly_rate?, notes? }` → `200 { labor, version }`). |
+| `POST` | `/api/v1/work-orders/{id}/labor/timer` | `wo.execute` | Mulai atau jeda timer tenaga kerja (`{ action: "START"\|"PAUSE", labor_id?, employee_id? }` → `200 { labor, version }`). |
+| `POST` | `/api/v1/work-orders/{id}/photos/upload` | `wo.execute` | Reservasi slot foto `PENDING` dan tanda tangani URL PUT staging (`{ phase: "BEFORE"\|"AFTER", file_name, content_type, size_bytes }` → `201 { photo, upload_url, expires_in }`). |
+| `POST` | `/api/v1/work-orders/{id}/photos/{photoId}/complete` | `wo.execute` | Verifikasi ukuran, `content_type`, magic bytes, dan ETag objek staging lalu promosikan foto ke `READY` (`200 { photo, version }`). |
+| `GET` | `/api/v1/work-orders/{id}/photos/{photoId}/download` | `wo.read` | Tanda tangani URL GET untuk foto berstatus `READY` (`200 { url, expires_in }`). |
+| `PATCH` | `/api/v1/work-orders/{id}/execution` | `wo.execute` | Simpan kode kerusakan, kondisi aset pasca-kerja, dan catatan penyelesaian (`{ version, failure_symptom_id?, failure_cause_id?, failure_action_id?, post_work_condition_id?, completion_notes? }` → `200 WorkOrderDetail`). |
 
 ### Pemetaan kode error utama
 
@@ -117,7 +141,14 @@ Untuk kondisi kritis yang membutuhkan tindakan segera tanpa menunggu persetujuan
 | `ErrInvalidTransition` | `400` | `invalid_transition` |
 | `ErrReasonRequired` | `400` | `reason_required` (dengan `fields.reason = "required"`) |
 | `ErrForbidden` / izin transisi tidak sesuai | `403` | `forbidden` |
-| `ErrNotFound` | `404` | `not_found` |
+| `ErrNotFound`, `ErrTaskNotFound`, `ErrPartNotFound`, `ErrLaborNotFound`, `ErrPhotoNotFound` | `404` | `not_found` |
+| `*workorders.CompletionError` | `409` | `completion_requirements_unmet` (dengan `reasons`) |
+| `ErrTimerAlreadyRunning` | `409` | `timer_already_running` |
+| `ErrTimerNotRunning` | `409` | `timer_not_running` |
+| `ErrPhotoLimit` | `409` | `photo_limit_reached` |
+| `ErrInvalidFailureHierarchy` | `409` | `invalid_failure_hierarchy` |
+| `ErrConditionInactive` | `409` | `condition_inactive` |
+| Objek staging berubah (ETag mismatch saat `complete`) | `409` | `file_changed` |
 | `ErrVersionConflict` | `409` | `version_conflict` |
 | `ErrInvalidStatus` | `409` | `invalid_status` |
 | `ErrApprovalControlled` | `409` | `approval_controlled` |

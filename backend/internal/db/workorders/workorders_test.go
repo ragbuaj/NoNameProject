@@ -637,3 +637,189 @@ func TestCreateInputValidateBeforeTemplate(t *testing.T) {
 		}
 	})
 }
+
+func TestExecutionEnumsAndCompletionError(t *testing.T) {
+	if !PhotoPhaseBefore.Valid() || !PhotoPhaseAfter.Valid() || PhotoPhase("DURING").Valid() {
+		t.Fatal("unexpected PhotoPhase.Valid result")
+	}
+	if !ComponentActionInstall.Valid() || !ComponentActionRemove.Valid() || ComponentAction("SWAP").Valid() {
+		t.Fatal("unexpected ComponentAction.Valid result")
+	}
+	if !TimerActionStart.Valid() || !TimerActionPause.Valid() || TimerAction("STOP").Valid() {
+		t.Fatal("unexpected TimerAction.Valid result")
+	}
+
+	ce := &CompletionError{Reasons: []string{"tasks_incomplete", "condition_required"}}
+	if !errors.Is(ce, ErrCompletionUnmet) {
+		t.Fatalf("CompletionError must unwrap to ErrCompletionUnmet")
+	}
+	if !strings.Contains(ce.Error(), "tasks_incomplete") || !strings.Contains(ce.Error(), "condition_required") {
+		t.Fatalf("unexpected CompletionError string: %q", ce.Error())
+	}
+}
+
+func TestRecordActualPartInputValidation(t *testing.T) {
+	partID := uuid.New()
+
+	t.Run("unplanned part requires name and positive qty and applies defaults", func(t *testing.T) {
+		in := RecordActualPartInput{
+			PartName:  "  Seal O-Ring  ",
+			ActualQty: "2.5",
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if in.PartName != "Seal O-Ring" || in.ActualQty != "2.500" || in.Unit != "pcs" || in.UnitCost != "0.00" {
+			t.Fatalf("unexpected normalized input: %+v", in)
+		}
+
+		bad := RecordActualPartInput{ActualQty: "0"}
+		err := bad.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["part_name"] != "required" || ve.Fields["actual_qty"] != "invalid" {
+			t.Fatalf("expected part_name=required and actual_qty=invalid, got %v", err)
+		}
+	})
+
+	t.Run("planned part allows zero actual_qty and rejects invalid component_action", func(t *testing.T) {
+		in := RecordActualPartInput{
+			PartID:    &partID,
+			ActualQty: "0",
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatalf("unexpected error for zero actual_qty on existing part: %v", err)
+		}
+		if in.ActualQty != "0.000" {
+			t.Fatalf("ActualQty = %q, want 0.000", in.ActualQty)
+		}
+
+		bad := RecordActualPartInput{
+			PartID:          &partID,
+			ActualQty:       "1",
+			ComponentAction: ComponentAction("BOGUS"),
+		}
+		err := bad.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["component_action"] != "invalid" {
+			t.Fatalf("expected component_action=invalid, got %v", err)
+		}
+	})
+
+	t.Run("unplanned part with component_action requires asset_component_id", func(t *testing.T) {
+		bad := RecordActualPartInput{
+			PartName:        "Motor",
+			ActualQty:       "1",
+			ComponentAction: ComponentActionInstall,
+		}
+		err := bad.Validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields["asset_component_id"] != "required" {
+			t.Fatalf("expected asset_component_id=required, got %v", err)
+		}
+	})
+}
+
+func TestRecordActualLaborAndTimerValidation(t *testing.T) {
+	in := RecordActualLaborInput{
+		RoleLabel:     "  Teknisi Listrik  ",
+		ActualMinutes: 45,
+	}
+	if err := in.Validate(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if in.RoleLabel != "Teknisi Listrik" || in.HourlyRate != "0.00" {
+		t.Fatalf("unexpected normalized labor: %+v", in)
+	}
+
+	badLabor := RecordActualLaborInput{ActualMinutes: MaxEstimatedDuration + 1, HourlyRate: "-5"}
+	err := badLabor.Validate()
+	var ve *ValidationError
+	if !errors.As(err, &ve) || ve.Fields["actual_minutes"] != "out_of_range" || ve.Fields["hourly_rate"] != "invalid" {
+		t.Fatalf("unexpected labor validation error: %v", err)
+	}
+
+	badTimer := LaborTimerInput{Action: TimerAction("INVALID")}
+	err = badTimer.Validate()
+	ve = nil
+	if !errors.As(err, &ve) || ve.Fields["action"] != "invalid" {
+		t.Fatalf("expected action=invalid, got %v", err)
+	}
+}
+
+func TestCreatePhotoInputValidation(t *testing.T) {
+	ok := CreatePhotoInput{
+		Phase:       PhotoPhaseBefore,
+		FileName:    "  before.jpg  ",
+		ContentType: "image/jpeg",
+		SizeBytes:   1024,
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ok.FileName != "before.jpg" {
+		t.Fatalf("FileName = %q, want trimmed", ok.FileName)
+	}
+
+	bad := CreatePhotoInput{
+		Phase:       PhotoPhase("DURING"),
+		FileName:    "",
+		ContentType: "application/pdf",
+		SizeBytes:   MaxPhotoBytes + 1,
+	}
+	err := bad.Validate()
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("expected ValidationError, got %v", err)
+	}
+	for field, want := range map[string]string{
+		"phase":        "invalid",
+		"file_name":    "required",
+		"content_type": "not_allowed",
+		"size_bytes":   "too_large",
+	} {
+		if ve.Fields[field] != want {
+			t.Errorf("Fields[%q] = %q, want %q", field, ve.Fields[field], want)
+		}
+	}
+
+	mismatch := CreatePhotoInput{
+		Phase:       PhotoPhaseAfter,
+		FileName:    "../dir/photo.png",
+		ContentType: "image/jpeg",
+		SizeBytes:   512,
+	}
+	err = mismatch.Validate()
+	ve = nil
+	if !errors.As(err, &ve) || ve.Fields["file_name"] != "extension_mismatch" {
+		t.Fatalf("expected file_name=extension_mismatch, got %v", err)
+	}
+	if mismatch.FileName != "photo.png" {
+		t.Errorf("expected sanitized FileName photo.png, got %q", mismatch.FileName)
+	}
+}
+
+func TestUpdateExecutionInputValidation(t *testing.T) {
+	symID := uuid.New()
+	causeID := uuid.New()
+	actID := uuid.New()
+
+	if err := (&UpdateExecutionInput{Version: 1, FailureCauseID: &causeID}).Validate(); !errors.Is(err, ErrInvalidFailureHierarchy) {
+		t.Fatalf("cause without symptom = %v, want ErrInvalidFailureHierarchy", err)
+	}
+	if err := (&UpdateExecutionInput{Version: 1, FailureSymptomID: &symID, FailureActionID: &actID}).Validate(); !errors.Is(err, ErrInvalidFailureHierarchy) {
+		t.Fatalf("action without cause = %v, want ErrInvalidFailureHierarchy", err)
+	}
+	ok := UpdateExecutionInput{
+		Version:          1,
+		FailureSymptomID: &symID,
+		FailureCauseID:   &causeID,
+		FailureActionID:  &actID,
+		CompletionNotes:  "  Bearing diganti dan diuji normal  ",
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ok.CompletionNotes != "Bearing diganti dan diuji normal" {
+		t.Fatalf("CompletionNotes = %q, want trimmed", ok.CompletionNotes)
+	}
+}

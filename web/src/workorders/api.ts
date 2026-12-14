@@ -41,6 +41,17 @@ export const RETROACTIVE_APPROVAL_STATUSES = [
 ] as const
 export type RetroactiveApprovalStatus = (typeof RETROACTIVE_APPROVAL_STATUSES)[number]
 
+export const COMPONENT_ACTIONS = ['INSTALL', 'REMOVE'] as const
+export type ComponentAction = (typeof COMPONENT_ACTIONS)[number]
+
+export const WORK_ORDER_PHOTO_PHASES = ['BEFORE', 'AFTER'] as const
+export type WorkOrderPhotoPhase = (typeof WORK_ORDER_PHOTO_PHASES)[number]
+
+export type WorkOrderPhotoStatus = 'PENDING' | 'READY'
+
+export const ALLOWED_WO_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
+export const MAX_WO_PHOTO_BYTES = 10 * 1024 * 1024
+
 export interface WorkOrderTask {
   id: string
   seq: number
@@ -55,8 +66,11 @@ export interface WorkOrderPart {
   part_code: string
   asset_component_id: string | null
   planned_qty: string
+  actual_qty?: string
   unit: string
   unit_cost: string
+  component_action?: ComponentAction | null
+  component_event_recorded?: boolean
   notes: string
 }
 
@@ -74,8 +88,21 @@ export interface WorkOrderLabor {
   employee_name?: string | null
   role_label: string
   planned_minutes: number
+  actual_minutes?: number
+  timer_started_at?: string | null
   hourly_rate: string
   notes: string
+}
+
+export interface WorkOrderPhoto {
+  id: string
+  phase: WorkOrderPhotoPhase
+  file_name: string
+  content_type: string
+  size_bytes: number
+  status: WorkOrderPhotoStatus
+  uploaded_by: string
+  created_at: string
 }
 
 export interface WorkOrderStatusHistoryItem {
@@ -128,6 +155,21 @@ export interface WorkOrderSummary {
   hold_timeout_hours: number | null
   hold_due_at: string | null
   hold_escalated_at: string | null
+  failure_symptom_id?: string | null
+  failure_symptom_code?: string | null
+  failure_symptom_name?: string | null
+  failure_cause_id?: string | null
+  failure_cause_code?: string | null
+  failure_cause_name?: string | null
+  failure_action_id?: string | null
+  failure_action_code?: string | null
+  failure_action_name?: string | null
+  post_work_condition_id?: string | null
+  post_work_condition_code?: string | null
+  post_work_condition_name?: string | null
+  completion_notes?: string | null
+  started_at?: string | null
+  completed_at?: string | null
   created_by: string
   created_by_name: string | null
   version: number
@@ -141,6 +183,7 @@ export interface WorkOrderDetail extends WorkOrderSummary {
   parts: WorkOrderPart[]
   tools: WorkOrderTool[]
   labor: WorkOrderLabor[]
+  photos?: WorkOrderPhoto[]
   status_history: WorkOrderStatusHistoryItem[]
 }
 
@@ -280,6 +323,95 @@ export interface TransitionWorkOrderInput {
   hold_timeout_hours?: number | null
 }
 
+export interface ToggleTaskResponse {
+  task: WorkOrderTask
+  version: number
+}
+
+export interface RecordActualPartInput {
+  part_id?: string | null
+  part_name?: string
+  part_code?: string
+  asset_component_id?: string | null
+  actual_qty: string
+  unit?: string
+  unit_cost?: string
+  component_action?: ComponentAction | null
+  notes?: string
+}
+
+export interface RecordActualPartResponse {
+  part: WorkOrderPart
+  version: number
+}
+
+export interface RecordActualLaborInput {
+  labor_id?: string | null
+  employee_id?: string | null
+  role_label?: string
+  actual_minutes: number
+  notes?: string
+}
+
+export interface RecordActualLaborResponse {
+  labor: WorkOrderLabor
+  version: number
+}
+
+export type LaborTimerAction = 'START' | 'PAUSE'
+
+export interface ControlLaborTimerInput {
+  action: LaborTimerAction
+  labor_id?: string | null
+  employee_id?: string | null
+}
+
+export interface ControlLaborTimerResponse {
+  labor: WorkOrderLabor
+  version: number
+}
+
+export interface RequestPhotoUploadInput {
+  phase: WorkOrderPhotoPhase
+  file_name: string
+  content_type: string
+  size_bytes: number
+}
+
+export interface RequestPhotoUploadResponse {
+  photo: WorkOrderPhoto
+  upload_url: string
+  expires_in: number
+}
+
+export interface CompletePhotoUploadResponse {
+  photo: WorkOrderPhoto
+  version: number
+}
+
+export interface PhotoDownloadUrlResponse {
+  url: string
+  expires_in: number
+}
+
+export interface UpdateExecutionInput {
+  version: number
+  failure_symptom_id?: string | null
+  failure_cause_id?: string | null
+  failure_action_id?: string | null
+  post_work_condition_id?: string | null
+  completion_notes?: string
+}
+
+export function resolveWoPhotoContentType(file: File): string {
+  if (file.type) return file.type
+  const lower = file.name.toLowerCase()
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  return ''
+}
+
 const base = '/api/v1/work-orders'
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`
 
@@ -375,6 +507,134 @@ export function getEmergencyReport(
   return call<EmergencyReport>(token, 'GET', buildEmergencyReportQuery(filter), undefined, signal)
 }
 
+export function toggleTask(
+  token: string,
+  woId: string,
+  taskId: string,
+  isCompleted: boolean,
+  signal?: AbortSignal,
+): Promise<ToggleTaskResponse> {
+  return call<ToggleTaskResponse>(
+    token,
+    'PATCH',
+    `${one(woId)}/tasks/${encodeURIComponent(taskId)}`,
+    { is_completed: isCompleted },
+    signal,
+  )
+}
+
+export function recordActualPart(
+  token: string,
+  woId: string,
+  input: RecordActualPartInput,
+  signal?: AbortSignal,
+): Promise<RecordActualPartResponse> {
+  return call<RecordActualPartResponse>(token, 'POST', `${one(woId)}/parts/actual`, input, signal)
+}
+
+export function recordActualLabor(
+  token: string,
+  woId: string,
+  input: RecordActualLaborInput,
+  signal?: AbortSignal,
+): Promise<RecordActualLaborResponse> {
+  return call<RecordActualLaborResponse>(token, 'POST', `${one(woId)}/labor/actual`, input, signal)
+}
+
+export function controlLaborTimer(
+  token: string,
+  woId: string,
+  input: ControlLaborTimerInput,
+  signal?: AbortSignal,
+): Promise<ControlLaborTimerResponse> {
+  return call<ControlLaborTimerResponse>(token, 'POST', `${one(woId)}/labor/timer`, input, signal)
+}
+
+export function requestPhotoUpload(
+  token: string,
+  woId: string,
+  input: RequestPhotoUploadInput,
+  signal?: AbortSignal,
+): Promise<RequestPhotoUploadResponse> {
+  return call<RequestPhotoUploadResponse>(
+    token,
+    'POST',
+    `${one(woId)}/photos/upload`,
+    input,
+    signal,
+  )
+}
+
+export function completePhotoUpload(
+  token: string,
+  woId: string,
+  photoId: string,
+  signal?: AbortSignal,
+): Promise<CompletePhotoUploadResponse> {
+  return call<CompletePhotoUploadResponse>(
+    token,
+    'POST',
+    `${one(woId)}/photos/${encodeURIComponent(photoId)}/complete`,
+    {},
+    signal,
+  )
+}
+
+export function getPhotoDownloadUrl(
+  token: string,
+  woId: string,
+  photoId: string,
+  signal?: AbortSignal,
+): Promise<PhotoDownloadUrlResponse> {
+  return call<PhotoDownloadUrlResponse>(
+    token,
+    'GET',
+    `${one(woId)}/photos/${encodeURIComponent(photoId)}/download`,
+    undefined,
+    signal,
+  )
+}
+
+export async function uploadWorkOrderPhoto(
+  token: string,
+  woId: string,
+  phase: WorkOrderPhotoPhase,
+  file: File,
+  signal?: AbortSignal,
+): Promise<CompletePhotoUploadResponse> {
+  const contentType = resolveWoPhotoContentType(file)
+  const ticket = await requestPhotoUpload(
+    token,
+    woId,
+    {
+      phase,
+      file_name: file.name,
+      content_type: contentType,
+      size_bytes: file.size,
+    },
+    signal,
+  )
+  const put = await fetch(ticket.upload_url, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType },
+    body: file,
+    signal,
+  })
+  if (!put.ok) {
+    throw new ApiError(put.status, 'upload_failed')
+  }
+  return completePhotoUpload(token, woId, ticket.photo.id, signal)
+}
+
+export function updateExecution(
+  token: string,
+  woId: string,
+  input: UpdateExecutionInput,
+  signal?: AbortSignal,
+): Promise<WorkOrderDetail> {
+  return call<WorkOrderDetail>(token, 'PATCH', `${one(woId)}/execution`, input, signal)
+}
+
 export const workOrderApi = {
   list: listWorkOrders,
   get: getWorkOrder,
@@ -383,6 +643,15 @@ export const workOrderApi = {
   submit: submitWorkOrder,
   transition: transitionWorkOrder,
   emergencyReport: getEmergencyReport,
+  toggleTask,
+  recordActualPart,
+  recordActualLabor,
+  controlLaborTimer,
+  requestPhotoUpload,
+  completePhotoUpload,
+  getPhotoDownloadUrl,
+  uploadPhoto: uploadWorkOrderPhoto,
+  updateExecution,
 }
 
 const statusLabels: Record<WorkOrderStatus, { id: string; en: string }> = {
@@ -573,6 +842,76 @@ export function workOrderFieldMessage(
   if (field === 'labor' || field.startsWith('labor.')) {
     return en ? 'Check the planned labor items.' : 'Periksa kembali item estimasi teknisi.'
   }
+  if (field === 'actual_qty') {
+    return en
+      ? 'Actual quantity must be a positive number (up to 3 decimals).'
+      : 'Jumlah aktual harus berupa angka lebih dari 0 (maksimal 3 desimal).'
+  }
+  if (field === 'part_name') {
+    if (code === 'required') return en ? 'Part name is required.' : 'Nama part wajib diisi.'
+    if (code === 'too_long') return en ? 'Part name is too long.' : 'Nama part terlalu panjang.'
+    return en ? 'Invalid part name.' : 'Nama part tidak valid.'
+  }
+  if (field === 'asset_component_id' || field === 'component_action') {
+    if (code === 'already_installed') {
+      return en
+        ? 'This component is already installed on an asset.'
+        : 'Komponen ini sudah terpasang pada aset.'
+    }
+    if (code === 'not_installed') {
+      return en
+        ? 'This component is not currently installed on this asset.'
+        : 'Komponen ini tidak sedang terpasang pada aset ini.'
+    }
+    if (code === 'already_recorded') {
+      return en
+        ? 'Component install/remove event was already recorded for this part.'
+        : 'Riwayat pasang/lepas komponen sudah tercatat untuk part ini.'
+    }
+    if (code === 'different_site') {
+      return en
+        ? 'Component asset must belong to the same site as the parent asset.'
+        : 'Aset komponen harus berada di site yang sama dengan aset induk.'
+    }
+    if (code === 'cycle') {
+      return en
+        ? 'Cannot install this component because it would create a hierarchy cycle.'
+        : 'Komponen tidak dapat dipasang karena akan membentuk siklus hierarki aset.'
+    }
+    if (code === 'required') {
+      return en
+        ? 'Select a component asset for install/remove action.'
+        : 'Pilih aset komponen untuk aksi pasang/lepas.'
+    }
+    return en ? 'Selected component asset or action is invalid.' : 'Aset komponen atau aksi yang dipilih tidak valid.'
+  }
+  if (field === 'actual_minutes') {
+    return en
+      ? 'Actual duration must be a positive number of minutes.'
+      : 'Durasi aktual harus berupa angka lebih dari 0 menit.'
+  }
+  if (field === 'file_name') {
+    if (code === 'required') return en ? 'File name is required.' : 'Nama file wajib diisi.'
+    if (code === 'too_long') return en ? 'File name is too long.' : 'Nama file terlalu panjang.'
+    return en ? 'Invalid file name.' : 'Nama file tidak valid.'
+  }
+  if (field === 'size_bytes') {
+    return en
+      ? 'Photo size must be between 1 byte and 10 MB.'
+      : 'Ukuran foto harus antara 1 byte hingga 10 MB.'
+  }
+  if (field === 'content_type') {
+    return en
+      ? 'Unsupported photo format. Use JPG, PNG, or WebP.'
+      : 'Format foto tidak didukung. Gunakan JPG, PNG, atau WebP.'
+  }
+  if (field === 'file') {
+    return en ? 'Photo file is invalid or unreadable.' : 'File foto tidak valid atau tidak dapat dibaca.'
+  }
+  if (field === 'completion_notes') {
+    if (code === 'too_long') return en ? 'Completion notes are too long.' : 'Catatan hasil kerja terlalu panjang.'
+    return en ? 'Invalid completion notes.' : 'Catatan hasil kerja tidak valid.'
+  }
   return undefined
 }
 
@@ -674,6 +1013,57 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
         ? 'This emergency Work Order cannot be closed until retroactive approval is approved.'
         : 'Work Order darurat ini tidak dapat ditutup sebelum approval retroaktif disetujui.'
     }
+    if (err.code === 'completion_requirements_unmet') {
+      if (err.reasons.length > 0) {
+        const reasonLabels: Record<string, { id: string; en: string }> = {
+          tasks_incomplete: { id: 'masih ada checklist belum selesai', en: 'incomplete checklist tasks' },
+          timer_running: { id: 'timer jam kerja masih berjalan', en: 'labor timer is still running' },
+          condition_required: { id: 'kondisi aset setelah kerja belum diisi', en: 'post-work asset condition is missing' },
+        }
+        const mapped = err.reasons.map((r) => reasonLabels[r]?.[locale] ?? r.replace(/_/g, ' '))
+        return en
+          ? `Cannot complete Work Order yet: ${mapped.join(', ')}.`
+          : `Work Order belum bisa diselesaikan: ${mapped.join(', ')}.`
+      }
+      return en
+        ? 'Completion requirements are not met yet. Finish all checklist tasks, pause any running timer, and set the post-work asset condition.'
+        : 'Syarat penyelesaian Work Order belum terpenuhi. Selesaikan semua checklist, jeda timer yang berjalan, dan pilih kondisi aset setelah kerja.'
+    }
+    if (err.code === 'timer_already_running') {
+      return en
+        ? 'A labor timer is already running for this Work Order.'
+        : 'Timer jam kerja sudah sedang berjalan pada Work Order ini.'
+    }
+    if (err.code === 'timer_not_running') {
+      return en
+        ? 'No labor timer is currently running.'
+        : 'Tidak ada timer jam kerja yang sedang berjalan.'
+    }
+    if (err.code === 'photo_limit_reached') {
+      return en
+        ? 'Maximum number of photos for this Work Order has been reached.'
+        : 'Batas maksimal jumlah foto untuk Work Order ini sudah tercapai.'
+    }
+    if (err.code === 'invalid_failure_hierarchy') {
+      return en
+        ? 'The selected failure codes do not match a valid Symptom → Cause → Action hierarchy.'
+        : 'Kombinasi kode kerusakan Gejala → Penyebab → Tindakan tidak valid.'
+    }
+    if (err.code === 'condition_inactive') {
+      return en
+        ? 'The selected asset condition is inactive. Choose an active condition.'
+        : 'Kondisi aset yang dipilih sudah tidak aktif. Pilih kondisi yang aktif.'
+    }
+    if (err.code === 'upload_failed') {
+      return en
+        ? 'Storage rejected this photo upload. Please try again.'
+        : 'Penyimpanan menolak unggahan foto ini. Silakan coba lagi.'
+    }
+    if (err.code === 'file_changed') {
+      return en
+        ? 'The uploaded file changed before completion. Please upload the photo again.'
+        : 'File yang diunggah berubah sebelum selesai. Silakan unggah ulang foto.'
+    }
     if (err.code === 'validation_failed') {
       const ordered = [
         'asset_id',
@@ -686,6 +1076,16 @@ export function workOrderErrorMessage(err: unknown, locale: Locale = 'id'): stri
         'description',
         'estimated_cost',
         'reason',
+        'part_name',
+        'actual_qty',
+        'asset_component_id',
+        'component_action',
+        'actual_minutes',
+        'file_name',
+        'content_type',
+        'size_bytes',
+        'file',
+        'completion_notes',
       ]
       for (const f of ordered) {
         const msg = workOrderFieldMessage(f, err.fields[f], locale)

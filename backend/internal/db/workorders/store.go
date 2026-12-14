@@ -105,6 +105,11 @@ SELECT w.id, w.wo_no, w.work_request_id,
        w.estimated_cost::text, w.approved_estimated_cost::text, w.approved_plan_hash,
        w.current_approval_request_id,
        w.hold_reason, w.hold_timeout_hours, w.hold_due_at, w.hold_escalated_at, w.hold_seq,
+       w.failure_symptom_id, COALESCE(fs.code, ''), COALESCE(fs.name, ''),
+       w.failure_cause_id, COALESCE(fc.code, ''), COALESCE(fc.name, ''),
+       w.failure_action_id, COALESCE(fa.code, ''), COALESCE(fa.name, ''),
+       w.post_work_condition_id, COALESCE(pwc.code, ''), COALESCE(pwc.name, ''),
+       w.completion_notes, w.started_at, w.completed_at,
        w.created_by, COALESCE(u.display_name, ''),
        w.version, w.created_at, w.updated_at
   FROM public.work_orders w
@@ -114,7 +119,11 @@ SELECT w.id, w.wo_no, w.work_request_id,
   LEFT JOIN public.job_templates jt ON jt.tenant_id = w.tenant_id AND jt.id = w.job_template_id
   LEFT JOIN public.departments d ON d.tenant_id = w.tenant_id AND d.id = w.department_id
   LEFT JOIN public.employees emp ON emp.id = w.assigned_employee_id
-  LEFT JOIN public.vendors v ON v.id = w.vendor_id`
+  LEFT JOIN public.vendors v ON v.id = w.vendor_id
+  LEFT JOIN public.failure_codes fs ON fs.tenant_id = w.tenant_id AND fs.id = w.failure_symptom_id
+  LEFT JOIN public.failure_codes fc ON fc.tenant_id = w.tenant_id AND fc.id = w.failure_cause_id
+  LEFT JOIN public.failure_codes fa ON fa.tenant_id = w.tenant_id AND fa.id = w.failure_action_id
+  LEFT JOIN public.asset_conditions pwc ON pwc.tenant_id = w.tenant_id AND pwc.id = w.post_work_condition_id`
 
 func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 	var (
@@ -139,6 +148,11 @@ func scanWorkOrder(row interface{ Scan(...any) error }) (WorkOrder, error) {
 		&wo.EstimatedCost, &wo.ApprovedEstimatedCost, &wo.ApprovedPlanHash,
 		&wo.CurrentApprovalRequestID,
 		&wo.HoldReason, &wo.HoldTimeoutHours, &wo.HoldDueAt, &wo.HoldEscalatedAt, &wo.HoldSeq,
+		&wo.FailureSymptomID, &wo.FailureSymptomCode, &wo.FailureSymptomName,
+		&wo.FailureCauseID, &wo.FailureCauseCode, &wo.FailureCauseName,
+		&wo.FailureActionID, &wo.FailureActionCode, &wo.FailureActionName,
+		&wo.PostWorkConditionID, &wo.PostWorkConditionCode, &wo.PostWorkConditionName,
+		&wo.CompletionNotes, &wo.StartedAt, &wo.CompletedAt,
 		&wo.CreatedBy, &wo.CreatedByName,
 		&wo.Version, &wo.CreatedAt, &wo.UpdatedAt,
 	)
@@ -273,14 +287,14 @@ func (s *Store) Create(ctx context.Context, scope authz.Scoped, actor uuid.UUID,
 			INSERT INTO public.work_orders (
 				wo_no, work_request_id, job_template_id, asset_id, company_id, site_id, department_id,
 				title, description, wo_type, priority,
-				is_emergency, emergency_reason, retroactive_approval_status, status,
+				is_emergency, emergency_reason, retroactive_approval_status, status, started_at,
 				executor_type, assigned_employee_id, vendor_id,
 				scheduled_start, scheduled_end, estimated_duration_minutes,
 				estimated_cost, hold_timeout_hours, created_by
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7,
 				$8, $9, $10, $11,
-				$12, $13, $14, $15,
+				$12, $13, $14, $15, CASE WHEN $12 THEN now() ELSE NULL END,
 				$16, $17, $18,
 				$19, $20, $21,
 				$22::numeric, $23, $24
@@ -686,6 +700,22 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			return err
 		}
 
+		inExecution := locked.status == StatusDikerjakan || locked.status == StatusDitunda || locked.status == StatusSelesai
+		if inExecution {
+			var hasRunningTimer bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1
+					  FROM public.wo_labor
+					 WHERE work_order_id = $1 AND timer_started_at IS NOT NULL
+				)`, id).Scan(&hasRunningTimer); err != nil {
+				return err
+			}
+			if hasRunningTimer {
+				return ErrTimerAlreadyRunning
+			}
+		}
+
 		holdTimeout := in.HoldTimeoutHours
 		if holdTimeout == 0 {
 			holdTimeout = locked.holdTimeoutHours
@@ -725,13 +755,45 @@ func (s *Store) UpdatePlan(ctx context.Context, scope authz.Scoped, actor uuid.U
 			return err
 		}
 
-		for _, table := range []string{"wo_tasks", "wo_parts", "wo_tools", "wo_labor"} {
-			if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE work_order_id = $1`, id); err != nil {
+		if inExecution {
+			var tasksToInsert []TaskInput
+			if locked.status != StatusSelesai {
+				if _, err := tx.Exec(ctx, `DELETE FROM public.wo_tasks WHERE work_order_id = $1 AND NOT is_completed`, id); err != nil {
+					return err
+				}
+				var maxSeq int32
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(seq), 0) FROM public.wo_tasks WHERE work_order_id = $1`, id).Scan(&maxSeq); err != nil {
+					return err
+				}
+				if len(in.Tasks) > 0 {
+					tasksToInsert = make([]TaskInput, len(in.Tasks))
+					for i, t := range in.Tasks {
+						t.Seq += maxSeq
+						tasksToInsert[i] = t
+					}
+				}
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_parts WHERE work_order_id = $1 AND actual_qty = 0 AND NOT component_event_recorded`, id); err != nil {
 				return err
 			}
-		}
-		if err := insertPlanItemsTx(ctx, tx, id, in.Tasks, in.Parts, in.Tools, in.Labor); err != nil {
-			return err
+			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_tools WHERE work_order_id = $1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM public.wo_labor WHERE work_order_id = $1 AND actual_minutes = 0 AND timer_started_at IS NULL`, id); err != nil {
+				return err
+			}
+			if err := insertPlanItemsTx(ctx, tx, id, tasksToInsert, in.Parts, in.Tools, in.Labor); err != nil {
+				return err
+			}
+		} else {
+			for _, table := range []string{"wo_tasks", "wo_parts", "wo_tools", "wo_labor"} {
+				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE work_order_id = $1`, id); err != nil {
+					return err
+				}
+			}
+			if err := insertPlanItemsTx(ctx, tx, id, in.Tasks, in.Parts, in.Tools, in.Labor); err != nil {
+				return err
+			}
 		}
 
 		after, err := loadDetailTx(ctx, tx, id)
@@ -936,6 +998,11 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 
 	var out WorkOrderDetail
 	err := s.inTx(ctx, func(ctx context.Context, tx db.Tx) error {
+		if in.ToStatus == StatusSelesai {
+			if _, err := tx.Exec(ctx, `SELECT public.assets_lock_for_change(public.current_tenant_id())`); err != nil {
+				return err
+			}
+		}
 		locked, err := lockWorkOrderAndSubmitTx(ctx, tx, scope, id)
 		if err != nil {
 			return err
@@ -1020,6 +1087,7 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 				if _, err := tx.Exec(ctx, `
 					UPDATE public.work_orders
 					   SET status = 'DIKERJAKAN',
+					       started_at = COALESCE(started_at, now()),
 					       hold_due_at = NULL,
 					       version = version + 1,
 					       updated_at = now()
@@ -1030,11 +1098,33 @@ func (s *Store) Transition(ctx context.Context, scope authz.Scoped, actor uuid.U
 				if _, err := tx.Exec(ctx, `
 					UPDATE public.work_orders
 					   SET status = 'DIKERJAKAN',
+					       started_at = COALESCE(started_at, now()),
 					       version = version + 1,
 					       updated_at = now()
 					 WHERE id = $1`, id); err != nil {
 					return err
 				}
+			}
+
+		case StatusSelesai:
+			reasons, err := checkCompletionRequirementsTx(ctx, tx, id, locked.postWorkConditionID)
+			if err != nil {
+				return err
+			}
+			if len(reasons) > 0 {
+				return &CompletionError{Reasons: reasons}
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.work_orders
+				   SET status = 'SELESAI',
+				       completed_at = now(),
+				       version = version + 1,
+				       updated_at = now()
+				 WHERE id = $1`, id); err != nil {
+				return err
+			}
+			if err := applyPostWorkConditionTx(ctx, tx, id, locked.assetID, *locked.postWorkConditionID, actor); err != nil {
+				return err
 			}
 
 		default:
@@ -1423,16 +1513,19 @@ func (s *Store) enqueueHoldTimeoutTx(ctx context.Context, tx db.Tx, workOrderID 
 }
 
 type lockedWorkOrder struct {
-	companyID         uuid.UUID
-	woNo              string
-	isEmergency       bool
-	retroactiveStatus *RetroactiveStatus
-	status            Status
-	version           int32
-	scheduledStart    *time.Time
-	scheduledEnd      *time.Time
-	holdTimeoutHours  int32
-	holdSeq           int32
+	companyID           uuid.UUID
+	siteID              uuid.UUID
+	assetID             uuid.UUID
+	woNo                string
+	isEmergency         bool
+	retroactiveStatus   *RetroactiveStatus
+	status              Status
+	version             int32
+	scheduledStart      *time.Time
+	scheduledEnd        *time.Time
+	holdTimeoutHours    int32
+	holdSeq             int32
+	postWorkConditionID *uuid.UUID
 }
 
 func lockWorkOrderForUpdateTx(ctx context.Context, tx db.Tx, scope authz.Scoped, id uuid.UUID) (lockedWorkOrder, error) {
@@ -1447,16 +1540,16 @@ func lockWorkOrderForUpdateTx(ctx context.Context, tx db.Tx, scope authz.Scoped,
 		statusStr string
 	)
 	err := tx.QueryRow(ctx, `
-		SELECT w.company_id, w.wo_no, w.is_emergency, w.retroactive_approval_status,
+		SELECT w.company_id, w.site_id, w.asset_id, w.wo_no, w.is_emergency, w.retroactive_approval_status,
 		       w.status, w.version, w.scheduled_start, w.scheduled_end,
-		       w.hold_timeout_hours, w.hold_seq
+		       w.hold_timeout_hours, w.hold_seq, w.post_work_condition_id
 		  FROM public.work_orders w
 		 WHERE w.id = $1 AND (`+cond+`)
 		   FOR UPDATE OF w`, args...).Scan(
-		&locked.companyID, &locked.woNo, &locked.isEmergency, &retroStr,
+		&locked.companyID, &locked.siteID, &locked.assetID, &locked.woNo, &locked.isEmergency, &retroStr,
 		&statusStr, &locked.version,
 		&locked.scheduledStart, &locked.scheduledEnd,
-		&locked.holdTimeoutHours, &locked.holdSeq,
+		&locked.holdTimeoutHours, &locked.holdSeq, &locked.postWorkConditionID,
 	)
 	if err != nil {
 		if errors.Is(err, db.ErrNoRows) {
@@ -1805,6 +1898,7 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 		Parts:         []Part{},
 		Tools:         []Tool{},
 		Labor:         []Labor{},
+		Photos:        []Photo{},
 		StatusHistory: []StatusHistory{},
 	}
 
@@ -1834,7 +1928,8 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 
 	partRows, err := tx.Query(ctx, `
 		SELECT id, work_order_id, part_name, part_code, stock_item_id, asset_component_id,
-		       planned_qty::text, unit, unit_cost::text, notes, created_at, updated_at
+		       planned_qty::text, actual_qty::text, unit, unit_cost::text,
+		       component_action, component_event_recorded, notes, created_at, updated_at
 		  FROM public.wo_parts
 		 WHERE work_order_id = $1
 		 ORDER BY created_at ASC, id ASC`, wo.ID)
@@ -1846,7 +1941,8 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 		var p Part
 		if err := partRows.Scan(
 			&p.ID, &p.WorkOrderID, &p.PartName, &p.PartCode, &p.StockItemID, &p.AssetComponentID,
-			&p.PlannedQty, &p.Unit, &p.UnitCost, &p.Notes, &p.CreatedAt, &p.UpdatedAt,
+			&p.PlannedQty, &p.ActualQty, &p.Unit, &p.UnitCost,
+			&p.ComponentAction, &p.ComponentEventRecorded, &p.Notes, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return WorkOrderDetail{}, err
 		}
@@ -1881,7 +1977,8 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 
 	laborRows, err := tx.Query(ctx, `
 		SELECT l.id, l.work_order_id, l.employee_id, COALESCE(e.name, ''), l.role_label,
-		       l.planned_minutes, l.hourly_rate::text, l.notes, l.created_at, l.updated_at
+		       l.planned_minutes, l.actual_minutes, l.timer_started_at, l.hourly_rate::text,
+		       l.notes, l.created_at, l.updated_at
 		  FROM public.wo_labor l
 		  LEFT JOIN public.employees e ON e.id = l.employee_id
 		 WHERE l.work_order_id = $1
@@ -1894,13 +1991,34 @@ func loadDetailChildrenTx(ctx context.Context, tx db.Tx, wo WorkOrder) (WorkOrde
 		var l Labor
 		if err := laborRows.Scan(
 			&l.ID, &l.WorkOrderID, &l.EmployeeID, &l.EmployeeName, &l.RoleLabel,
-			&l.PlannedMinutes, &l.HourlyRate, &l.Notes, &l.CreatedAt, &l.UpdatedAt,
+			&l.PlannedMinutes, &l.ActualMinutes, &l.TimerStartedAt, &l.HourlyRate,
+			&l.Notes, &l.CreatedAt, &l.UpdatedAt,
 		); err != nil {
 			return WorkOrderDetail{}, err
 		}
 		detail.Labor = append(detail.Labor, l)
 	}
 	if err := laborRows.Err(); err != nil {
+		return WorkOrderDetail{}, err
+	}
+
+	photoRows, err := tx.Query(ctx, `
+		SELECT id, work_order_id, phase, file_name, content_type, size_bytes, status, uploaded_by, created_at
+		  FROM public.wo_photos
+		 WHERE work_order_id = $1 AND status = 'READY'
+		 ORDER BY created_at ASC, id ASC`, wo.ID)
+	if err != nil {
+		return WorkOrderDetail{}, err
+	}
+	defer photoRows.Close()
+	for photoRows.Next() {
+		p, err := scanPhoto(photoRows)
+		if err != nil {
+			return WorkOrderDetail{}, err
+		}
+		detail.Photos = append(detail.Photos, p)
+	}
+	if err := photoRows.Err(); err != nil {
 		return WorkOrderDetail{}, err
 	}
 

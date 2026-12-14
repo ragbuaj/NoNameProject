@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,7 +111,18 @@ func cleanup() {
 				}
 			}
 			for _, table := range []string{
-				"wo_status_history", "wo_labor", "wo_tools", "wo_parts", "wo_tasks", "work_orders",
+				"wo_photos", "wo_status_history", "wo_labor", "wo_tools", "wo_parts", "wo_tasks", "work_orders",
+			} {
+				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = $1::uuid`, id.String()); err != nil {
+					return fmt.Errorf("%s: %w", table, err)
+				}
+			}
+			for _, kind := range []string{"ACTION", "CAUSE", "SYMPTOM"} {
+				if _, err := tx.Exec(ctx, `DELETE FROM public.failure_codes WHERE tenant_id = $1::uuid AND kind = $2`, id.String(), kind); err != nil {
+					return fmt.Errorf("failure_codes(%s): %w", kind, err)
+				}
+			}
+			for _, table := range []string{
 				"job_template_tools", "job_template_parts", "job_template_tasks", "job_templates",
 				"approval_actions", "approval_request_steps", "approval_requests",
 				"approval_delegations", "approval_rule_steps", "approval_rules",
@@ -163,6 +175,7 @@ type fixture struct {
 	site2ID     uuid.UUID
 	deptID      uuid.UUID
 	catID       uuid.UUID
+	loc1ID      uuid.UUID
 	asset1ID    uuid.UUID
 	asset2ID    uuid.UUID
 	plannerID   uuid.UUID
@@ -171,6 +184,7 @@ type fixture struct {
 	vendorID    uuid.UUID
 	nonSvcVend  uuid.UUID
 	inactiveEmp uuid.UUID
+	condBaikID  uuid.UUID
 }
 
 func seedFixture(t *testing.T, tid tenant.ID) fixture {
@@ -209,6 +223,7 @@ func seedFixture(t *testing.T, tid tenant.ID) fixture {
 			f.companyID, f.site1ID, "L1-"+tag, "Ruang 1").Scan(&loc1ID); err != nil {
 			return err
 		}
+		f.loc1ID = loc1ID
 		if err := tx.QueryRow(t.Context(),
 			`INSERT INTO public.locations (company_id, site_id, type, code, name) VALUES ($1, $2, 'RUANGAN', $3, $4) RETURNING id`,
 			f.companyID, f.site2ID, "L2-"+tag, "Ruang 2").Scan(&loc2ID); err != nil {
@@ -258,6 +273,11 @@ func seedFixture(t *testing.T, tid tenant.ID) fixture {
 			`INSERT INTO public.vendors (name, is_supplier, is_service, is_active)
 			 VALUES ($1, true, false, true) RETURNING id`,
 			"PT SupplierOnly "+tag).Scan(&f.nonSvcVend); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(t.Context(),
+			`SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'BAIK'`,
+		).Scan(&f.condBaikID); err != nil {
 			return err
 		}
 		return nil
@@ -570,22 +590,38 @@ func TestWorkOrdersLifecycleAndApprovalHooks(t *testing.T) {
 		t.Fatalf("expected idempotent ProcessHoldTimeout, version changed from %d to %d", woAfterEsc.Version, woAfterEsc2.Version)
 	}
 
-	// Resume -> SELESAI -> DITUTUP.
+	// Resume -> complete tasks & set post-work condition -> SELESAI -> DITUTUP.
 	wo, err = woStore.Transition(ctx, woScope1, f.plannerID, wo.ID, workorders.TransitionInput{
 		Version:  woAfterEsc.Version,
 		ToStatus: workorders.StatusDikerjakan,
 		Reason:   "Seal tiba",
 	})
-	if err != nil || wo.Status != workorders.StatusDikerjakan || wo.HoldDueAt != nil {
-		t.Fatalf("resume DIKERJAKAN: status=%s due=%v err=%v", wo.Status, wo.HoldDueAt, err)
+	if err != nil || wo.Status != workorders.StatusDikerjakan || wo.HoldDueAt != nil || wo.StartedAt == nil {
+		t.Fatalf("resume DIKERJAKAN: status=%s due=%v started=%v err=%v", wo.Status, wo.HoldDueAt, wo.StartedAt, err)
+	}
+
+	for _, task := range wo.Tasks {
+		tr, err := woStore.ToggleTask(ctx, woScope1, f.plannerID, wo.ID, task.ID, true)
+		if err != nil {
+			t.Fatalf("ToggleTask(%s): %v", task.ID, err)
+		}
+		wo.Version = tr.WOVersion
+	}
+	wo, err = woStore.UpdateExecution(ctx, woScope1, f.plannerID, wo.ID, workorders.UpdateExecutionInput{
+		Version:             wo.Version,
+		PostWorkConditionID: &f.condBaikID,
+		CompletionNotes:     "Bearing dan seal terpasang baik",
+	})
+	if err != nil {
+		t.Fatalf("UpdateExecution: %v", err)
 	}
 
 	wo, err = woStore.Transition(ctx, woScope1, f.plannerID, wo.ID, workorders.TransitionInput{
 		Version:  wo.Version,
 		ToStatus: workorders.StatusSelesai,
 	})
-	if err != nil || wo.Status != workorders.StatusSelesai {
-		t.Fatalf("transition SELESAI: (%s, %v)", wo.Status, err)
+	if err != nil || wo.Status != workorders.StatusSelesai || wo.CompletedAt == nil {
+		t.Fatalf("transition SELESAI: status=%s completed=%v err=%v", wo.Status, wo.CompletedAt, err)
 	}
 
 	wo, err = woStore.Transition(ctx, woScope1, f.approverID, wo.ID, workorders.TransitionInput{
@@ -723,7 +759,16 @@ func TestEmergencyWorkOrderRetroactiveApprovalAndReport(t *testing.T) {
 	}
 	emg = updRes.WorkOrder
 
-	// 3. Can finish work (DIKERJAKAN -> SELESAI), but closing (SELESAI -> DITUTUP) is blocked before retroactive approval.
+	// 3. Can finish work (DIKERJAKAN -> SELESAI) after setting post-work condition,
+	//    but closing (SELESAI -> DITUTUP) is blocked before retroactive approval.
+	emg, err = woStore.UpdateExecution(ctx, woScopeAll, f.plannerID, emg.ID, workorders.UpdateExecutionInput{
+		Version:             emg.Version,
+		PostWorkConditionID: &f.condBaikID,
+		CompletionNotes:     "Kebocoran teratasi",
+	})
+	if err != nil {
+		t.Fatalf("UpdateExecution emergency: %v", err)
+	}
 	emg, err = woStore.Transition(ctx, woScopeAll, f.plannerID, emg.ID, workorders.TransitionInput{
 		Version:  emg.Version,
 		ToStatus: workorders.StatusSelesai,
@@ -992,5 +1037,400 @@ func TestWorkOrderFromJobTemplate(t *testing.T) {
 		Title:         "PM Dari Template Hilang",
 	}); !errors.Is(err, workorders.ErrTemplateNotFound) {
 		t.Fatalf("Create from missing template = %v, want ErrTemplateNotFound", err)
+	}
+}
+
+func TestWorkOrderExecution(t *testing.T) {
+	ctx := tenant.WithID(t.Context(), tenantA)
+	f := seedFixture(t, tenantA)
+
+	// Seed a serialized component asset in site1, failure code hierarchy, and an inactive condition.
+	tag := uuid.NewString()[:8]
+	var (
+		compAssetID    uuid.UUID
+		symptomID      uuid.UUID
+		causeID        uuid.UUID
+		otherCauseID   uuid.UUID
+		actionID       uuid.UUID
+		inactiveSymID  uuid.UUID
+		inactiveCondID uuid.UUID
+		condRusakID    uuid.UUID
+	)
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.assets (asset_code, name, category_id, company_id, site_id, location_id, department_id)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+			"COMP-"+tag, "Motor Pompa Cadangan", f.catID, f.companyID, f.site1ID, f.loc1ID, f.deptID,
+		).Scan(&compAssetID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.failure_codes (kind, code, name, is_active) VALUES ('SYMPTOM', $1, 'Getaran Tinggi', true) RETURNING id`,
+			"SYM-"+tag,
+		).Scan(&symptomID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.failure_codes (kind, parent_id, parent_kind, code, name, is_active) VALUES ('CAUSE', $1, 'SYMPTOM', $2, 'Bearing Aus', true) RETURNING id`,
+			symptomID, "CAU-"+tag,
+		).Scan(&causeID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.failure_codes (kind, parent_id, parent_kind, code, name, is_active) VALUES ('CAUSE', $1, 'SYMPTOM', $2, 'Poros Bengkok', true) RETURNING id`,
+			symptomID, "CAU2-"+tag,
+		).Scan(&otherCauseID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.failure_codes (kind, parent_id, parent_kind, code, name, is_active) VALUES ('ACTION', $1, 'CAUSE', $2, 'Ganti Bearing', true) RETURNING id`,
+			causeID, "ACT-"+tag,
+		).Scan(&actionID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.failure_codes (kind, code, name, is_active) VALUES ('SYMPTOM', $1, 'Nonaktif', false) RETURNING id`,
+			"INACT-"+tag,
+		).Scan(&inactiveSymID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO public.asset_conditions (code, name, severity, is_active) VALUES ($1, 'Kondisi Nonaktif', 9, false) RETURNING id`,
+			"INACT_"+strings.ToUpper(tag),
+		).Scan(&inactiveCondID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`SELECT id FROM public.asset_conditions WHERE tenant_id = public.current_tenant_id() AND code = 'RUSAK_RINGAN'`,
+		).Scan(&condRusakID); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed execution fixtures: %v", err)
+	}
+
+	woStore := workorders.NewStore(appDB, approvals.NewStore(appDB, nil), nil)
+	assetScope := siteScope(authz.WOCreate, f.companyID, f.site1ID, assets.Data("a"))
+	woScope := siteScope(authz.WOExecute, f.companyID, f.site1ID, workorders.Data("w"))
+
+	// Create an emergency WO so it starts immediately in DIKERJAKAN.
+	wo, err := woStore.Create(ctx, assetScope, f.plannerID, workorders.CreateInput{
+		AssetID:         f.asset1ID,
+		Title:           "Eksekusi Perbaikan Pompa",
+		WOType:          workorders.TypeRepair,
+		Priority:        workorders.PriorityHigh,
+		IsEmergency:     true,
+		EmergencyReason: "Getaran ekstrem",
+		Tasks: []workorders.TaskInput{
+			{Seq: 1, Title: "Matikan daya & LOTO"},
+			{Seq: 2, Title: "Ganti motor & uji jalan"},
+		},
+		Parts: []workorders.PartInput{
+			{PartName: "Bearing 6205", PartCode: "BRG-6205", PlannedQty: "2", Unit: "pcs", UnitCost: "100000.00"},
+		},
+		Labor: []workorders.LaborInput{
+			{EmployeeID: &f.employeeID, RoleLabel: "Teknisi", PlannedMinutes: 60, HourlyRate: "50000.00"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create emergency WO: %v", err)
+	}
+	if wo.StartedAt == nil {
+		t.Fatal("expected StartedAt to be set on emergency WO creation")
+	}
+
+	// 1. ToggleTask: complete task 1, then toggle back to false, then complete task 1 again.
+	tr1, err := woStore.ToggleTask(ctx, woScope, f.plannerID, wo.ID, wo.Tasks[0].ID, true)
+	if err != nil || !tr1.Task.IsCompleted || tr1.Task.CompletedBy == nil || *tr1.Task.CompletedBy != f.plannerID || tr1.Task.CompletedAt == nil {
+		t.Fatalf("ToggleTask(true) = (%+v, %v)", tr1, err)
+	}
+	tr1Undo, err := woStore.ToggleTask(ctx, woScope, f.plannerID, wo.ID, wo.Tasks[0].ID, false)
+	if err != nil || tr1Undo.Task.IsCompleted || tr1Undo.Task.CompletedBy != nil || tr1Undo.Task.CompletedAt != nil {
+		t.Fatalf("ToggleTask(false) = (%+v, %v)", tr1Undo, err)
+	}
+	if _, err := woStore.ToggleTask(ctx, woScope, f.plannerID, wo.ID, uuid.New(), true); !errors.Is(err, workorders.ErrTaskNotFound) {
+		t.Fatalf("ToggleTask(missing) = %v, want ErrTaskNotFound", err)
+	}
+
+	// 2. RecordActualPart: update planned part, insert unplanned part with INSTALL, then REMOVE.
+	pr1, err := woStore.RecordActualPart(ctx, woScope, f.plannerID, wo.ID, workorders.RecordActualPartInput{
+		PartID:    &wo.Parts[0].ID,
+		ActualQty: "3",
+		Notes:     "1 cadangan",
+	})
+	if err != nil || pr1.Part.ActualQty != "3.000" {
+		t.Fatalf("RecordActualPart(planned) = (%+v, %v)", pr1, err)
+	}
+
+	prInstall, err := woStore.RecordActualPart(ctx, woScope, f.plannerID, wo.ID, workorders.RecordActualPartInput{
+		PartName:         "Motor Pompa Cadangan",
+		AssetComponentID: &compAssetID,
+		ActualQty:        "1",
+		ComponentAction:  workorders.ComponentActionInstall,
+	})
+	if err != nil || !prInstall.Part.ComponentEventRecorded || prInstall.Part.ComponentAction == nil || *prInstall.Part.ComponentAction != "INSTALL" {
+		t.Fatalf("RecordActualPart(INSTALL) = (%+v, %v)", prInstall, err)
+	}
+
+	// Verify component parent_asset_id updated to wo.AssetID and INSTALLED events exist.
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		var parentID *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT parent_asset_id FROM public.assets WHERE id = $1`, compAssetID).Scan(&parentID); err != nil {
+			return err
+		}
+		if parentID == nil || *parentID != f.asset1ID {
+			t.Fatalf("after INSTALL: component parent_asset_id = %v, want %s", parentID, f.asset1ID)
+		}
+		var installedCount int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.asset_events WHERE asset_id IN ($1, $2) AND type = 'INSTALLED'`, compAssetID, f.asset1ID).Scan(&installedCount); err != nil {
+			return err
+		}
+		if installedCount != 2 {
+			t.Fatalf("expected 2 INSTALLED events (component + parent), got %d", installedCount)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("verify INSTALL: %v", err)
+	}
+
+	prRemove, err := woStore.RecordActualPart(ctx, woScope, f.plannerID, wo.ID, workorders.RecordActualPartInput{
+		PartName:         "Lepas Motor Cadangan",
+		AssetComponentID: &compAssetID,
+		ActualQty:        "1",
+		ComponentAction:  workorders.ComponentActionRemove,
+	})
+	if err != nil || !prRemove.Part.ComponentEventRecorded {
+		t.Fatalf("RecordActualPart(REMOVE) = (%+v, %v)", prRemove, err)
+	}
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		var parentID *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT parent_asset_id FROM public.assets WHERE id = $1`, compAssetID).Scan(&parentID); err != nil {
+			return err
+		}
+		if parentID != nil {
+			t.Fatalf("after REMOVE: component parent_asset_id = %v, want nil", parentID)
+		}
+		var removedCount int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.asset_events WHERE asset_id IN ($1, $2) AND type = 'REMOVED'`, compAssetID, f.asset1ID).Scan(&removedCount); err != nil {
+			return err
+		}
+		if removedCount != 2 {
+			t.Fatalf("expected 2 REMOVED events (component + parent), got %d", removedCount)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("verify REMOVE: %v", err)
+	}
+
+	// 3. RecordActualLabor & ControlLaborTimer.
+	lrManual, err := woStore.RecordActualLabor(ctx, woScope, f.plannerID, wo.ID, workorders.RecordActualLaborInput{
+		LaborID:       &wo.Labor[0].ID,
+		ActualMinutes: 30,
+		Notes:         "Inspeksi awal",
+	})
+	if err != nil || lrManual.Labor.ActualMinutes != 30 {
+		t.Fatalf("RecordActualLabor = (%+v, %v)", lrManual, err)
+	}
+	if _, err := woStore.RecordActualLabor(ctx, woScope, f.plannerID, wo.ID, workorders.RecordActualLaborInput{
+		EmployeeID:    &f.inactiveEmp,
+		ActualMinutes: 15,
+	}); !errors.Is(err, workorders.ErrEmployeeInactive) {
+		t.Fatalf("RecordActualLabor(inactive) = %v, want ErrEmployeeInactive", err)
+	}
+
+	// Start timer -> double start rejected.
+	lrStart, err := woStore.ControlLaborTimer(ctx, woScope, f.plannerID, wo.ID, workorders.LaborTimerInput{
+		Action:  workorders.TimerActionStart,
+		LaborID: &wo.Labor[0].ID,
+	})
+	if err != nil || lrStart.Labor.TimerStartedAt == nil {
+		t.Fatalf("ControlLaborTimer(START) = (%+v, %v)", lrStart, err)
+	}
+	if _, err := woStore.ControlLaborTimer(ctx, woScope, f.plannerID, wo.ID, workorders.LaborTimerInput{
+		Action:  workorders.TimerActionStart,
+		LaborID: &wo.Labor[0].ID,
+	}); !errors.Is(err, workorders.ErrTimerAlreadyRunning) {
+		t.Fatalf("double START = %v, want ErrTimerAlreadyRunning", err)
+	}
+
+	// 4. Completion gate: tasks_incomplete + timer_running + condition_required all block SELESAI.
+	curWO, err := woStore.Get(ctx, woScope, wo.ID)
+	if err != nil {
+		t.Fatalf("Get before completion gate: %v", err)
+	}
+	_, err = woStore.Transition(ctx, woScope, f.plannerID, wo.ID, workorders.TransitionInput{
+		Version:  curWO.Version,
+		ToStatus: workorders.StatusSelesai,
+	})
+	var compErr *workorders.CompletionError
+	if !errors.Is(err, workorders.ErrCompletionUnmet) || !errors.As(err, &compErr) {
+		t.Fatalf("Transition(SELESAI) with unmet reqs = %v, want *CompletionError", err)
+	}
+	if len(compErr.Reasons) != 3 {
+		t.Fatalf("CompletionError.Reasons = %v, want 3 reasons (tasks_incomplete, timer_running, condition_required)", compErr.Reasons)
+	}
+
+	// Pause timer -> adds >= 1 minute -> double pause rejected.
+	lrPause, err := woStore.ControlLaborTimer(ctx, woScope, f.plannerID, wo.ID, workorders.LaborTimerInput{
+		Action:  workorders.TimerActionPause,
+		LaborID: &wo.Labor[0].ID,
+	})
+	if err != nil || lrPause.Labor.TimerStartedAt != nil || lrPause.Labor.ActualMinutes < 31 {
+		t.Fatalf("ControlLaborTimer(PAUSE) = (%+v, %v)", lrPause, err)
+	}
+	if _, err := woStore.ControlLaborTimer(ctx, woScope, f.plannerID, wo.ID, workorders.LaborTimerInput{
+		Action:  workorders.TimerActionPause,
+		LaborID: &wo.Labor[0].ID,
+	}); !errors.Is(err, workorders.ErrTimerNotRunning) {
+		t.Fatalf("double PAUSE = %v, want ErrTimerNotRunning", err)
+	}
+
+	// 5. Photos: CreatePendingPhoto -> GetPhoto -> MarkPhotoReady -> DeletePendingPhoto -> ErrPhotoLimit.
+	pBefore, err := woStore.CreatePendingPhoto(ctx, woScope, f.plannerID, wo.ID, workorders.CreatePhotoInput{
+		Phase:       workorders.PhotoPhaseBefore,
+		FileName:    "sebelum.jpg",
+		ContentType: "image/jpeg",
+		SizeBytes:   2048,
+	})
+	if err != nil || pBefore.Status != workorders.PhotoStatusPending || pBefore.Phase != workorders.PhotoPhaseBefore {
+		t.Fatalf("CreatePendingPhoto = (%+v, %v)", pBefore, err)
+	}
+	gotPhoto, err := woStore.GetPhoto(ctx, woScope, wo.ID, pBefore.ID)
+	if err != nil || gotPhoto.ID != pBefore.ID {
+		t.Fatalf("GetPhoto = (%+v, %v)", gotPhoto, err)
+	}
+	pBeforeReady, err := woStore.MarkPhotoReady(ctx, woScope, f.plannerID, wo.ID, pBefore.ID)
+	if err != nil || pBeforeReady.Photo.Status != workorders.PhotoStatusReady || pBeforeReady.WOVersion < 1 {
+		t.Fatalf("MarkPhotoReady = (%+v, %v)", pBeforeReady, err)
+	}
+	// DeletePendingPhoto must not delete READY photo.
+	if err := woStore.DeletePendingPhoto(ctx, woScope, wo.ID, pBefore.ID); err != nil {
+		t.Fatalf("DeletePendingPhoto(ready): %v", err)
+	}
+	if _, err := woStore.GetPhoto(ctx, woScope, wo.ID, pBefore.ID); err != nil {
+		t.Fatalf("READY photo should still exist: %v", err)
+	}
+	// Pending photo can be deleted.
+	pTemp, err := woStore.CreatePendingPhoto(ctx, woScope, f.plannerID, wo.ID, workorders.CreatePhotoInput{
+		Phase:       workorders.PhotoPhaseAfter,
+		FileName:    "batal.png",
+		ContentType: "image/png",
+		SizeBytes:   1024,
+	})
+	if err != nil {
+		t.Fatalf("CreatePendingPhoto(temp): %v", err)
+	}
+	if err := woStore.DeletePendingPhoto(ctx, woScope, wo.ID, pTemp.ID); err != nil {
+		t.Fatalf("DeletePendingPhoto(temp): %v", err)
+	}
+	if _, err := woStore.GetPhoto(ctx, woScope, wo.ID, pTemp.ID); !errors.Is(err, workorders.ErrPhotoNotFound) {
+		t.Fatalf("deleted pending photo GetPhoto = %v, want ErrPhotoNotFound", err)
+	}
+
+	// Fill up to MaxPhotosPerWO (1 already exists, add 9 more), then 11th must return ErrPhotoLimit.
+	for i := 1; i < workorders.MaxPhotosPerWO; i++ {
+		if _, err := woStore.CreatePendingPhoto(ctx, woScope, f.plannerID, wo.ID, workorders.CreatePhotoInput{
+			Phase:       workorders.PhotoPhaseAfter,
+			FileName:    fmt.Sprintf("after-%d.webp", i),
+			ContentType: "image/webp",
+			SizeBytes:   512,
+		}); err != nil {
+			t.Fatalf("CreatePendingPhoto %d: %v", i, err)
+		}
+	}
+	if _, err := woStore.CreatePendingPhoto(ctx, woScope, f.plannerID, wo.ID, workorders.CreatePhotoInput{
+		Phase:       workorders.PhotoPhaseAfter,
+		FileName:    "overflow.jpg",
+		ContentType: "image/jpeg",
+		SizeBytes:   512,
+	}); !errors.Is(err, workorders.ErrPhotoLimit) {
+		t.Fatalf("11th photo = %v, want ErrPhotoLimit", err)
+	}
+
+	// Detail Photos only returns READY photos (1 READY out of 10 total).
+	curWO, err = woStore.Get(ctx, woScope, wo.ID)
+	if err != nil {
+		t.Fatalf("Get after photos: %v", err)
+	}
+	if len(curWO.Photos) != 1 || curWO.Photos[0].ID != pBefore.ID {
+		t.Fatalf("expected 1 READY photo in detail, got %+v", curWO.Photos)
+	}
+
+	// 6. UpdateExecution: failure code hierarchy and condition checks.
+	if _, err := woStore.UpdateExecution(ctx, woScope, f.plannerID, wo.ID, workorders.UpdateExecutionInput{
+		Version:          curWO.Version,
+		FailureSymptomID: &inactiveSymID,
+	}); !errors.Is(err, workorders.ErrInvalidFailureHierarchy) {
+		t.Fatalf("inactive symptom = %v, want ErrInvalidFailureHierarchy", err)
+	}
+	if _, err := woStore.UpdateExecution(ctx, woScope, f.plannerID, wo.ID, workorders.UpdateExecutionInput{
+		Version:          curWO.Version,
+		FailureSymptomID: &symptomID,
+		FailureCauseID:   &otherCauseID,
+		FailureActionID:  &actionID, // belongs to causeID, not otherCauseID
+	}); !errors.Is(err, workorders.ErrInvalidFailureHierarchy) {
+		t.Fatalf("mismatched action parent = %v, want ErrInvalidFailureHierarchy", err)
+	}
+	if _, err := woStore.UpdateExecution(ctx, woScope, f.plannerID, wo.ID, workorders.UpdateExecutionInput{
+		Version:             curWO.Version,
+		PostWorkConditionID: &inactiveCondID,
+	}); !errors.Is(err, workorders.ErrConditionInactive) {
+		t.Fatalf("inactive condition = %v, want ErrConditionInactive", err)
+	}
+
+	updated, err := woStore.UpdateExecution(ctx, woScope, f.plannerID, wo.ID, workorders.UpdateExecutionInput{
+		Version:             curWO.Version,
+		FailureSymptomID:    &symptomID,
+		FailureCauseID:      &causeID,
+		FailureActionID:     &actionID,
+		PostWorkConditionID: &condRusakID,
+		CompletionNotes:     "Perlu pemantauan getaran 1 minggu",
+	})
+	if err != nil {
+		t.Fatalf("UpdateExecution(valid): %v", err)
+	}
+	if updated.FailureSymptomName != "Getaran Tinggi" || updated.FailureCauseName != "Bearing Aus" ||
+		updated.FailureActionName != "Ganti Bearing" || updated.PostWorkConditionCode != "RUSAK_RINGAN" ||
+		updated.CompletionNotes != "Perlu pemantauan getaran 1 minggu" {
+		t.Fatalf("unexpected execution fields: %+v", updated.WorkOrder)
+	}
+
+	// 7. Complete all tasks and transition to SELESAI -> updates asset condition & records CONDITION_CHANGED.
+	ver := updated.Version
+	for _, task := range updated.Tasks {
+		tr, err := woStore.ToggleTask(ctx, woScope, f.plannerID, wo.ID, task.ID, true)
+		if err != nil {
+			t.Fatalf("ToggleTask(%s): %v", task.ID, err)
+		}
+		ver = tr.WOVersion
+	}
+
+	doneWO, err := woStore.Transition(ctx, woScope, f.plannerID, wo.ID, workorders.TransitionInput{
+		Version:  ver,
+		ToStatus: workorders.StatusSelesai,
+	})
+	if err != nil || doneWO.Status != workorders.StatusSelesai || doneWO.CompletedAt == nil {
+		t.Fatalf("Transition(SELESAI) = (status=%s completed=%v err=%v)", doneWO.Status, doneWO.CompletedAt, err)
+	}
+
+	if err := asOwner(ctx, tenantA, func(tx pgx.Tx) error {
+		var assetCondID *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT condition_id FROM public.assets WHERE id = $1`, f.asset1ID).Scan(&assetCondID); err != nil {
+			return err
+		}
+		if assetCondID == nil || *assetCondID != condRusakID {
+			t.Fatalf("asset condition_id = %v, want %s", assetCondID, condRusakID)
+		}
+		var condEventCount int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.asset_events WHERE asset_id = $1 AND type = 'CONDITION_CHANGED'`, f.asset1ID).Scan(&condEventCount); err != nil {
+			return err
+		}
+		if condEventCount != 1 {
+			t.Fatalf("expected 1 CONDITION_CHANGED event on asset, got %d", condEventCount)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("verify asset condition update: %v", err)
 	}
 }
