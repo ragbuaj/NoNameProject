@@ -392,8 +392,9 @@ test.describe('Spare part stock — Desktop', () => {
     await page.getByRole('option', { name: /GD-2 · Gudang Pabrik/i }).click()
     await transferDialog.getByLabel(/^Jumlah/i).fill('4')
     await transferDialog.getByRole('button', { name: 'Simpan Transaksi' }).click()
+    await expect(transferDialog).toBeHidden()
 
-    await expect(page.getByText('Gudang Pabrik')).toBeVisible()
+    await expect(page.getByRole('cell', { name: /Gudang Pabrik/ })).toBeVisible()
     await expect(page.getByText('6 PCS')).toBeVisible()
     await expect(page.getByText('4 PCS')).toBeVisible()
 

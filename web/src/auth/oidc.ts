@@ -16,12 +16,26 @@ import { InMemoryWebStorage, WebStorageStateStore, type User, type UserManagerSe
 export const CALLBACK_PATH = '/auth/callback'
 export const SILENT_CALLBACK_PATH = '/auth/silent-callback'
 
+export interface AppConfig {
+  VITE_OIDC_AUTHORITY?: string
+  VITE_OIDC_CLIENT_ID?: string
+}
+
+declare global {
+  interface Window {
+    __APP_CONFIG__?: AppConfig
+  }
+}
+
 const origin = window.location.origin
 
-// Defaults are for local development only. A production build must set
-// them, so it never quietly sends users to localhost.
+// Runtime config from /env-config.js takes precedence so one container image
+// can be promoted across staging and production (ADR-0001). Defaults are for
+// local development only; a production build must set both values.
 function setting(name: 'VITE_OIDC_AUTHORITY' | 'VITE_OIDC_CLIENT_ID', devDefault: string): string {
-  const value = import.meta.env[name] as string | undefined
+  const runtime = window.__APP_CONFIG__?.[name]?.trim()
+  if (runtime) return runtime
+  const value = (import.meta.env[name] as string | undefined)?.trim()
   if (value) return value
   if (import.meta.env.PROD) throw new Error(`${name} must be set for a production build`)
   return devDefault

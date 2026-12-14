@@ -195,6 +195,11 @@ jobs:
           test "$(status -H "Authorization: Bearer $alice" http://localhost:8080/api/v1/unknown)" = 404
           test "$(status http://localhost:8080/api/v1/unknown)" = 401
 
+      - name: Build production images (backend & web)
+        run: |
+          docker build -t nonameproject-backend:ci backend
+          docker build -t nonameproject-web:ci web
+
       - name: Show logs on failure
         if: failure()
         run: |
