@@ -95,11 +95,11 @@ describe('desktop shell', () => {
     expect(await screen.findByText('Anda tidak punya akses ke halaman ini')).toBeInTheDocument()
   })
 
-  it('shows a placeholder, not an invented feature, for a module that is not built', async () => {
+  it('opens /stok screen when the user holds stock.move permission', async () => {
     stubFetch(['stock.move'])
     open('/stok')
     render(<App />)
-    expect(await screen.findByText('Stok spare part belum tersedia')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stok spare part' })).toBeInTheDocument()
   })
 
   it('fails closed with a retry when permissions cannot be loaded', async () => {
@@ -115,7 +115,7 @@ describe('desktop shell', () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Stok' }))
     expect(window.location.pathname).toBe('/stok')
-    expect(await screen.findByText('Stok spare part belum tersedia')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stok spare part' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Stok' })).toHaveAttribute('aria-current', 'page')
   })
 

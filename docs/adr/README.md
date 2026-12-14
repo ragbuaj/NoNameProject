@@ -22,3 +22,4 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | [0016](0016-scope-data-organisasi-departemen.md) | Scope data berlapis: tenant, organisasi, departemen, kepemilikan | accepted | 2026-11-30 |
 | [0017](0017-model-izin-dan-site-bertingkat.md) | Model izin enam lapis dan site bertingkat | accepted | 2026-11-30 |
 | [0018](0018-ux-mobile-seperti-aplikasi.md) | Tampilan mobile berperilaku seperti aplikasi (shell mobile + PWA installable) | accepted | 2026-11-30 |
+| [0019](0019-satuan-uom-item-stok.md) | Master satuan (UoM) dengan satu satuan dasar tetap per item stok | accepted | 2026-12-15 |

@@ -36,7 +36,7 @@ var selfRoutes = []string{
 }
 
 func registeredRoutes() []registered {
-	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, &fakePM{}, &fakeTransfers{}, &fakeDisposals{}, &fakeStocktakes{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler)).list
+	return apiRoutes(&fakeOrg{}, &fakeAccess{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, &fakePM{}, &fakeTransfers{}, &fakeDisposals{}, &fakeStocktakes{}, &fakeStock{}, storage.NewMemory(), "https://app.test", slog.New(slog.DiscardHandler)).list
 }
 
 // Every registered route refuses a user without grants, so a new route
@@ -49,7 +49,7 @@ func TestEveryRouteDeniesWithoutGrants(t *testing.T) {
 		quiet,
 	)
 	org, emp, cat, loc, ven := &fakeOrg{}, &fakeEmployees{}, &fakeCategories{}, &fakeLocations{}, &fakeVendors{}
-	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, cat, loc, ven, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, &fakePM{}, &fakeTransfers{}, &fakeDisposals{}, &fakeStocktakes{}, storage.NewMemory(), "https://app.test", quiet)
+	h := NewRouter(fakePinger{}, authn, org, &fakeAccess{}, emp, cat, loc, ven, &fakeTenantConfig{}, &fakeAssets{}, &fakeAttachments{}, &fakeMeters{}, &fakeImports{}, &fakeOnboarding{}, &fakeApprovals{}, &fakeWorkRequests{}, &fakeWorkOrders{}, &fakeJobTemplates{}, &fakePM{}, &fakeTransfers{}, &fakeDisposals{}, &fakeStocktakes{}, &fakeStock{}, storage.NewMemory(), "https://app.test", quiet)
 	list := registeredRoutes()
 	if len(list) < 30 {
 		t.Fatalf("only %d routes registered; is the registry bypassed?", len(list))
