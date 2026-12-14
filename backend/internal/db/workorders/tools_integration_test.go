@@ -41,7 +41,7 @@ func seedOtherCondition(t *testing.T, tid tenant.ID) uuid.UUID {
 	tag := uuid.NewString()[:8]
 	if err := asOwner(t.Context(), tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(t.Context(), `
-			INSERT INTO public.asset_conditions (code, name, sort_order, is_active)
+			INSERT INTO public.asset_conditions (code, name, severity, is_active)
 			VALUES ($1, $2, 99, true)
 			RETURNING id`,
 			"RUSAK-"+tag, "Rusak Ringan "+tag,
