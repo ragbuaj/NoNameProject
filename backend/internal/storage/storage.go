@@ -147,3 +147,13 @@ func WorkRequestPhotoKey(tenantID, requestID, photoID uuid.UUID) string {
 func WorkRequestPhotoStagingKey(tenantID, requestID, photoID uuid.UUID) string {
 	return fmt.Sprintf("tenants/%s/work-requests/%s/photos/%s.pending", tenantID, requestID, photoID)
 }
+
+// WorkOrderPhotoKey builds the object key for one verified work order photo.
+func WorkOrderPhotoKey(tenantID, workOrderID, photoID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/work-orders/%s/photos/%s", tenantID, workOrderID, photoID)
+}
+
+// WorkOrderPhotoStagingKey builds the temporary upload key for one work order photo.
+func WorkOrderPhotoStagingKey(tenantID, workOrderID, photoID uuid.UUID) string {
+	return fmt.Sprintf("tenants/%s/work-orders/%s/photos/%s.pending", tenantID, workOrderID, photoID)
+}

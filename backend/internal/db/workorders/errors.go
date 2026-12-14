@@ -54,7 +54,38 @@ var (
 	ErrForbidden = errors.New("workorders: forbidden")
 	// ErrBusy: lock timeout or deadlock; caller may retry.
 	ErrBusy = errors.New("workorders: busy, try again")
+	// ErrTaskNotFound: no such checklist task on this work order.
+	ErrTaskNotFound = errors.New("workorders: task not found")
+	// ErrPartNotFound: no such part line on this work order.
+	ErrPartNotFound = errors.New("workorders: part not found")
+	// ErrLaborNotFound: no such labor entry on this work order.
+	ErrLaborNotFound = errors.New("workorders: labor entry not found")
+	// ErrPhotoNotFound: no such photo on this work order.
+	ErrPhotoNotFound = errors.New("workorders: photo not found")
+	// ErrPhotoLimit: work order has reached the maximum allowed photo count.
+	ErrPhotoLimit = errors.New("workorders: maximum photos per work order reached")
+	// ErrTimerAlreadyRunning: labor timer is already running for this entry.
+	ErrTimerAlreadyRunning = errors.New("workorders: labor timer is already running")
+	// ErrTimerNotRunning: labor timer is not currently running for this entry.
+	ErrTimerNotRunning = errors.New("workorders: labor timer is not running")
+	// ErrCompletionUnmet: one or more completion requirements are unmet when transitioning to SELESAI.
+	ErrCompletionUnmet = errors.New("workorders: completion requirements not met")
+	// ErrInvalidFailureHierarchy: failure symptom/cause/action hierarchy is invalid or inactive.
+	ErrInvalidFailureHierarchy = errors.New("workorders: invalid failure code hierarchy")
+	// ErrConditionInactive: selected post-work asset condition is not active.
+	ErrConditionInactive = errors.New("workorders: asset condition is not active")
 )
+
+// CompletionError reports which completion requirements are unmet when transitioning to SELESAI.
+type CompletionError struct {
+	Reasons []string
+}
+
+func (e *CompletionError) Error() string {
+	return "workorders: completion requirements not met: " + strings.Join(e.Reasons, ", ")
+}
+
+func (e *CompletionError) Unwrap() error { return ErrCompletionUnmet }
 
 // ValidationError carries field-level validation codes and wraps ErrValidation.
 type ValidationError struct {
@@ -77,18 +108,23 @@ func fieldErr(field, code string) error {
 }
 
 var fkConstraintFields = map[string]string{
-	"work_orders_work_request_fk":      "work_request_id",
-	"work_orders_job_template_fk":      "job_template_id",
-	"work_orders_asset_fk":             "asset_id",
-	"work_orders_company_fk":           "company_id",
-	"work_orders_site_fk":              "site_id",
-	"work_orders_department_fk":        "department_id",
-	"work_orders_assigned_employee_fk": "assigned_employee_id",
-	"work_orders_vendor_fk":            "vendor_id",
-	"work_orders_created_by_fk":        "created_by",
-	"wo_parts_asset_component_fk":      "parts.asset_component_id",
-	"wo_tools_tool_asset_fk":           "tools.tool_asset_id",
-	"wo_labor_employee_fk":             "labor.employee_id",
+	"work_orders_work_request_fk":        "work_request_id",
+	"work_orders_job_template_fk":        "job_template_id",
+	"work_orders_asset_fk":               "asset_id",
+	"work_orders_company_fk":             "company_id",
+	"work_orders_site_fk":                "site_id",
+	"work_orders_department_fk":          "department_id",
+	"work_orders_assigned_employee_fk":   "assigned_employee_id",
+	"work_orders_vendor_fk":              "vendor_id",
+	"work_orders_created_by_fk":          "created_by",
+	"wo_parts_asset_component_fk":        "parts.asset_component_id",
+	"wo_tools_tool_asset_fk":             "tools.tool_asset_id",
+	"wo_labor_employee_fk":               "labor.employee_id",
+	"work_orders_failure_symptom_fk":     "failure_symptom_id",
+	"work_orders_failure_cause_fk":       "failure_cause_id",
+	"work_orders_failure_action_fk":      "failure_action_id",
+	"work_orders_post_work_condition_fk": "post_work_condition_id",
+	"wo_photos_uploaded_by_fk":           "uploaded_by",
 }
 
 func isDomainError(err error) bool {
@@ -111,7 +147,17 @@ func isDomainError(err error) bool {
 		errors.Is(err, ErrTemplateNotFound) ||
 		errors.Is(err, ErrTemplateInactive) ||
 		errors.Is(err, ErrForbidden) ||
-		errors.Is(err, ErrBusy)
+		errors.Is(err, ErrBusy) ||
+		errors.Is(err, ErrTaskNotFound) ||
+		errors.Is(err, ErrPartNotFound) ||
+		errors.Is(err, ErrLaborNotFound) ||
+		errors.Is(err, ErrPhotoNotFound) ||
+		errors.Is(err, ErrPhotoLimit) ||
+		errors.Is(err, ErrTimerAlreadyRunning) ||
+		errors.Is(err, ErrTimerNotRunning) ||
+		errors.Is(err, ErrCompletionUnmet) ||
+		errors.Is(err, ErrInvalidFailureHierarchy) ||
+		errors.Is(err, ErrConditionInactive)
 }
 
 func mapPGError(err error, op string) error {
@@ -148,6 +194,9 @@ func mapPGError(err error, op string) error {
 			}
 			return fmt.Errorf("%w: duplicate %s", ErrValidation, pgErr.ConstraintName)
 		case "23503":
+			if pgErr.ConstraintName == "assets_parent_fk" {
+				return fieldErr("asset_component_id", "different_site")
+			}
 			if field, ok := fkConstraintFields[pgErr.ConstraintName]; ok {
 				return fieldErr(field, "not_found")
 			}
@@ -158,6 +207,12 @@ func mapPGError(err error, op string) error {
 			}
 			if pgErr.ConstraintName == "work_orders_emergency_close_check" {
 				return ErrRetroactiveApprovalRequired
+			}
+			if pgErr.ConstraintName == "assets_no_cycle" || pgErr.ConstraintName == "assets_not_own_parent" {
+				return fieldErr("asset_component_id", "cycle")
+			}
+			if pgErr.ConstraintName == "assets_max_depth" {
+				return fieldErr("asset_component_id", "too_deep")
 			}
 			return fmt.Errorf("%w: constraint %s", ErrValidation, pgErr.ConstraintName)
 		}

@@ -123,6 +123,26 @@ func TestWorkRequestPhotoKeys(t *testing.T) {
 	}
 }
 
+func TestWorkOrderPhotoKeys(t *testing.T) {
+	tn, woID, photoID := uuid.New(), uuid.New(), uuid.New()
+	finalKey := WorkOrderPhotoKey(tn, woID, photoID)
+	stagingKey := WorkOrderPhotoStagingKey(tn, woID, photoID)
+
+	wantFinal := "tenants/" + tn.String() + "/work-orders/" + woID.String() + "/photos/" + photoID.String()
+	if finalKey != wantFinal {
+		t.Fatalf("final key = %q, want %q", finalKey, wantFinal)
+	}
+	if stagingKey != wantFinal+".pending" {
+		t.Fatalf("staging key = %q, want %q", stagingKey, wantFinal+".pending")
+	}
+	if err := CheckKey(tn, finalKey); err != nil {
+		t.Fatalf("final key refused by CheckKey: %v", err)
+	}
+	if err := CheckKey(tn, stagingKey); err != nil {
+		t.Fatalf("staging key refused by CheckKey: %v", err)
+	}
+}
+
 func TestMemoryCopy(t *testing.T) {
 	m := NewMemory()
 	ctx := t.Context()

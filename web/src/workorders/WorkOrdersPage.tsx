@@ -80,6 +80,7 @@ import {
   type WorkOrderSummary,
   type WorkOrderType,
 } from './api'
+import { WorkOrderExecuteView } from './WorkOrderExecuteView'
 import { WorkOrderFormModal } from './WorkOrderFormModal'
 
 function formatDateTime(iso: string | null | undefined, locale: Locale): string {
@@ -455,6 +456,7 @@ interface DetailModalProps {
   canExecute: boolean
   onClose: () => void
   onEdit: (detail: WorkOrderDetail) => void
+  onExecute: (detail: WorkOrderDetail) => void
   onChanged: (updated: WorkOrderDetail) => void
   onNavigateApproval: () => void
 }
@@ -467,6 +469,7 @@ function WorkOrderDetailModal({
   canExecute,
   onClose,
   onEdit,
+  onExecute,
   onChanged,
   onNavigateApproval,
 }: DetailModalProps) {
@@ -686,6 +689,10 @@ function WorkOrderDetailModal({
     canExecute &&
     detail!.status === 'DIKERJAKAN' &&
     allowed.includes('DITUNDA')
+  const canOpenExecute =
+    Boolean(detail) &&
+    canExecute &&
+    detail!.status === 'DIKERJAKAN'
   const canComplete =
     Boolean(detail) &&
     canExecute &&
@@ -713,6 +720,7 @@ function WorkOrderDetailModal({
     canSubmitRetroactive ||
     canSchedule ||
     canStart ||
+    canOpenExecute ||
     canHold ||
     canComplete ||
     canResume ||
@@ -785,6 +793,18 @@ function WorkOrderDetailModal({
         >
           <Play className="size-4" aria-hidden="true" />
           {actionBusy === 'DIKERJAKAN' ? t('wo.action.processing') : t('wo.action.start')}
+        </Button>
+      )}
+      {canOpenExecute && (
+        <Button
+          type="button"
+          size={isMobile ? 'default' : 'sm'}
+          className={isMobile ? 'min-h-11 flex-1' : undefined}
+          disabled={actionBusy !== null}
+          onClick={() => onExecute(detail)}
+        >
+          <Wrench className="size-4" aria-hidden="true" />
+          {t('wo.action.execute')}
         </Button>
       )}
       {canHold && (
@@ -1937,6 +1957,10 @@ export function WorkOrdersPage({ token }: { token: string }) {
   )
   const [selectedSummary, setSelectedSummary] = useState<WorkOrderSummary | null>(null)
   const [detailRefreshKey, setDetailRefreshKey] = useState(0)
+  const [executingWoId, setExecutingWoId] = useState<string | null>(() =>
+    new URLSearchParams(currentSearch).get('execute'),
+  )
+  const [executingWoDetail, setExecutingWoDetail] = useState<WorkOrderDetail | null>(null)
 
   const clearQueryParam = useCallback(
     (param: string) => {
@@ -1956,14 +1980,21 @@ export function WorkOrdersPage({ token }: { token: string }) {
     clearQueryParam('templateId')
   }, [urlTemplateId, clearQueryParam])
 
-  // Keep selectedId in sync with URL ?id= (supports browser Back/Forward and external links)
+  // Keep selectedId and executingWoId in sync with URL ?id= and ?execute= (supports browser Back/Forward and external links)
   useEffect(() => {
     const syncFromSearch = (searchStr: string) => {
-      const urlId = new URLSearchParams(searchStr).get('id')
+      const params = new URLSearchParams(searchStr)
+      const urlId = params.get('id')
       setSelectedId((prev) => {
         if (prev === urlId) return prev
         if (!urlId) setSelectedSummary(null)
         return urlId
+      })
+      const urlExec = params.get('execute')
+      setExecutingWoId((prev) => {
+        if (prev === urlExec) return prev
+        if (!urlExec) setExecutingWoDetail(null)
+        return urlExec
       })
     }
 
@@ -2098,6 +2129,29 @@ export function WorkOrdersPage({ token }: { token: string }) {
     setSelectedSummary(null)
     clearQueryParam('id')
   }, [clearQueryParam])
+
+  const openExecute = useCallback(
+    (detail: WorkOrderDetail) => {
+      setSelectedId(null)
+      setSelectedSummary(null)
+      setExecutingWoDetail(detail)
+      setExecutingWoId(detail.id)
+      const params = new URLSearchParams(router?.search ?? window.location.search)
+      params.delete('id')
+      params.set('execute', detail.id)
+      const next = `/wo?${params.toString()}`
+      if (router) router.go(next)
+      else window.history.pushState({}, '', next)
+    },
+    [router],
+  )
+
+  const closeExecute = useCallback(() => {
+    setExecutingWoId(null)
+    setExecutingWoDetail(null)
+    clearQueryParam('execute')
+    refreshAll()
+  }, [clearQueryParam, refreshAll])
 
   const handleOpenCreate = () => {
     setEditingWo(null)
@@ -2433,6 +2487,23 @@ export function WorkOrdersPage({ token }: { token: string }) {
     </div>
   )
 
+  if (executingWoId) {
+    return (
+      <WorkOrderExecuteView
+        key={executingWoId}
+        woId={executingWoId}
+        token={token}
+        initialDetail={executingWoDetail}
+        onBack={closeExecute}
+        onUpdated={(updated) => {
+          setExecutingWoDetail(updated)
+          setSelectedSummary(updated)
+        }}
+        onCompleted={closeExecute}
+      />
+    )
+  }
+
   return (
     <div className="space-y-5">
       {isMobile ? (
@@ -2595,6 +2666,9 @@ export function WorkOrdersPage({ token }: { token: string }) {
             setEditingWo(detail)
             setPrefillRequest(null)
             setFormOpen(true)
+          }}
+          onExecute={(detail) => {
+            openExecute(detail)
           }}
           onChanged={(updated) => {
             setSelectedSummary(updated)

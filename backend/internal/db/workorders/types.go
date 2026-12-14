@@ -96,16 +96,73 @@ const (
 	MaxEstimatedDuration    = 525600
 	MaxPlanItems            = 200
 	MaxToolQty              = 10000
+	MaxPhotosPerWO          = 10
+	MaxPhotoBytes           = 10 << 20
 
-	maxTitleRunes       = 200
-	maxDescriptionRunes = 4000
-	maxTaskDescRunes    = 2000
-	maxNotesRunes       = 1000
-	maxReasonRunes      = 1000
-	maxPartCodeRunes    = 64
-	maxUnitRunes        = 32
-	maxRoleLabelRunes   = 120
+	maxTitleRunes           = 200
+	maxDescriptionRunes     = 4000
+	maxCompletionNotesRunes = 4000
+	maxTaskDescRunes        = 2000
+	maxNotesRunes           = 1000
+	maxReasonRunes          = 1000
+	maxPartCodeRunes        = 64
+	maxUnitRunes            = 32
+	maxRoleLabelRunes       = 120
+	maxFileNameRunes        = 100
 )
+
+// PhotoPhase classifies whether a work order photo was taken before or after execution.
+type PhotoPhase string
+
+const (
+	PhotoPhaseBefore PhotoPhase = "BEFORE"
+	PhotoPhaseAfter  PhotoPhase = "AFTER"
+)
+
+// Valid reports whether p is a known photo phase.
+func (p PhotoPhase) Valid() bool {
+	return p == PhotoPhaseBefore || p == PhotoPhaseAfter
+}
+
+// PhotoStatus tracks whether a work order photo upload has been verified in storage.
+type PhotoStatus string
+
+const (
+	PhotoStatusPending PhotoStatus = "PENDING"
+	PhotoStatusReady   PhotoStatus = "READY"
+)
+
+// ComponentAction records whether a serialized component was installed into or removed from the target asset.
+type ComponentAction string
+
+const (
+	ComponentActionInstall ComponentAction = "INSTALL"
+	ComponentActionRemove  ComponentAction = "REMOVE"
+)
+
+// Valid reports whether a is a known component action.
+func (a ComponentAction) Valid() bool {
+	return a == ComponentActionInstall || a == ComponentActionRemove
+}
+
+// TimerAction controls the labor execution timer.
+type TimerAction string
+
+const (
+	TimerActionStart TimerAction = "START"
+	TimerActionPause TimerAction = "PAUSE"
+)
+
+// Valid reports whether a is a known timer action.
+func (a TimerAction) Valid() bool {
+	return a == TimerActionStart || a == TimerActionPause
+}
+
+var allowedPhotoContentTypes = map[string][]string{
+	"image/jpeg": {".jpg", ".jpeg"},
+	"image/png":  {".png"},
+	"image/webp": {".webp"},
+}
 
 var (
 	moneyRE = regexp.MustCompile(`^[0-9]{1,16}(\.[0-9]{1,2})?$`)
@@ -165,6 +222,21 @@ type WorkOrder struct {
 	HoldDueAt                 *time.Time
 	HoldEscalatedAt           *time.Time
 	HoldSeq                   int32
+	FailureSymptomID          *uuid.UUID
+	FailureSymptomCode        string
+	FailureSymptomName        string
+	FailureCauseID            *uuid.UUID
+	FailureCauseCode          string
+	FailureCauseName          string
+	FailureActionID           *uuid.UUID
+	FailureActionCode         string
+	FailureActionName         string
+	PostWorkConditionID       *uuid.UUID
+	PostWorkConditionCode     string
+	PostWorkConditionName     string
+	CompletionNotes           string
+	StartedAt                 *time.Time
+	CompletedAt               *time.Time
 	CreatedBy                 uuid.UUID
 	CreatedByName             string
 	Version                   int32
@@ -186,20 +258,23 @@ type Task struct {
 	UpdatedAt   time.Time
 }
 
-// Part is one planned spare part or material line on a work order.
+// Part is one planned or actual spare part / material line on a work order.
 type Part struct {
-	ID               uuid.UUID
-	WorkOrderID      uuid.UUID
-	PartName         string
-	PartCode         string
-	StockItemID      *uuid.UUID
-	AssetComponentID *uuid.UUID
-	PlannedQty       string
-	Unit             string
-	UnitCost         string
-	Notes            string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                     uuid.UUID
+	WorkOrderID            uuid.UUID
+	PartName               string
+	PartCode               string
+	StockItemID            *uuid.UUID
+	AssetComponentID       *uuid.UUID
+	PlannedQty             string
+	ActualQty              string
+	Unit                   string
+	UnitCost               string
+	ComponentAction        *string
+	ComponentEventRecorded bool
+	Notes                  string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // Tool is one planned tool or equipment line on a work order.
@@ -214,7 +289,7 @@ type Tool struct {
 	UpdatedAt   time.Time
 }
 
-// Labor is one planned labor allocation line on a work order.
+// Labor is one planned or actual labor allocation line on a work order.
 type Labor struct {
 	ID             uuid.UUID
 	WorkOrderID    uuid.UUID
@@ -222,10 +297,25 @@ type Labor struct {
 	EmployeeName   string
 	RoleLabel      string
 	PlannedMinutes int32
+	ActualMinutes  int32
+	TimerStartedAt *time.Time
 	HourlyRate     string
 	Notes          string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+// Photo is a before/after evidence image attached to a work order.
+type Photo struct {
+	ID          uuid.UUID
+	WorkOrderID uuid.UUID
+	Phase       PhotoPhase
+	FileName    string
+	ContentType string
+	SizeBytes   int64
+	Status      PhotoStatus
+	UploadedBy  uuid.UUID
+	CreatedAt   time.Time
 }
 
 // StatusHistory is one immutable status transition entry.
@@ -240,13 +330,14 @@ type StatusHistory struct {
 	CreatedAt   time.Time
 }
 
-// WorkOrderDetail is a work order with its full plan and status history.
+// WorkOrderDetail is a work order with its full plan, execution photos, and status history.
 type WorkOrderDetail struct {
 	WorkOrder
 	Tasks         []Task
 	Parts         []Part
 	Tools         []Tool
 	Labor         []Labor
+	Photos        []Photo
 	StatusHistory []StatusHistory
 }
 
@@ -897,6 +988,19 @@ func parseQty(s string) (*big.Rat, string, bool) {
 	}
 	r, ok := new(big.Rat).SetString(s)
 	if !ok || r.Sign() <= 0 {
+		return nil, "", false
+	}
+	return r, r.FloatString(3), true
+}
+
+// parseNonNegativeQty parses a non-negative decimal with up to 3 fractional digits into an exact *big.Rat.
+func parseNonNegativeQty(s string) (*big.Rat, string, bool) {
+	s = strings.TrimSpace(s)
+	if !qtyRE.MatchString(s) {
+		return nil, "", false
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok || r.Sign() < 0 {
 		return nil, "", false
 	}
 	return r, r.FloatString(3), true
