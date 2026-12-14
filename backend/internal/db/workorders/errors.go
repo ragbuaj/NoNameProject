@@ -74,6 +74,14 @@ var (
 	ErrInvalidFailureHierarchy = errors.New("workorders: invalid failure code hierarchy")
 	// ErrConditionInactive: selected post-work asset condition is not active.
 	ErrConditionInactive = errors.New("workorders: asset condition is not active")
+	// ErrToolNotFound: no such tool reservation row on this work order.
+	ErrToolNotFound = errors.New("workorders: tool not found")
+	// ErrToolConflict: tool reservation overlaps with an existing active booking.
+	ErrToolConflict = errors.New("workorders: tool reservation overlaps with an existing booking")
+	// ErrToolAlreadyLoaned: tool asset is currently checked out.
+	ErrToolAlreadyLoaned = errors.New("workorders: tool is currently checked out")
+	// ErrInvalidToolStatus: tool reservation status does not allow this action.
+	ErrInvalidToolStatus = errors.New("workorders: tool reservation status does not allow this action")
 )
 
 // CompletionError reports which completion requirements are unmet when transitioning to SELESAI.
@@ -125,6 +133,10 @@ var fkConstraintFields = map[string]string{
 	"work_orders_failure_action_fk":      "failure_action_id",
 	"work_orders_post_work_condition_fk": "post_work_condition_id",
 	"wo_photos_uploaded_by_fk":           "uploaded_by",
+	"wo_tools_borrower_employee_fk":      "borrower_employee_id",
+	"wo_tools_checked_out_by_fk":         "checked_out_by",
+	"wo_tools_returned_by_fk":            "returned_by",
+	"wo_tools_return_condition_fk":       "return_condition_id",
 }
 
 func isDomainError(err error) bool {
@@ -157,7 +169,11 @@ func isDomainError(err error) bool {
 		errors.Is(err, ErrTimerNotRunning) ||
 		errors.Is(err, ErrCompletionUnmet) ||
 		errors.Is(err, ErrInvalidFailureHierarchy) ||
-		errors.Is(err, ErrConditionInactive)
+		errors.Is(err, ErrConditionInactive) ||
+		errors.Is(err, ErrToolNotFound) ||
+		errors.Is(err, ErrToolConflict) ||
+		errors.Is(err, ErrToolAlreadyLoaned) ||
+		errors.Is(err, ErrInvalidToolStatus)
 }
 
 func mapPGError(err error, op string) error {
@@ -188,9 +204,17 @@ func mapPGError(err error, op string) error {
 		switch pgErr.Code {
 		case "55P03", "40P01":
 			return fmt.Errorf("%w: %w", ErrBusy, err)
+		case "23P01":
+			if pgErr.ConstraintName == "wo_tools_no_overlap_excl" {
+				return ErrToolConflict
+			}
+			return fmt.Errorf("%w: exclusion %s", ErrValidation, pgErr.ConstraintName)
 		case "23505":
 			if pgErr.ConstraintName == "work_orders_work_request_uniq" {
 				return ErrWorkRequestAlreadyLinked
+			}
+			if pgErr.ConstraintName == "wo_tools_active_loan_uniq" {
+				return ErrToolAlreadyLoaned
 			}
 			return fmt.Errorf("%w: duplicate %s", ErrValidation, pgErr.ConstraintName)
 		case "23503":

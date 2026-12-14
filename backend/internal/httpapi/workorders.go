@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -42,6 +44,12 @@ type WorkOrders interface {
 	DeletePendingPhoto(ctx context.Context, scope authz.Scoped, woID, photoID uuid.UUID) error
 	GetPhoto(ctx context.Context, scope authz.Scoped, woID, photoID uuid.UUID) (workorders.Photo, error)
 	UpdateExecution(ctx context.Context, scope authz.Scoped, actor, woID uuid.UUID, in workorders.UpdateExecutionInput) (workorders.WorkOrderDetail, error)
+	ReserveTool(ctx context.Context, scope authz.Scoped, actor, woID uuid.UUID, in workorders.ReserveToolInput) (workorders.ToolResult, error)
+	CancelToolReservation(ctx context.Context, scope authz.Scoped, actor, woID, toolID uuid.UUID) (workorders.ToolResult, error)
+	CheckoutTool(ctx context.Context, scope authz.Scoped, actor, woID, toolID uuid.UUID, in workorders.CheckoutToolInput) (workorders.ToolResult, error)
+	ReturnTool(ctx context.Context, scope authz.Scoped, actor, woID, toolID uuid.UUID, in workorders.ReturnToolInput) (workorders.ToolResult, error)
+	ListToolLoans(ctx context.Context, scope authz.Scoped, filter workorders.ToolLoanFilter) (workorders.ToolLoanListResult, error)
+	ListToolSchedule(ctx context.Context, scope authz.Scoped, toolAssetID uuid.UUID, filter workorders.ToolScheduleFilter) ([]workorders.ToolScheduleEntry, error)
 }
 
 var _ WorkOrders = (*workorders.Store)(nil)
@@ -60,9 +68,12 @@ func (h workOrderHandlers) register(rs *routes) {
 	create := held(authz.WOCreate)
 	execute := held(authz.WOExecute)
 	transition := heldAny(authz.WOCreate, authz.WOExecute)
+	toolSchedule := heldAny(authz.WORead, authz.WOCreate, authz.WOExecute)
 
 	rs.handle("GET /api/v1/work-orders", read, plain(h.list))
 	rs.handle("GET /api/v1/work-orders/emergency-report", read, plain(h.emergencyReport))
+	rs.handle("GET /api/v1/work-orders/tools/loans", read, plain(h.listToolLoans))
+	rs.handle("GET /api/v1/work-orders/tools/{toolAssetId}/schedule", toolSchedule, plain(h.listToolSchedule))
 	rs.handle("POST /api/v1/work-orders", create, h.create)
 	rs.handle("GET /api/v1/work-orders/{id}", read, plain(h.get))
 	rs.handle("PATCH /api/v1/work-orders/{id}", create, h.updatePlan)
@@ -76,6 +87,10 @@ func (h workOrderHandlers) register(rs *routes) {
 	rs.handle("POST /api/v1/work-orders/{id}/photos/{photoId}/complete", execute, h.completePhoto)
 	rs.handle("GET /api/v1/work-orders/{id}/photos/{photoId}/download", read, plain(h.downloadPhoto))
 	rs.handle("PATCH /api/v1/work-orders/{id}/execution", execute, h.updateExecution)
+	rs.handle("POST /api/v1/work-orders/{id}/tools/reserve", transition, h.reserveTool)
+	rs.handle("POST /api/v1/work-orders/{id}/tools/{toolId}/cancel", transition, h.cancelToolReservation)
+	rs.handle("POST /api/v1/work-orders/{id}/tools/{toolId}/checkout", transition, h.checkoutTool)
+	rs.handle("POST /api/v1/work-orders/{id}/tools/{toolId}/return", transition, h.returnTool)
 }
 
 // ------------------------------------------------------------------ JSON
@@ -112,14 +127,28 @@ type woPartJSON struct {
 }
 
 type woToolJSON struct {
-	ID          uuid.UUID  `json:"id"`
-	WorkOrderID uuid.UUID  `json:"work_order_id"`
-	ToolName    string     `json:"tool_name"`
-	ToolAssetID *uuid.UUID `json:"tool_asset_id"`
-	PlannedQty  int32      `json:"planned_qty"`
-	Notes       string     `json:"notes"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID                  uuid.UUID             `json:"id"`
+	WorkOrderID         uuid.UUID             `json:"work_order_id"`
+	ToolName            string                `json:"tool_name"`
+	ToolAssetID         *uuid.UUID            `json:"tool_asset_id"`
+	ToolAssetCode       string                `json:"tool_asset_code"`
+	ToolAssetName       string                `json:"tool_asset_name"`
+	PlannedQty          int32                 `json:"planned_qty"`
+	Status              workorders.ToolStatus `json:"status"`
+	ReservedFrom        *time.Time            `json:"reserved_from"`
+	ReservedUntil       *time.Time            `json:"reserved_until"`
+	BorrowerEmployeeID  *uuid.UUID            `json:"borrower_employee_id"`
+	BorrowerName        string                `json:"borrower_name"`
+	CheckedOutAt        *time.Time            `json:"checked_out_at"`
+	CheckedOutBy        *uuid.UUID            `json:"checked_out_by"`
+	ReturnedAt          *time.Time            `json:"returned_at"`
+	ReturnedBy          *uuid.UUID            `json:"returned_by"`
+	ReturnConditionID   *uuid.UUID            `json:"return_condition_id"`
+	ReturnConditionName string                `json:"return_condition_name"`
+	ReturnNotes         string                `json:"return_notes"`
+	Notes               string                `json:"notes"`
+	CreatedAt           time.Time             `json:"created_at"`
+	UpdatedAt           time.Time             `json:"updated_at"`
 }
 
 type woLaborJSON struct {
@@ -268,6 +297,33 @@ func toWOPartJSON(p workorders.Part) woPartJSON {
 	}
 }
 
+func toWOToolJSON(t workorders.Tool) woToolJSON {
+	return woToolJSON{
+		ID:                  t.ID,
+		WorkOrderID:         t.WorkOrderID,
+		ToolName:            t.ToolName,
+		ToolAssetID:         t.ToolAssetID,
+		ToolAssetCode:       t.ToolAssetCode,
+		ToolAssetName:       t.ToolAssetName,
+		PlannedQty:          t.PlannedQty,
+		Status:              t.Status,
+		ReservedFrom:        t.ReservedFrom,
+		ReservedUntil:       t.ReservedUntil,
+		BorrowerEmployeeID:  t.BorrowerEmployeeID,
+		BorrowerName:        t.BorrowerName,
+		CheckedOutAt:        t.CheckedOutAt,
+		CheckedOutBy:        t.CheckedOutBy,
+		ReturnedAt:          t.ReturnedAt,
+		ReturnedBy:          t.ReturnedBy,
+		ReturnConditionID:   t.ReturnConditionID,
+		ReturnConditionName: t.ReturnConditionName,
+		ReturnNotes:         t.ReturnNotes,
+		Notes:               t.Notes,
+		CreatedAt:           t.CreatedAt,
+		UpdatedAt:           t.UpdatedAt,
+	}
+}
+
 func toWOLaborJSON(l workorders.Labor) woLaborJSON {
 	return woLaborJSON{
 		ID:             l.ID,
@@ -381,16 +437,7 @@ func toWorkOrderDetailJSON(d workorders.WorkOrderDetail) workOrderDetailJSON {
 
 	tools := make([]woToolJSON, 0, len(d.Tools))
 	for _, t := range d.Tools {
-		tools = append(tools, woToolJSON{
-			ID:          t.ID,
-			WorkOrderID: t.WorkOrderID,
-			ToolName:    t.ToolName,
-			ToolAssetID: t.ToolAssetID,
-			PlannedQty:  t.PlannedQty,
-			Notes:       t.Notes,
-			CreatedAt:   t.CreatedAt,
-			UpdatedAt:   t.UpdatedAt,
-		})
+		tools = append(tools, toWOToolJSON(t))
 	}
 
 	labor := make([]woLaborJSON, 0, len(d.Labor))
@@ -568,6 +615,27 @@ type updateExecutionBody struct {
 	FailureActionID     *string `json:"failure_action_id"`
 	PostWorkConditionID *string `json:"post_work_condition_id"`
 	CompletionNotes     *string `json:"completion_notes"`
+}
+
+type reserveToolBody struct {
+	ToolID             *string `json:"tool_id"`
+	ToolAssetID        *string `json:"tool_asset_id"`
+	ToolName           *string `json:"tool_name"`
+	PlannedQty         *int32  `json:"planned_qty"`
+	ReservedFrom       *string `json:"reserved_from"`
+	ReservedUntil      *string `json:"reserved_until"`
+	BorrowerEmployeeID *string `json:"borrower_employee_id"`
+	Notes              *string `json:"notes"`
+}
+
+type checkoutToolBody struct {
+	BorrowerEmployeeID *string `json:"borrower_employee_id"`
+	Notes              *string `json:"notes"`
+}
+
+type returnToolBody struct {
+	ReturnConditionID *string `json:"return_condition_id"`
+	ReturnNotes       *string `json:"return_notes"`
 }
 
 func parseOptionalUUIDField(errs organization.FieldErrors, field string, raw *string) *uuid.UUID {
@@ -1766,6 +1834,430 @@ func (h workOrderHandlers) updateExecution(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, toWorkOrderDetailJSON(detail))
 }
 
+// ------------------------------------------------------------ tool loans
+
+type toolLoanSummaryJSON struct {
+	TotalLoaned   int `json:"total_loaned"`
+	TotalOverdue  int `json:"total_overdue"`
+	TotalReserved int `json:"total_reserved"`
+}
+
+type toolLoanItemJSON struct {
+	woToolJSON
+	WorkOrderNo     string            `json:"work_order_no"`
+	WorkOrderTitle  string            `json:"work_order_title"`
+	WorkOrderStatus workorders.Status `json:"work_order_status"`
+	SiteID          uuid.UUID         `json:"site_id"`
+	SiteName        string            `json:"site_name"`
+	IsOverdue       bool              `json:"is_overdue"`
+}
+
+type toolLoanListJSON struct {
+	Summary toolLoanSummaryJSON `json:"summary"`
+	Items   []toolLoanItemJSON  `json:"items"`
+	Total   int                 `json:"total"`
+	Limit   int                 `json:"limit"`
+	Offset  int                 `json:"offset"`
+}
+
+type toolScheduleEntryJSON struct {
+	ID            uuid.UUID             `json:"id"`
+	WorkOrderID   uuid.UUID             `json:"work_order_id"`
+	WorkOrderNo   string                `json:"work_order_no"`
+	Status        workorders.ToolStatus `json:"status"`
+	ReservedFrom  time.Time             `json:"reserved_from"`
+	ReservedUntil time.Time             `json:"reserved_until"`
+}
+
+func toolPathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue("toolId"))
+	if err != nil || id == uuid.Nil {
+		writeErr(w, http.StatusNotFound, "not_found")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func toolAssetPathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue("toolAssetId"))
+	if err != nil || id == uuid.Nil {
+		writeErr(w, http.StatusNotFound, "not_found")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func woToolScope(ctx context.Context) authz.Scoped {
+	g := authz.GrantsFrom(ctx)
+	return g.Filter(authz.WOCreate, workorders.Data("w")).Or(g.Filter(authz.WOExecute, workorders.Data("w")))
+}
+
+func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.Body == nil || r.ContentLength == 0 {
+		return true
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "body_too_large")
+			return false
+		}
+		writeErr(w, http.StatusBadRequest, "invalid_json")
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "invalid_json")
+		return false
+	}
+	return true
+}
+
+func (h workOrderHandlers) listToolLoans(w http.ResponseWriter, r *http.Request) {
+	errs := organization.FieldErrors{}
+	q := r.URL.Query()
+	filter := workorders.ToolLoanFilter{
+		Status: workorders.ToolStatusLoaned,
+		Limit:  workorders.DefaultListLimit,
+	}
+
+	if raw := q.Get("status"); raw != "" {
+		if raw == "ALL" {
+			filter.Status = ""
+		} else {
+			st := workorders.ToolStatus(raw)
+			if !st.Valid() {
+				errs["status"] = "invalid"
+			} else {
+				filter.Status = st
+			}
+		}
+	}
+	if raw := q.Get("tool_asset_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			errs["tool_asset_id"] = "invalid"
+		} else {
+			filter.ToolAssetID = id
+		}
+	}
+	if raw := q.Get("site_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			errs["site_id"] = "invalid"
+		} else {
+			filter.SiteID = id
+		}
+	}
+	if raw := q.Get("overdue_only"); raw != "" {
+		switch raw {
+		case "true":
+			filter.OverdueOnly = true
+		case "false":
+			filter.OverdueOnly = false
+		default:
+			errs["overdue_only"] = "invalid"
+		}
+	}
+	if search := q.Get("q"); search != "" {
+		if !utf8.ValidString(search) || strings.ContainsRune(search, 0) || utf8.RuneCountInString(search) > 100 {
+			errs["q"] = "invalid"
+		} else {
+			filter.Query = search
+		}
+	}
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > workorders.MaxListLimit {
+			errs["limit"] = "invalid"
+		} else {
+			filter.Limit = n
+		}
+	}
+	if raw := q.Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > workorders.MaxOffset {
+			errs["offset"] = "invalid"
+		} else {
+			filter.Offset = n
+		}
+	}
+	if !validOrReport400(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	scope := authz.Filter(ctx, authz.WORead, workorders.Data("wo"))
+	res, err := h.store.ListToolLoans(ctx, scope, filter)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+
+	items := make([]toolLoanItemJSON, 0, len(res.Items))
+	for _, it := range res.Items {
+		items = append(items, toolLoanItemJSON{
+			woToolJSON:      toWOToolJSON(it.Tool),
+			WorkOrderNo:     it.WorkOrderNo,
+			WorkOrderTitle:  it.WorkOrderTitle,
+			WorkOrderStatus: it.WorkOrderStatus,
+			SiteID:          it.SiteID,
+			SiteName:        it.SiteName,
+			IsOverdue:       it.IsOverdue,
+		})
+	}
+	writeJSON(w, http.StatusOK, toolLoanListJSON{
+		Summary: toolLoanSummaryJSON{
+			TotalLoaned:   res.Summary.TotalLoaned,
+			TotalOverdue:  res.Summary.TotalOverdue,
+			TotalReserved: res.Summary.TotalReserved,
+		},
+		Items:  items,
+		Total:  res.Total,
+		Limit:  filter.Limit,
+		Offset: filter.Offset,
+	})
+}
+
+func (h workOrderHandlers) listToolSchedule(w http.ResponseWriter, r *http.Request) {
+	assetID, ok := toolAssetPathID(w, r)
+	if !ok {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	q := r.URL.Query()
+	var filter workorders.ToolScheduleFilter
+
+	if raw := q.Get("from"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			errs["from"] = "invalid"
+		} else {
+			filter.From = &t
+		}
+	}
+	if raw := q.Get("to"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			errs["to"] = "invalid"
+		} else {
+			filter.To = &t
+		}
+	}
+	if filter.From != nil && filter.To != nil && !filter.To.After(*filter.From) {
+		errs["to"] = "must_be_after_from"
+	}
+	if !validOrReport400(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	g := authz.GrantsFrom(ctx)
+	woScope := g.Filter(authz.WORead, workorders.Data("wo")).
+		Or(g.Filter(authz.WOCreate, workorders.Data("wo"))).
+		Or(g.Filter(authz.WOExecute, workorders.Data("wo")))
+	entries, err := h.store.ListToolSchedule(ctx, woScope, assetID, filter)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+
+	items := make([]toolScheduleEntryJSON, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, toolScheduleEntryJSON{
+			ID:            e.ID,
+			WorkOrderID:   e.WorkOrderID,
+			WorkOrderNo:   e.WorkOrderNo,
+			Status:        e.Status,
+			ReservedFrom:  e.ReservedFrom,
+			ReservedUntil: e.ReservedUntil,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+	})
+}
+
+func (h workOrderHandlers) reserveTool(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	woID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body reserveToolBody
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	var in workorders.ReserveToolInput
+	in.ToolID = parseOptionalUUIDField(errs, "tool_id", body.ToolID)
+	if body.ToolAssetID == nil || strings.TrimSpace(*body.ToolAssetID) == "" {
+		errs["tool_asset_id"] = "required"
+	} else if parsed, err := uuid.Parse(strings.TrimSpace(*body.ToolAssetID)); err != nil || parsed == uuid.Nil {
+		errs["tool_asset_id"] = "invalid"
+	} else {
+		in.ToolAssetID = parsed
+	}
+	in.ToolName = deref(body.ToolName)
+	if body.PlannedQty != nil {
+		in.PlannedQty = *body.PlannedQty
+	}
+	if body.ReservedFrom == nil || strings.TrimSpace(*body.ReservedFrom) == "" {
+		errs["reserved_from"] = "required"
+	} else if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*body.ReservedFrom)); err != nil {
+		errs["reserved_from"] = "invalid"
+	} else {
+		in.ReservedFrom = parsed
+	}
+	if body.ReservedUntil == nil || strings.TrimSpace(*body.ReservedUntil) == "" {
+		errs["reserved_until"] = "required"
+	} else if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*body.ReservedUntil)); err != nil {
+		errs["reserved_until"] = "invalid"
+	} else {
+		in.ReservedUntil = parsed
+	}
+	in.BorrowerEmployeeID = parseOptionalUUIDField(errs, "borrower_employee_id", body.BorrowerEmployeeID)
+	in.Notes = deref(body.Notes)
+
+	if err := in.Validate(); err != nil {
+		var valErr *workorders.ValidationError
+		if errors.As(err, &valErr) {
+			errs = merge(errs, organization.FieldErrors(valErr.Fields))
+		}
+	}
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	scope := woToolScope(ctx)
+	res, err := h.store.ReserveTool(ctx, scope, actor, woID, in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if in.ToolID == nil {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, map[string]any{
+		"tool":    toWOToolJSON(res.Tool),
+		"version": res.Version,
+	})
+}
+
+func (h workOrderHandlers) cancelToolReservation(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	woID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	tid, ok := toolPathID(w, r)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+	scope := woToolScope(ctx)
+	res, err := h.store.CancelToolReservation(ctx, scope, actor, woID, tid)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tool":    toWOToolJSON(res.Tool),
+		"version": res.Version,
+	})
+}
+
+func (h workOrderHandlers) checkoutTool(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	woID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	tid, ok := toolPathID(w, r)
+	if !ok {
+		return
+	}
+	var body checkoutToolBody
+	if !decodeOptionalBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	var in workorders.CheckoutToolInput
+	in.BorrowerEmployeeID = parseOptionalUUIDField(errs, "borrower_employee_id", body.BorrowerEmployeeID)
+	in.Notes = deref(body.Notes)
+
+	if err := in.Validate(); err != nil {
+		var valErr *workorders.ValidationError
+		if errors.As(err, &valErr) {
+			errs = merge(errs, organization.FieldErrors(valErr.Fields))
+		}
+	}
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	scope := woToolScope(ctx)
+	res, err := h.store.CheckoutTool(ctx, scope, actor, woID, tid, in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tool":    toWOToolJSON(res.Tool),
+		"version": res.Version,
+	})
+}
+
+func (h workOrderHandlers) returnTool(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
+	woID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	tid, ok := toolPathID(w, r)
+	if !ok {
+		return
+	}
+	var body returnToolBody
+	if !decodeOptionalBody(w, r, &body) {
+		return
+	}
+
+	errs := organization.FieldErrors{}
+	var in workorders.ReturnToolInput
+	in.ReturnConditionID = parseOptionalUUIDField(errs, "return_condition_id", body.ReturnConditionID)
+	in.ReturnNotes = deref(body.ReturnNotes)
+
+	if err := in.Validate(); err != nil {
+		var valErr *workorders.ValidationError
+		if errors.As(err, &valErr) {
+			errs = merge(errs, organization.FieldErrors(valErr.Fields))
+		}
+	}
+	if !validOrReport(w, errs) {
+		return
+	}
+
+	ctx := r.Context()
+	scope := woToolScope(ctx)
+	res, err := h.store.ReturnTool(ctx, scope, actor, woID, tid, in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tool":    toWOToolJSON(res.Tool),
+		"version": res.Version,
+	})
+}
+
 func (h workOrderHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var (
 		valErr  *workorders.ValidationError
@@ -1776,7 +2268,8 @@ func (h workOrderHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		errors.Is(err, workorders.ErrTaskNotFound),
 		errors.Is(err, workorders.ErrPartNotFound),
 		errors.Is(err, workorders.ErrLaborNotFound),
-		errors.Is(err, workorders.ErrPhotoNotFound):
+		errors.Is(err, workorders.ErrPhotoNotFound),
+		errors.Is(err, workorders.ErrToolNotFound):
 		writeErr(w, http.StatusNotFound, "not_found")
 	case errors.As(err, &compErr):
 		reasons := compErr.Reasons
@@ -1801,6 +2294,12 @@ func (h workOrderHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		writeErr(w, http.StatusConflict, "version_conflict")
 	case errors.Is(err, workorders.ErrInvalidStatus):
 		writeErr(w, http.StatusConflict, "invalid_status")
+	case errors.Is(err, workorders.ErrToolConflict):
+		writeErr(w, http.StatusConflict, "tool_reservation_conflict")
+	case errors.Is(err, workorders.ErrToolAlreadyLoaned):
+		writeErr(w, http.StatusConflict, "tool_already_loaned")
+	case errors.Is(err, workorders.ErrInvalidToolStatus):
+		writeErr(w, http.StatusConflict, "invalid_tool_status")
 	case errors.Is(err, workorders.ErrTimerAlreadyRunning):
 		writeErr(w, http.StatusConflict, "timer_already_running")
 	case errors.Is(err, workorders.ErrTimerNotRunning):

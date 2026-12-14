@@ -7,11 +7,13 @@ import {
   ChevronRight,
   Circle,
   ExternalLink,
+  PackageCheck,
   PauseCircle,
   Pencil,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   ShieldAlert,
@@ -43,6 +45,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { TabButton, TabList, TabPanel, Tabs } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/components/ui/toast'
@@ -59,11 +62,13 @@ import { workRequestApi, type WorkRequest } from '@/workrequests/api'
 import {
   formatExecutorType,
   formatRetroactiveStatus,
+  formatToolStatus,
   formatWOPriority,
   formatWOStatus,
   formatWOType,
   RETROACTIVE_APPROVAL_STATUSES,
   retroactiveStatusVariant,
+  toolStatusBadgeVariant,
   WORK_ORDER_PRIORITIES,
   WORK_ORDER_STATUSES,
   WORK_ORDER_STEPPER_STAGES,
@@ -74,12 +79,17 @@ import {
   woStatusBadgeVariant,
   type EmergencySiteSummary,
   type RetroactiveApprovalStatus,
+  type ToolLoanItem,
+  type ToolStatus,
   type WorkOrderDetail,
   type WorkOrderPriority,
   type WorkOrderStatus,
   type WorkOrderSummary,
+  type WorkOrderTool,
+  type WorkOrderToolResult,
   type WorkOrderType,
 } from './api'
+import { ReserveToolDialog, ReturnToolDialog } from './ToolLoanDialogs'
 import { WorkOrderExecuteView } from './WorkOrderExecuteView'
 import { WorkOrderFormModal } from './WorkOrderFormModal'
 
@@ -494,6 +504,10 @@ function WorkOrderDetailModal({
   const [actionBusy, setActionBusy] = useState<string | null>(null)
   const [holdOpen, setHoldOpen] = useState(false)
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  const [reserveOpen, setReserveOpen] = useState(false)
+  const [reservingTool, setReservingTool] = useState<WorkOrderTool | null>(null)
+  const [returningTool, setReturningTool] = useState<WorkOrderTool | null>(null)
+  const [toolActionBusyId, setToolActionBusyId] = useState<string | null>(null)
   const closeGateId = useId()
 
   const actionAbortRef = useRef<AbortController | null>(null)
@@ -648,6 +662,79 @@ function WorkOrderDetailModal({
       }
     } finally {
       if (!ctrl.signal.aborted) setActionBusy(null)
+    }
+  }
+
+  const detailRef = useRef(detail)
+  useEffect(() => {
+    detailRef.current = detail
+  }, [detail])
+
+  const handleToolMutationResult = useCallback(
+    (res: WorkOrderToolResult) => {
+      const cur = detailRef.current
+      if (!cur) return
+      const exists = cur.tools.some((item) => item.id === res.tool.id)
+      const nextTools = exists
+        ? cur.tools.map((item) => (item.id === res.tool.id ? res.tool : item))
+        : [...cur.tools, res.tool]
+      const nextDetail: WorkOrderDetail = {
+        ...cur,
+        version: Math.max(cur.version, res.version),
+        tools: nextTools,
+      }
+      detailRef.current = nextDetail
+      setDetail(nextDetail)
+      onChanged(nextDetail)
+    },
+    [onChanged],
+  )
+
+  const handleCheckoutTool = async (tool: WorkOrderTool) => {
+    if (!detail || toolActionBusyId) return
+    setToolActionBusyId(tool.id)
+    try {
+      const res = await workOrderApi.checkoutTool(getToken(), detail.id, tool.id, {})
+      handleToolMutationResult(res)
+      toast({
+        title: t('wo.tools.toast.checkoutSuccessTitle'),
+        description: t('wo.tools.toast.checkoutSuccessDesc', {
+          name: res.tool.tool_asset_name || res.tool.tool_name,
+        }),
+        variant: 'success',
+      })
+    } catch (err) {
+      toast({
+        title: t('wo.tools.toast.checkoutFailTitle'),
+        description: workOrderErrorMessage(err, localeRef.current),
+        variant: 'danger',
+      })
+    } finally {
+      setToolActionBusyId(null)
+    }
+  }
+
+  const handleCancelTool = async (tool: WorkOrderTool) => {
+    if (!detail || toolActionBusyId) return
+    setToolActionBusyId(tool.id)
+    try {
+      const res = await workOrderApi.cancelTool(getToken(), detail.id, tool.id)
+      handleToolMutationResult(res)
+      toast({
+        title: t('wo.tools.toast.cancelSuccessTitle'),
+        description: t('wo.tools.toast.cancelSuccessDesc', {
+          name: res.tool.tool_asset_name || res.tool.tool_name,
+        }),
+        variant: 'success',
+      })
+    } catch (err) {
+      toast({
+        title: t('wo.tools.toast.cancelFailTitle'),
+        description: workOrderErrorMessage(err, localeRef.current),
+        variant: 'danger',
+      })
+    } finally {
+      setToolActionBusyId(null)
     }
   }
 
@@ -1206,30 +1293,154 @@ function WorkOrderDetailModal({
               )}
             </div>
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                {t('wo.detail.toolsTitle')}
-              </h4>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  {t('wo.detail.toolsTitle')}
+                </h4>
+                {(canCreate || canExecute) &&
+                  detail.status !== 'SELESAI' &&
+                  detail.status !== 'DITUTUP' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11 sm:min-h-8"
+                      onClick={() => {
+                        setReservingTool(null)
+                        setReserveOpen(true)
+                      }}
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      {t('wo.tools.reserveCta')}
+                    </Button>
+                  )}
+              </div>
               {detail.tools.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t('wo.detail.toolsEmpty')}</p>
               ) : (
                 <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-                  {detail.tools.map((tool) => (
-                    <li
-                      key={tool.id}
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-medium text-foreground">{tool.tool_name}</p>
-                        {tool.notes && (
-                          <p className="text-xs text-muted-foreground">{tool.notes}</p>
+                  {detail.tools.map((tool) => {
+                    const toolStatus = tool.status ?? 'RENCANA'
+                    const canReturnTool = (canCreate || canExecute) && toolStatus === 'DIPINJAM'
+                    const canManageTool =
+                      (canCreate || canExecute) &&
+                      detail.status !== 'SELESAI' &&
+                      detail.status !== 'DITUTUP'
+                    const canCheckoutHere =
+                      canManageTool &&
+                      toolStatus === 'DIPESAN' &&
+                      (detail.status === 'DIJADWALKAN' ||
+                        detail.status === 'DIKERJAKAN' ||
+                        detail.status === 'DITUNDA')
+                    const busy = toolActionBusyId === tool.id
+
+                    return (
+                      <li
+                        key={tool.id}
+                        className="flex flex-col gap-2 px-3.5 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {tool.tool_asset_code && (
+                              <span className="font-mono text-xs font-semibold text-primary tabular-nums">
+                                {tool.tool_asset_code}
+                              </span>
+                            )}
+                            <p className="font-medium text-foreground">
+                              {tool.tool_asset_name || tool.tool_name}
+                            </p>
+                            <Badge variant={toolStatusBadgeVariant(toolStatus)} dot>
+                              {formatToolStatus(toolStatus, locale)}
+                            </Badge>
+                            {toolStatus === 'RENCANA' && (
+                              <Badge variant="neutral">
+                                {t('wo.detail.toolQty', { qty: tool.planned_qty })}
+                              </Badge>
+                            )}
+                          </div>
+                          {(tool.reserved_from || tool.reserved_until) && (
+                            <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                              {formatDateTime(tool.reserved_from, locale)} –{' '}
+                              {formatDateTime(tool.reserved_until, locale)}
+                            </p>
+                          )}
+                          {tool.borrower_name && (
+                            <p className="text-xs text-muted-foreground">
+                              {t('wo.tools.borrowerPrefix', { name: tool.borrower_name })}
+                            </p>
+                          )}
+                          {tool.return_condition_name && (
+                            <p className="text-xs text-muted-foreground">
+                              {t('wo.tools.returnConditionPrefix', {
+                                name: tool.return_condition_name,
+                              })}
+                            </p>
+                          )}
+                          {tool.notes && (
+                            <p className="text-xs text-muted-foreground">{tool.notes}</p>
+                          )}
+                        </div>
+
+                        {(canManageTool || canReturnTool) && (
+                          <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                            {canManageTool && toolStatus === 'RENCANA' && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="min-h-11 sm:min-h-8"
+                                disabled={busy}
+                                onClick={() => {
+                                  setReservingTool(tool)
+                                  setReserveOpen(true)
+                                }}
+                              >
+                                {t('wo.tools.reserveAction')}
+                              </Button>
+                            )}
+                            {canCheckoutHere && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="min-h-11 sm:min-h-8"
+                                disabled={busy}
+                                onClick={() => void handleCheckoutTool(tool)}
+                              >
+                                <PackageCheck className="size-3.5" aria-hidden="true" />
+                                {t('wo.tools.checkoutAction')}
+                              </Button>
+                            )}
+                            {canManageTool && toolStatus === 'DIPESAN' && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="min-h-11 sm:min-h-8"
+                                disabled={busy}
+                                onClick={() => void handleCancelTool(tool)}
+                              >
+                                {t('wo.tools.cancelAction')}
+                              </Button>
+                            )}
+                            {canReturnTool && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="min-h-11 sm:min-h-8"
+                                disabled={busy}
+                                onClick={() => setReturningTool(tool)}
+                              >
+                                <RotateCcw className="size-3.5" aria-hidden="true" />
+                                {t('wo.tools.returnAction')}
+                              </Button>
+                            )}
+                          </div>
                         )}
-                      </div>
-                      <Badge variant="neutral">
-                        {t('wo.detail.toolQty', { qty: tool.planned_qty })}
-                      </Badge>
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </div>
@@ -1390,6 +1601,40 @@ function WorkOrderDetailModal({
               scheduled_end: end,
             })
           }}
+        />
+      )}
+
+      {reserveOpen && detail && (
+        <ReserveToolDialog
+          key={reservingTool?.id ?? 'new'}
+          open={reserveOpen}
+          onOpenChange={(next) => {
+            setReserveOpen(next)
+            if (!next) setReservingTool(null)
+          }}
+          token={token}
+          woId={detail.id}
+          woNo={detail.wo_no}
+          companyId={detail.company_id}
+          defaultBorrowerId={detail.assigned_employee_id}
+          initialTool={reservingTool}
+          defaultStartIso={detail.scheduled_start}
+          defaultEndIso={detail.scheduled_end}
+          onReserved={handleToolMutationResult}
+        />
+      )}
+
+      {returningTool && detail && (
+        <ReturnToolDialog
+          key={returningTool.id}
+          open={Boolean(returningTool)}
+          onOpenChange={(next) => {
+            if (!next) setReturningTool(null)
+          }}
+          token={token}
+          woId={detail.id}
+          tool={returningTool}
+          onReturned={handleToolMutationResult}
         />
       )}
     </>
@@ -1909,6 +2154,565 @@ function EmergencyAuditReportTab({
   )
 }
 
+function ToolLoansTab({
+  token,
+  refreshTick,
+  canManage,
+  onOpenWoById,
+  onMutated,
+}: {
+  token: string
+  refreshTick: number
+  canManage: boolean
+  onOpenWoById: (woId: string) => void
+  onMutated: () => void
+}) {
+  const { locale, t, l, formatNumber } = useT()
+  const { toast } = useToast()
+
+  const tokenRef = useRef(token)
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+  const getToken = useCallback(() => tokenRef.current, [])
+
+  const localeRef = useRef(locale)
+  useEffect(() => {
+    localeRef.current = locale
+  }, [locale])
+
+  const overdueSwitchId = useId()
+  const [statusFilter, setStatusFilter] = useState<ToolStatus | 'ALL'>('DIPINJAM')
+  const [overdueOnly, setOverdueOnly] = useState(false)
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [returningItem, setReturningItem] = useState<ToolLoanItem | null>(null)
+
+  const prevSearchRef = useRef('')
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = searchInput.trim()
+      if (prevSearchRef.current !== trimmed) {
+        prevSearchRef.current = trimmed
+        setOffset(0)
+      }
+      setDebouncedSearch(trimmed)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  const fetcher = useCallback(
+    (signal: AbortSignal) =>
+      workOrderApi.listToolLoans(
+        getToken(),
+        {
+          status: statusFilter,
+          overdue_only: overdueOnly || undefined,
+          q: debouncedSearch || undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        signal,
+      ),
+    [getToken, statusFilter, overdueOnly, debouncedSearch, offset],
+  )
+
+  const [state, reload] = useLoad(fetcher)
+
+  const prevTickRef = useRef(refreshTick)
+  useEffect(() => {
+    if (prevTickRef.current !== refreshTick) {
+      prevTickRef.current = refreshTick
+      reload()
+    }
+  }, [refreshTick, reload])
+
+  const data = state.kind === 'ok' ? state.data : undefined
+  const summary = data?.summary
+  const items = data?.items
+  const totalCount = data?.total ?? 0
+
+  const handleCheckout = useCallback(
+    async (item: ToolLoanItem) => {
+      if (busyId) return
+      setBusyId(item.id)
+      try {
+        await workOrderApi.checkoutTool(getToken(), item.work_order_id, item.id, {})
+        toast({
+          title: t('wo.tools.toast.checkoutSuccessTitle'),
+          description: t('wo.tools.toast.checkoutSuccessDesc', {
+            name: item.tool_asset_name || item.tool_name,
+          }),
+          variant: 'success',
+        })
+        reload()
+        onMutated()
+      } catch (err) {
+        toast({
+          title: t('wo.tools.toast.checkoutFailTitle'),
+          description: workOrderErrorMessage(err, localeRef.current),
+          variant: 'danger',
+        })
+      } finally {
+        setBusyId(null)
+      }
+    },
+    [busyId, getToken, onMutated, reload, t, toast],
+  )
+
+  const handleCancel = useCallback(
+    async (item: ToolLoanItem) => {
+      if (busyId) return
+      setBusyId(item.id)
+      try {
+        await workOrderApi.cancelTool(getToken(), item.work_order_id, item.id)
+        toast({
+          title: t('wo.tools.toast.cancelSuccessTitle'),
+          description: t('wo.tools.toast.cancelSuccessDesc', {
+            name: item.tool_asset_name || item.tool_name,
+          }),
+          variant: 'success',
+        })
+        reload()
+        onMutated()
+      } catch (err) {
+        toast({
+          title: t('wo.tools.toast.cancelFailTitle'),
+          description: workOrderErrorMessage(err, localeRef.current),
+          variant: 'danger',
+        })
+      } finally {
+        setBusyId(null)
+      }
+    },
+    [busyId, getToken, onMutated, reload, t, toast],
+  )
+
+  const canCheckoutItem = (item: ToolLoanItem) =>
+    canManage &&
+    item.status === 'DIPESAN' &&
+    (item.work_order_status === 'DIJADWALKAN' ||
+      item.work_order_status === 'DIKERJAKAN' ||
+      item.work_order_status === 'DITUNDA')
+
+  const columns: Column<ToolLoanItem>[] = useMemo(
+    () => [
+      {
+        id: 'tool',
+        header: t('wo.tools.loans.colTool'),
+        cell: (row) => (
+          <div className="min-w-0">
+            {row.tool_asset_code && (
+              <p className="font-mono text-xs font-semibold text-primary tabular-nums">
+                {row.tool_asset_code}
+              </p>
+            )}
+            <p className="max-w-[14rem] truncate text-sm font-medium text-foreground">
+              {row.tool_asset_name || row.tool_name}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'wo',
+        header: t('wo.tools.loans.colWo'),
+        cell: (row) => (
+          <div className="min-w-0">
+            <button
+              type="button"
+              className="cursor-pointer font-mono text-xs font-semibold text-primary tabular-nums underline-offset-2 hover:underline"
+              onClick={() => onOpenWoById(row.work_order_id)}
+            >
+              {row.work_order_no}
+            </button>
+            <p className="max-w-[14rem] truncate text-xs text-muted-foreground">
+              {row.work_order_title}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'borrower',
+        header: t('wo.tools.loans.colBorrower'),
+        cell: (row) => (
+          <span className="text-sm text-foreground">{row.borrower_name || '—'}</span>
+        ),
+      },
+      {
+        id: 'window',
+        header: t('wo.tools.loans.colWindow'),
+        cell: (row) => (
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            {row.reserved_from || row.reserved_until
+              ? `${formatDateTime(row.reserved_from, locale)} – ${formatDateTime(row.reserved_until, locale)}`
+              : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        header: t('wo.tools.loans.colStatus'),
+        cell: (row) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={toolStatusBadgeVariant(row.status)} dot>
+              {formatToolStatus(row.status, locale)}
+            </Badge>
+            {row.is_overdue && <Badge variant="danger">{t('wo.tools.overdueBadge')}</Badge>}
+          </div>
+        ),
+      },
+      {
+        id: 'action',
+        header: t('wo.tools.loans.colAction'),
+        align: 'right',
+        cell: (row) => {
+          const busy = busyId === row.id
+          return (
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {canCheckoutItem(row) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void handleCheckout(row)}
+                >
+                  <PackageCheck className="size-3.5" aria-hidden="true" />
+                  {t('wo.tools.checkoutAction')}
+                </Button>
+              )}
+              {canManage && row.status === 'DIPESAN' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void handleCancel(row)}
+                >
+                  {t('wo.tools.cancelAction')}
+                </Button>
+              )}
+              {canManage && row.status === 'DIPINJAM' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setReturningItem(row)}
+                >
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  {t('wo.tools.returnAction')}
+                </Button>
+              )}
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busyId, canManage, handleCancel, handleCheckout, locale, onOpenWoById, t],
+  )
+
+  const renderCard = (row: ToolLoanItem) => {
+    const busy = busyId === row.id
+    return (
+      <div className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.04)]">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {row.tool_asset_code && (
+              <p className="font-mono text-xs font-semibold text-primary tabular-nums">
+                {row.tool_asset_code}
+              </p>
+            )}
+            <p className="text-sm font-semibold text-foreground">
+              {row.tool_asset_name || row.tool_name}
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-1">
+            <Badge variant={toolStatusBadgeVariant(row.status)} dot>
+              {formatToolStatus(row.status, locale)}
+            </Badge>
+            {row.is_overdue && <Badge variant="danger">{t('wo.tools.overdueBadge')}</Badge>}
+          </div>
+        </div>
+
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p>
+            <button
+              type="button"
+              className="cursor-pointer font-mono font-semibold text-primary tabular-nums underline-offset-2 hover:underline"
+              onClick={() => onOpenWoById(row.work_order_id)}
+            >
+              {row.work_order_no}
+            </button>
+            {' · '}
+            <span className="text-foreground">{row.work_order_title}</span>
+          </p>
+          {row.borrower_name && (
+            <p>{t('wo.tools.borrowerPrefix', { name: row.borrower_name })}</p>
+          )}
+          {(row.reserved_from || row.reserved_until) && (
+            <p className="font-mono tabular-nums">
+              {formatDateTime(row.reserved_from, locale)} –{' '}
+              {formatDateTime(row.reserved_until, locale)}
+            </p>
+          )}
+        </div>
+
+        {canManage && (row.status === 'DIPESAN' || row.status === 'DIPINJAM') && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {canCheckoutItem(row) && (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-11 flex-1"
+                disabled={busy}
+                onClick={() => void handleCheckout(row)}
+              >
+                <PackageCheck className="size-4" aria-hidden="true" />
+                {t('wo.tools.checkoutAction')}
+              </Button>
+            )}
+            {row.status === 'DIPESAN' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11 flex-1"
+                disabled={busy}
+                onClick={() => void handleCancel(row)}
+              >
+                {t('wo.tools.cancelAction')}
+              </Button>
+            )}
+            {row.status === 'DIPINJAM' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11 flex-1"
+                disabled={busy}
+                onClick={() => setReturningItem(row)}
+              >
+                <RotateCcw className="size-4" aria-hidden="true" />
+                {t('wo.tools.returnAction')}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const hasNonDefaultFilters =
+    statusFilter !== 'DIPINJAM' || overdueOnly || searchInput.trim() !== ''
+
+  const toolbar = (
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          aria-label={t('wo.tools.loans.searchAria')}
+          placeholder={t('wo.tools.loans.searchPlaceholder')}
+          value={searchInput}
+          className="min-h-11 pl-9 text-base sm:min-h-9 sm:text-sm"
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+      </div>
+
+      <Select
+        value={statusFilter}
+        onValueChange={(v) => {
+          const next = v as ToolStatus | 'ALL'
+          setStatusFilter(next)
+          if (next !== 'DIPINJAM') setOverdueOnly(false)
+          setOffset(0)
+        }}
+      >
+        <SelectTrigger
+          aria-label={t('wo.tools.loans.statusFilter')}
+          className="min-h-11 w-full text-base sm:min-h-9 sm:w-[175px] sm:text-sm"
+        >
+          <SelectValue placeholder={t('wo.tools.loans.statusFilter')} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="DIPINJAM">{formatToolStatus('DIPINJAM', locale)}</SelectItem>
+          <SelectItem value="DIPESAN">{formatToolStatus('DIPESAN', locale)}</SelectItem>
+          <SelectItem value="DIKEMBALIKAN">{formatToolStatus('DIKEMBALIKAN', locale)}</SelectItem>
+          <SelectItem value="ALL">{t('wo.tools.loans.statusAll')}</SelectItem>
+        </SelectContent>
+      </Select>
+
+      <div className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 sm:min-h-9">
+        <Switch
+          id={overdueSwitchId}
+          checked={overdueOnly}
+          onCheckedChange={(checked) => {
+            setOverdueOnly(checked)
+            if (checked) setStatusFilter('DIPINJAM')
+            setOffset(0)
+          }}
+        />
+        <Label htmlFor={overdueSwitchId} className="cursor-pointer text-sm font-normal">
+          {t('wo.tools.loans.overdueOnly')}
+        </Label>
+      </div>
+
+      {hasNonDefaultFilters && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="min-h-11 sm:min-h-9"
+          onClick={() => {
+            setStatusFilter('DIPINJAM')
+            setOverdueOnly(false)
+            setSearchInput('')
+            setDebouncedSearch('')
+            setOffset(0)
+          }}
+        >
+          <X className="size-4" aria-hidden="true" />
+          {t('wo.filter.reset')}
+        </Button>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="space-y-5">
+      {/* 3 KPI Summary Cards */}
+      {state.kind === 'loading' && !summary ? (
+        <div
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+          role="status"
+          aria-label={t('wo.tools.loans.loading')}
+        >
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : summary ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('wo.tools.loans.kpiLoaned')}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(summary.total_loaned)}
+            </p>
+          </div>
+
+          <div
+            className={cn(
+              'rounded-lg border p-4',
+              summary.total_overdue > 0
+                ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)]/40'
+                : 'border-border bg-card',
+            )}
+          >
+            <p
+              className={cn(
+                'text-xs font-medium',
+                summary.total_overdue > 0
+                  ? 'text-[var(--status-danger-fg)]/85'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {t('wo.tools.loans.kpiOverdue')}
+            </p>
+            <p
+              className={cn(
+                'mt-1 font-mono text-2xl font-bold tabular-nums',
+                summary.total_overdue > 0 ? 'text-[var(--status-danger-fg)]' : 'text-foreground',
+              )}
+            >
+              {formatNumber(summary.total_overdue)}
+            </p>
+          </div>
+
+          <div
+            className={cn(
+              'rounded-lg border p-4',
+              summary.total_reserved > 0
+                ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)]/40'
+                : 'border-border bg-card',
+            )}
+          >
+            <p
+              className={cn(
+                'text-xs font-medium',
+                summary.total_reserved > 0
+                  ? 'text-[var(--status-warning-fg)]/85'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {t('wo.tools.loans.kpiReserved')}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+              {formatNumber(summary.total_reserved)}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {state.kind === 'error' ? (
+        <div className="space-y-3">
+          {toolbar}
+          <LoadStatus state={state} onRetry={reload} />
+        </div>
+      ) : (
+        <>
+          <DataTable
+            caption={t('wo.tools.loans.tableCaption')}
+            columns={columns}
+            rows={items}
+            rowKey={(row) => row.id}
+            loading={state.kind === 'loading'}
+            loadingText={t('wo.tools.loans.loading')}
+            emptyText={t('wo.tools.loans.empty')}
+            toolbar={toolbar}
+            renderCard={renderCard}
+          />
+          {state.kind === 'ok' && totalCount > PAGE_SIZE && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p role="status" className="text-sm text-muted-foreground tabular-nums">
+                {l(
+                  `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} dari ${totalCount} alat`,
+                  `${offset + 1}–${Math.min(offset + PAGE_SIZE, totalCount)} of ${totalCount} tools`,
+                )}
+              </p>
+              <Pager offset={offset} pageSize={PAGE_SIZE} total={totalCount} onChange={setOffset} />
+            </div>
+          )}
+        </>
+      )}
+
+      {returningItem && (
+        <ReturnToolDialog
+          key={returningItem.id}
+          open={Boolean(returningItem)}
+          onOpenChange={(next) => {
+            if (!next) setReturningItem(null)
+          }}
+          token={token}
+          woId={returningItem.work_order_id}
+          tool={returningItem}
+          onReturned={() => {
+            reload()
+            onMutated()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
 export function WorkOrdersPage({ token }: { token: string }) {
   const { locale, t, l, formatNumber } = useT()
   const { toast } = useToast()
@@ -1930,7 +2734,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
   const canCreate = perms.status === 'ready' && perms.held.has('wo.create')
   const canExecute = perms.status === 'ready' && perms.held.has('wo.execute')
 
-  const [activeView, setActiveView] = useState<'list' | 'emergency-report'>('list')
+  const [activeView, setActiveView] = useState<'list' | 'emergency-report' | 'tools'>('list')
   const [statusFilter, setStatusFilter] = useState<WorkOrderStatus | 'ALL'>('ALL')
   const [priorityFilter, setPriorityFilter] = useState<WorkOrderPriority | 'ALL'>('ALL')
   const [typeFilter, setTypeFilter] = useState<WorkOrderType | 'ALL'>('ALL')
@@ -2116,6 +2920,21 @@ export function WorkOrdersPage({ token }: { token: string }) {
       const params = new URLSearchParams(router?.search ?? window.location.search)
       if (params.get('id') !== row.id) {
         params.set('id', row.id)
+        const next = `/wo?${params.toString()}`
+        if (router) router.go(next)
+        else window.history.pushState({}, '', next)
+      }
+    },
+    [router],
+  )
+
+  const openDetailById = useCallback(
+    (id: string) => {
+      setSelectedSummary(null)
+      setSelectedId(id)
+      const params = new URLSearchParams(router?.search ?? window.location.search)
+      if (params.get('id') !== id) {
+        params.set('id', id)
         const next = `/wo?${params.toString()}`
         if (router) router.go(next)
         else window.history.pushState({}, '', next)
@@ -2556,7 +3375,7 @@ export function WorkOrdersPage({ token }: { token: string }) {
 
       <Tabs
         value={activeView}
-        onValueChange={(v) => setActiveView(v as 'list' | 'emergency-report')}
+        onValueChange={(v) => setActiveView(v as 'list' | 'emergency-report' | 'tools')}
       >
         <TabList aria-label={t('wo.view.aria')} className="min-h-11 md:min-h-10">
           <TabButton value="list" className="min-h-11 self-stretch md:min-h-10">
@@ -2564,6 +3383,9 @@ export function WorkOrdersPage({ token }: { token: string }) {
           </TabButton>
           <TabButton value="emergency-report" className="min-h-11 self-stretch md:min-h-10">
             {t('wo.view.emergencyReport')}
+          </TabButton>
+          <TabButton value="tools" className="min-h-11 self-stretch md:min-h-10">
+            {t('wo.view.tools')}
           </TabButton>
         </TabList>
 
@@ -2612,6 +3434,18 @@ export function WorkOrdersPage({ token }: { token: string }) {
               token={token}
               refreshTick={reportRefreshTick}
               onSelectWo={openDetail}
+            />
+          )}
+        </TabPanel>
+
+        <TabPanel value="tools">
+          {activeView === 'tools' && (
+            <ToolLoansTab
+              token={token}
+              refreshTick={reportRefreshTick}
+              canManage={canCreate || canExecute}
+              onOpenWoById={openDetailById}
+              onMutated={refreshAll}
             />
           )}
         </TabPanel>
