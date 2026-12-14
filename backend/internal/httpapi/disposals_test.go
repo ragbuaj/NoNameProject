@@ -97,7 +97,7 @@ func (f *fakeDisposals) Create(_ context.Context, assetScope authz.Scoped, actor
 		SiteCode:        "S-A",
 		SiteName:        "Site A",
 		DepartmentID:    uuid.New(),
-		DepartmentName:  "Operasional",
+		DepartmentName:  "Operations",
 		AssetID:         in.AssetID,
 		AssetCode:       "AST-001",
 		AssetName:       "Genset 100kVA",
