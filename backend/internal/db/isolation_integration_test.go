@@ -616,8 +616,11 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 		}
 	}
 
-	// SECURITY DEFINER functions run as their owner and skip RLS, so the app
-	// must not be able to call any (none are allowed yet).
+	// SECURITY DEFINER functions run as their owner and skip RLS, so every
+	// function callable by app_runtime must be reviewed and allow-listed here.
+	allowedDefiners := map[string]string{
+		"list_active_pm_tenant_ids()": "periodic River PM dispatcher: returns only distinct tenant UUIDs with active maintenance_schedules, no business data",
+	}
 	rows, err = owner.Query(ctx, `
 		SELECT p.oid::regprocedure::text
 		FROM pg_catalog.pg_proc p
@@ -633,6 +636,9 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, fn := range definers {
+		if _, ok := allowedDefiners[fn]; ok {
+			continue
+		}
 		t.Errorf("%s can execute SECURITY DEFINER function %s; review it and allow-list it here", AppRole, fn)
 	}
 }
