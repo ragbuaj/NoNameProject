@@ -95,6 +95,11 @@ func cleanup() {
 					return err
 				}
 			}
+			for _, kind := range []string{"ACTION", "CAUSE", "SYMPTOM"} {
+				if _, err := tx.Exec(ctx, `DELETE FROM public.failure_codes WHERE tenant_id = public.current_tenant_id() AND kind = $1`, kind); err != nil {
+					return fmt.Errorf("failure_codes(%s): %w", kind, err)
+				}
+			}
 			for _, table := range []string{
 				"audit_log",
 				"maintenance_schedules",
@@ -102,8 +107,9 @@ func cleanup() {
 				"asset_meters",
 				"job_template_tools", "job_template_parts", "job_template_tasks", "job_templates",
 				"asset_events", "assets",
-				"asset_categories", "locations", "vendors", "employees",
-				"departments", "sites", "companies", "users",
+				"asset_categories", "locations", "asset_conditions", "vendors",
+				"user_role_assignments", "role_permissions", "roles",
+				"employees", "departments", "sites", "companies", "users",
 			} {
 				if _, err := tx.Exec(ctx, `DELETE FROM public.`+table+` WHERE tenant_id = public.current_tenant_id()`); err != nil {
 					return fmt.Errorf("%s: %w", table, err)
@@ -192,13 +198,13 @@ func seedFixture(t *testing.T, tid tenant.ID) fixture {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.locations (company_id, site_id, code, name) VALUES ($1, $2, 'LOC-1', 'Ruang Genset 1') RETURNING id`,
+			INSERT INTO public.locations (company_id, site_id, type, code, name) VALUES ($1, $2, 'RUANGAN', 'LOC-1', 'Ruang Genset 1') RETURNING id`,
 			f.companyID, f.site1ID,
 		).Scan(&f.loc1ID); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.locations (company_id, site_id, code, name) VALUES ($1, $2, 'LOC-2', 'Ruang Genset 2') RETURNING id`,
+			INSERT INTO public.locations (company_id, site_id, type, code, name) VALUES ($1, $2, 'RUANGAN', 'LOC-2', 'Ruang Genset 2') RETURNING id`,
 			f.companyID, f.site2ID,
 		).Scan(&f.loc2ID); err != nil {
 			return err
