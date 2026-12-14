@@ -59,7 +59,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'workRequests', path: '/laporan-kerusakan', label: 'Laporan kerusakan', labelKey: 'route.workRequests.label', title: 'Laporan kerusakan', titleKey: 'route.workRequests.title', section: 'main', icon: AlertTriangle, access: ['damage_report.create', 'wo.create', 'wo.read'] },
   { id: 'wo', path: '/wo', label: 'WO', labelKey: 'route.wo.label', title: 'Work order', titleKey: 'route.wo.title', section: 'main', icon: Wrench, access: ['wo.read', 'wo.create', 'wo.execute'] },
   { id: 'approval', path: '/approval', label: 'Approval', labelKey: 'route.approval.label', title: 'Approval', titleKey: 'route.approval.title', section: 'main', icon: FileCheck2, access: 'signed-in' },
-  { id: 'stocktake', path: '/opname', label: 'Opname', labelKey: 'route.stocktake.label', title: 'Stock opname', titleKey: 'route.stocktake.title', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'], placeholder: true },
+  { id: 'stocktake', path: '/opname', label: 'Opname', labelKey: 'route.stocktake.label', title: 'Stock opname', titleKey: 'route.stocktake.title', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'] },
   { id: 'stock', path: '/stok', label: 'Stok', labelKey: 'route.stock.label', title: 'Stok spare part', titleKey: 'route.stock.title', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
   { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage', 'wo.read'] },
   { id: 'transfers', path: '/mutasi', label: 'Mutasi aset', labelKey: 'route.transfers.label', title: 'Mutasi aset antar site', titleKey: 'route.transfers.title', section: 'main', icon: ArrowLeftRight, access: ['asset.transfer.request', 'asset.manage', 'asset.read'] },
@@ -78,7 +78,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'onboarding', path: '/pengaturan/onboarding', label: 'Onboarding tenant', labelKey: 'route.onboarding.label', title: 'Onboarding tenant', titleKey: 'route.onboarding.title', section: 'settings', icon: Rocket, access: ['tenant.settings.manage', 'user.manage'] },
 
   // Reached from the bottom navigation on phones (ADR-0018).
-  { id: 'scan', path: '/scan', label: 'Scan', labelKey: 'route.scan.label', title: 'Scan QR', titleKey: 'route.scan.title', icon: ScanLine, access: ['asset.read'], placeholder: true },
+  { id: 'scan', path: '/scan', label: 'Scan', labelKey: 'route.scan.label', title: 'Scan QR', titleKey: 'route.scan.title', icon: ScanLine, access: ['stocktake.count', 'stocktake.manage', 'asset.read'] },
   { id: 'tasks', path: '/tugas', label: 'Tugas', labelKey: 'route.tasks.label', title: 'Tugas saya', titleKey: 'route.tasks.title', icon: ClipboardList, access: 'signed-in' },
   { id: 'account', path: '/akun', label: 'Akun', labelKey: 'route.account.label', title: 'Akun', titleKey: 'route.account.title', icon: UserRound, access: 'public' },
 ]
