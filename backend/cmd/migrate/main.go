@@ -16,9 +16,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/google/uuid"
@@ -29,11 +31,18 @@ import (
 )
 
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := newLogger(os.Getenv("APP_ENV"), os.Stdout)
 	if err := run(log, os.Args[1:]); err != nil {
 		log.Error("migrate failed", slog.Any("error", err))
 		os.Exit(1)
 	}
+}
+
+func newLogger(appEnv string, w io.Writer) *slog.Logger {
+	if config.Environment(strings.TrimSpace(appEnv)) == config.EnvDevelopment {
+		return slog.New(slog.NewTextHandler(w, nil))
+	}
+	return slog.New(slog.NewJSONHandler(w, nil))
 }
 
 const usage = "usage: migrate up|status|down|seed-dev|grant-admin <tenant-id> <user-id>|onboard [flags]"

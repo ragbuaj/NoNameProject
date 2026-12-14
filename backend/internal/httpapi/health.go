@@ -98,7 +98,7 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, wo, jt, sched, tr, disp, st, stk, files, webBase, log).mux))
+	mux.Handle("/api/", authn(accessLog(log, apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, wo, jt, sched, tr, disp, st, stk, files, webBase, log).mux)))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -109,7 +109,9 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 		defer cancel()
 
 		if err := db.Ping(ctx); err != nil {
-			log.WarnContext(ctx, "readiness check failed", slog.String("check", "database"), slog.Any("error", err))
+			if log != nil {
+				log.WarnContext(ctx, "readiness check failed", slog.String("check", "database"), slog.Any("error", err))
+			}
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable", "database": "down"})
 			return
 		}
@@ -117,6 +119,61 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	})
 
 	return mux
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status  int
+	written bool
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if !r.written {
+		r.status = code
+		r.written = true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if !r.written {
+		r.status = http.StatusOK
+		r.written = true
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+// accessLog records one structured log line per handled /api/ request.
+// It runs inside authn so the request context already carries the tenant ID,
+// which tenant.NewLogHandler attaches as tenant_id automatically.
+func accessLog(log *slog.Logger, next http.Handler) http.Handler {
+	if log == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+
+		attrs := []slog.Attr{
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", rec.status),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+		}
+		level := slog.LevelInfo
+		switch {
+		case rec.status >= http.StatusInternalServerError:
+			level = slog.LevelError
+		case rec.status >= http.StatusBadRequest:
+			level = slog.LevelWarn
+		}
+		log.LogAttrs(r.Context(), level, "http request", attrs...)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

@@ -1,0 +1,151 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: Trigger staging deployment webhook after publishing images
+        type: boolean
+        required: false
+        default: true
+
+# Least-privilege default; only the publish job requests packages: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish images (GHCR)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend_image: ${{ steps.meta.outputs.backend_image }}
+      web_image: ${{ steps.meta.outputs.web_image }}
+      sha_tag: ${{ steps.meta.outputs.sha_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute image names and tags
+        id: meta
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          short_sha="${GITHUB_SHA::7}"
+          sha_tag="sha-${short_sha}"
+
+          backend_image="ghcr.io/${owner}/nonameproject-backend"
+          web_image="ghcr.io/${owner}/nonameproject-web"
+
+          tags=("${sha_tag}")
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            tags+=("staging")
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tags+=("${GITHUB_REF#refs/tags/}")
+          fi
+
+          {
+            echo "backend_image=${backend_image}"
+            echo "web_image=${web_image}"
+            echo "sha_tag=${sha_tag}"
+            echo "tags=${tags[*]}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push backend image
+        env:
+          IMAGE: ${{ steps.meta.outputs.backend_image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          tag_args=()
+          for tag in ${TAGS}; do
+            tag_args+=("-t" "${IMAGE}:${tag}")
+          done
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            "${tag_args[@]}" \
+            backend
+          for tag in ${TAGS}; do
+            docker push "${IMAGE}:${tag}"
+          done
+
+      - name: Build and push web image
+        env:
+          IMAGE: ${{ steps.meta.outputs.web_image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          tag_args=()
+          for tag in ${TAGS}; do
+            tag_args+=("-t" "${IMAGE}:${tag}")
+          done
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            "${tag_args[@]}" \
+            web
+          for tag in ${TAGS}; do
+            docker push "${IMAGE}:${tag}"
+          done
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: publish
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.deploy_staging == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: staging
+    steps:
+      - name: Trigger staging deploy webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.STAGING_DEPLOY_WEBHOOK }}
+          WEBHOOK_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
+          BACKEND_IMAGE: ${{ needs.publish.outputs.backend_image }}
+          WEB_IMAGE: ${{ needs.publish.outputs.web_image }}
+          IMAGE_TAG: ${{ needs.publish.outputs.sha_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WEBHOOK_URL}" ]; then
+            echo "::notice::STAGING_DEPLOY_WEBHOOK is not configured; skipping automatic staging deploy."
+            exit 0
+          fi
+
+          payload=$(jq -nc \
+            --arg backend_image "${BACKEND_IMAGE}" \
+            --arg web_image "${WEB_IMAGE}" \
+            --arg image_tag "${IMAGE_TAG}" \
+            --arg sha "${GITHUB_SHA}" \
+            --arg ref "${GITHUB_REF}" \
+            '{backend_image: $backend_image, web_image: $web_image, image_tag: $image_tag, sha: $sha, ref: $ref}')
+
+          auth_args=()
+          if [ -n "${WEBHOOK_TOKEN}" ]; then
+            auth_args+=(-H "Authorization: Bearer ${WEBHOOK_TOKEN}")
+          fi
+
+          curl -fsS --retry 3 --retry-delay 2 \
+            -X POST \
+            -H "Content-Type: application/json" \
+            "${auth_args[@]}" \
+            -d "${payload}" \
+            "${WEBHOOK_URL}"

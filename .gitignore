@@ -1,7 +1,8 @@
-# Local secrets and settings. Only .env.example is committed.
+# Local secrets and settings. Only example templates are committed.
 .env
 .env.*
 !.env.example
+!.env.*.example
 
 # Go
 backend/bin/

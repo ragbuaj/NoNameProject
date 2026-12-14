@@ -23,3 +23,5 @@ Catatan keputusan arsitektur NoNameProject. Spec modul: [Asset Management](../sp
 | [0017](0017-model-izin-dan-site-bertingkat.md) | Model izin enam lapis dan site bertingkat | accepted | 2026-11-30 |
 | [0018](0018-ux-mobile-seperti-aplikasi.md) | Tampilan mobile berperilaku seperti aplikasi (shell mobile + PWA installable) | accepted | 2026-11-30 |
 | [0019](0019-satuan-uom-item-stok.md) | Master satuan (UoM) dengan satu satuan dasar tetap per item stok | accepted | 2026-12-15 |
+| [0020](0020-rto-rpo-dan-strategi-backup.md) | Target RTO/RPO (1 jam / 15 menit) dan strategi backup + uji restore | accepted | 2026-12-15 |
+| [0021](0021-lokasi-penyimpanan-data.md) | Lokasi penyimpanan data (Data Residency) di Indonesia | accepted | 2026-12-15 |
