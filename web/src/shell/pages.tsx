@@ -21,6 +21,7 @@ const loadApprovalInboxPage = () => import('@/approvals/ApprovalInboxPage').then
 const loadApprovalRulesPage = () => import('@/approvals/ApprovalRulesPage').then((m) => ({ default: m.ApprovalRulesPage }))
 const loadAssetsPage = () => import('@/assets/AssetsPage').then((m) => ({ default: m.AssetsPage }))
 const loadCategoriesPage = () => import('@/categories/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
+const loadDisposalsPage = () => import('@/disposals/DisposalsPage').then((m) => ({ default: m.DisposalsPage }))
 const loadEmployeesPage = () => import('@/employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
 const loadImportsPage = () => import('@/imports/ImportsPage').then((m) => ({ default: m.ImportsPage }))
 const loadJobTemplatesPage = () => import('@/jobtemplates/JobTemplatesPage').then((m) => ({ default: m.JobTemplatesPage }))
@@ -72,6 +73,7 @@ const moduleDescriptionKey: Record<string, string> = {
   stock: 'home.module.stock',
   pm: 'home.module.pm',
   transfers: 'home.module.transfers',
+  disposals: 'home.module.disposals',
   org: 'home.module.org',
   locations: 'home.module.locations',
   employees: 'home.module.employees',
@@ -435,6 +437,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadTransfersPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'disposals':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadDisposalsPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'org':

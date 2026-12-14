@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Store,
   Tags,
+  Trash2,
   UserRound,
   Users,
   Wrench,
@@ -62,6 +63,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'stock', path: '/stok', label: 'Stok', labelKey: 'route.stock.label', title: 'Stok spare part', titleKey: 'route.stock.title', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
   { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage', 'wo.read'] },
   { id: 'transfers', path: '/mutasi', label: 'Mutasi aset', labelKey: 'route.transfers.label', title: 'Mutasi aset antar site', titleKey: 'route.transfers.title', section: 'main', icon: ArrowLeftRight, access: ['asset.transfer.request', 'asset.manage', 'asset.read'] },
+  { id: 'disposals', path: '/disposal', label: 'Penghapusan aset', labelKey: 'route.disposals.label', title: 'Penghapusan aset (Disposal)', titleKey: 'route.disposals.title', section: 'main', icon: Trash2, access: ['asset.disposal.request', 'asset.manage', 'asset.read'] },
 
   { id: 'org', path: '/master/organisasi', label: 'Organisasi', labelKey: 'route.org.label', title: 'Organisasi', titleKey: 'route.org.title', section: 'settings', icon: Building2, access: ['org.read', 'org.manage'] },
   { id: 'locations', path: '/master/lokasi', label: 'Lokasi', labelKey: 'route.locations.label', title: 'Lokasi', titleKey: 'route.locations.title', section: 'settings', icon: MapPin, access: ['org.read', 'location.manage'] },
