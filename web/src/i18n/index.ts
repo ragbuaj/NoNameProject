@@ -7,6 +7,7 @@ import { assets } from './assets'
 import { common } from './common'
 import { jobtemplates } from './jobtemplates'
 import { master } from './master'
+import { pm } from './pm'
 import { shell } from './shell'
 import { workorders } from './workorders'
 import { workrequests } from './workrequests'
@@ -23,6 +24,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...master.id,
     ...approvals.id,
     ...jobtemplates.id,
+    ...pm.id,
     ...workorders.id,
     ...workrequests.id,
   },
@@ -33,6 +35,7 @@ export const dictionaries: Record<Locale, Record<string, string>> = {
     ...master.en,
     ...approvals.en,
     ...jobtemplates.en,
+    ...pm.en,
     ...workorders.en,
     ...workrequests.en,
   },

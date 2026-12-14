@@ -26,7 +26,7 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
-      testMatch: /desktop\.spec\.ts|tool-reservations\.spec\.ts/,
+      testMatch: /desktop\.spec\.ts|tool-reservations\.spec\.ts|maintenance-schedules\.spec\.ts/,
     },
   ],
   webServer: {

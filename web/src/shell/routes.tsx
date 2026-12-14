@@ -59,7 +59,7 @@ export const routes: readonly AppRoute[] = [
   { id: 'approval', path: '/approval', label: 'Approval', labelKey: 'route.approval.label', title: 'Approval', titleKey: 'route.approval.title', section: 'main', icon: FileCheck2, access: 'signed-in' },
   { id: 'stocktake', path: '/opname', label: 'Opname', labelKey: 'route.stocktake.label', title: 'Stock opname', titleKey: 'route.stocktake.title', section: 'main', icon: ClipboardCheck, access: ['stocktake.manage', 'stocktake.count'], placeholder: true },
   { id: 'stock', path: '/stok', label: 'Stok', labelKey: 'route.stock.label', title: 'Stok spare part', titleKey: 'route.stock.title', section: 'main', icon: Boxes, access: ['stock.move', 'stock.adjust', 'stock.adjust.request'], placeholder: true },
-  { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage'], placeholder: true },
+  { id: 'pm', path: '/jadwal-pm', label: 'Jadwal PM', labelKey: 'route.pm.label', title: 'Jadwal perawatan', titleKey: 'route.pm.title', section: 'main', icon: CalendarClock, access: ['pm.manage', 'wo.read'] },
 
   { id: 'org', path: '/master/organisasi', label: 'Organisasi', labelKey: 'route.org.label', title: 'Organisasi', titleKey: 'route.org.title', section: 'settings', icon: Building2, access: ['org.read', 'org.manage'] },
   { id: 'locations', path: '/master/lokasi', label: 'Lokasi', labelKey: 'route.locations.label', title: 'Lokasi', titleKey: 'route.locations.title', section: 'settings', icon: MapPin, access: ['org.read', 'location.manage'] },

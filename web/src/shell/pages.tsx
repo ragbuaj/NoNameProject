@@ -25,6 +25,7 @@ const loadEmployeesPage = () => import('@/employees/EmployeesPage').then((m) => 
 const loadImportsPage = () => import('@/imports/ImportsPage').then((m) => ({ default: m.ImportsPage }))
 const loadJobTemplatesPage = () => import('@/jobtemplates/JobTemplatesPage').then((m) => ({ default: m.JobTemplatesPage }))
 const loadLocationsPage = () => import('@/locations/LocationsPage').then((m) => ({ default: m.LocationsPage }))
+const loadMaintenanceSchedulesPage = () => import('@/pm/MaintenanceSchedulesPage').then((m) => ({ default: m.MaintenanceSchedulesPage }))
 const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
 const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
@@ -420,6 +421,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadMyTasksPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'pm':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadMaintenanceSchedulesPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'org':
