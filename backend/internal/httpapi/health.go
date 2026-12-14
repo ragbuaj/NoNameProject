@@ -26,7 +26,7 @@ type Pinger interface {
 //     closed by default (401 without a valid token). Organization master
 //     data (companies, sites, departments) is served from org, employees from emp,
 //     asset categories from cat, locations from loc, assets from ast.
-func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, att Attachments, met Meters, imp Imports, ob Onboarding, app Approvals, wr WorkRequests, wo WorkOrders, jt JobTemplates, sched MaintenanceSchedules, tr Transfers, disp Disposals, st Stocktakes, files storage.FileStorage, webBase string, log *slog.Logger) http.Handler {
+func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organization, acc Access, emp Employees, cat Categories, loc Locations, ven Vendors, cfg TenantConfig, ast Assets, att Attachments, met Meters, imp Imports, ob Onboarding, app Approvals, wr WorkRequests, wo WorkOrders, jt JobTemplates, sched MaintenanceSchedules, tr Transfers, disp Disposals, st Stocktakes, stk Stock, files storage.FileStorage, webBase string, log *slog.Logger) http.Handler {
 	if authn == nil {
 		panic("httpapi: NewRouter needs the auth middleware")
 	}
@@ -87,6 +87,9 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	if st == nil {
 		panic("httpapi: NewRouter needs the stocktake store")
 	}
+	if stk == nil {
+		panic("httpapi: NewRouter needs the stock store")
+	}
 	if files == nil {
 		panic("httpapi: NewRouter needs the file storage")
 	}
@@ -95,7 +98,7 @@ func NewRouter(db Pinger, authn func(http.Handler) http.Handler, org Organizatio
 	}
 	mux := http.NewServeMux()
 
-	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, wo, jt, sched, tr, disp, st, files, webBase, log).mux))
+	mux.Handle("/api/", authn(apiRoutes(org, acc, emp, cat, loc, ven, cfg, ast, att, met, imp, ob, app, wr, wo, jt, sched, tr, disp, st, stk, files, webBase, log).mux))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

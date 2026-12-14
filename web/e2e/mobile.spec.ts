@@ -53,18 +53,19 @@ test('menu opens as a bottom sheet kept in the address; Back closes it', async (
   await expect(page).not.toHaveURL(/sheet=/)
 })
 
-test('a module that is not built says so, and Scan is one tap away', async ({ page }) => {
+test('menu opens /stok with Back button, and Scan is one tap away with no Back button', async ({ page }) => {
   await mockApi(page, { permissions: ['asset.read', 'wo.read', 'stocktake.count', 'stock.move'] })
   await signIn(page)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Stok' }).click()
+  await expect(page).toHaveURL(/\/stok$/)
+  await expect(page.getByRole('heading', { name: 'Stok spare part' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Kembali' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Navigasi bawah' }).getByRole('link', { name: 'Scan' }).click()
   await expect(page).toHaveURL(/\/scan$/)
   // Inner screens get a back button; tab roots do not.
   await expect(page.getByRole('button', { name: 'Kembali' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Stok' }).click()
-  await expect(page.getByText('Stok spare part belum tersedia')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Kembali' })).toBeVisible()
-  await page.screenshot({ path: 'test-results/mobile-placeholder.png' })
+  await page.screenshot({ path: 'test-results/mobile-stock.png' })
 })
 
 test('shows an offline banner and removes it when the network is back', async ({ page, context }) => {

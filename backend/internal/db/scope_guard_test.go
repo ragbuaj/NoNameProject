@@ -38,6 +38,7 @@ var unscoped = map[string]string{
 	"approvals.ListInbox":             "actor-scoped to pending requests where the signed-in user is an eligible approver or delegate",
 	"jobtemplates.ListTemplates":      "tenant-level reference data; route needs work_order.read, work_order.manage, or masterdata.manage",
 	"jobtemplates.GetTemplate":        "tenant-level reference data; route needs work_order.read, work_order.manage, or masterdata.manage",
+	"stock.ListUoMs":                  "tenant-level reference data; route needs stock.read, stock.manage, or masterdata.manage",
 	"db.ListActivePMTenantIDs":        "periodic River cross-tenant dispatcher; returns only tenant UUIDs with active PM schedules via SECURITY DEFINER helper, never called from HTTP handlers",
 }
 
