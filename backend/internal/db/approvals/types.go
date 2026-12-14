@@ -77,13 +77,14 @@ func (a ApproverType) Valid() bool {
 type SiteMode string
 
 const (
-	SiteModeDocument SiteMode = "DOCUMENT_SITE"
-	SiteModeParent   SiteMode = "PARENT_SITE"
-	SiteModeSpecific SiteMode = "SPECIFIC_SITE"
+	SiteModeDocument    SiteMode = "DOCUMENT_SITE"
+	SiteModeParent      SiteMode = "PARENT_SITE"
+	SiteModeSpecific    SiteMode = "SPECIFIC_SITE"
+	SiteModeDestination SiteMode = "DESTINATION_SITE"
 )
 
 func (m SiteMode) Valid() bool {
-	return m == SiteModeDocument || m == SiteModeParent || m == SiteModeSpecific
+	return m == SiteModeDocument || m == SiteModeParent || m == SiteModeSpecific || m == SiteModeDestination
 }
 
 // EscalationType determines how a step escalates on timeout or zero candidates.
@@ -247,17 +248,18 @@ type DelegationInput struct {
 
 // DocumentContext holds the document attributes needed for rule matching and candidate resolution.
 type DocumentContext struct {
-	DocumentType    DocumentType
-	DocumentID      uuid.UUID
-	DocumentRef     string
-	CompanyID       uuid.UUID
-	SiteID          uuid.UUID
-	DepartmentID    *uuid.UUID
-	CategoryID      *uuid.UUID
-	Cost            *string
-	Priority        *Priority
-	RequesterUserID uuid.UUID
-	DocumentOwnerID *uuid.UUID
+	DocumentType      DocumentType
+	DocumentID        uuid.UUID
+	DocumentRef       string
+	CompanyID         uuid.UUID
+	SiteID            uuid.UUID
+	DestinationSiteID *uuid.UUID
+	DepartmentID      *uuid.UUID
+	CategoryID        *uuid.UUID
+	Cost              *string
+	Priority          *Priority
+	RequesterUserID   uuid.UUID
+	DocumentOwnerID   *uuid.UUID
 }
 
 // IsSelfApprover reports whether uid is excluded from approving this document
@@ -286,29 +288,30 @@ type DecisionInput struct {
 
 // Request is a submitted approval request with its snapshotted steps and append-only actions.
 type Request struct {
-	ID              uuid.UUID
-	DocumentType    DocumentType
-	DocumentID      uuid.UUID
-	DocumentRef     string
-	Round           int32
-	RuleID          *uuid.UUID
-	RuleName        string
-	CompanyID       uuid.UUID
-	SiteID          uuid.UUID
-	DepartmentID    *uuid.UUID
-	CategoryID      *uuid.UUID
-	Cost            *string
-	Priority        *Priority
-	RequesterUserID uuid.UUID
-	DocumentOwnerID *uuid.UUID
-	Status          RequestStatus
-	CurrentStepNo   int32
-	TotalSteps      int32
-	Version         int32
-	SubmittedAt     time.Time
-	DecidedAt       *time.Time
-	Steps           []RequestStep
-	Actions         []Action
+	ID                uuid.UUID
+	DocumentType      DocumentType
+	DocumentID        uuid.UUID
+	DocumentRef       string
+	Round             int32
+	RuleID            *uuid.UUID
+	RuleName          string
+	CompanyID         uuid.UUID
+	SiteID            uuid.UUID
+	DestinationSiteID *uuid.UUID
+	DepartmentID      *uuid.UUID
+	CategoryID        *uuid.UUID
+	Cost              *string
+	Priority          *Priority
+	RequesterUserID   uuid.UUID
+	DocumentOwnerID   *uuid.UUID
+	Status            RequestStatus
+	CurrentStepNo     int32
+	TotalSteps        int32
+	Version           int32
+	SubmittedAt       time.Time
+	DecidedAt         *time.Time
+	Steps             []RequestStep
+	Actions           []Action
 }
 
 // RequestStep is a snapshotted step on a submitted approval request.
@@ -439,7 +442,7 @@ func validateStepInput(prefix string, st RuleStepInput, errs map[string]string) 
 			errs[prefix+".site_mode"] = "invalid"
 		} else {
 			switch *st.SiteMode {
-			case SiteModeDocument:
+			case SiteModeDocument, SiteModeDestination:
 				if st.ParentLevels != nil {
 					errs[prefix+".parent_levels"] = "must_be_empty"
 				}

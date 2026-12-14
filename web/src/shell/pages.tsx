@@ -29,6 +29,7 @@ const loadMaintenanceSchedulesPage = () => import('@/pm/MaintenanceSchedulesPage
 const loadOnboardingPage = () => import('@/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
 const loadOrganizationPage = () => import('@/org/OrganizationPage').then((m) => ({ default: m.OrganizationPage }))
 const loadTenantConfigPage = () => import('@/tenantconfig/TenantConfigPage').then((m) => ({ default: m.TenantConfigPage }))
+const loadTransfersPage = () => import('@/transfers/TransfersPage').then((m) => ({ default: m.TransfersPage }))
 const loadVendorsPage = () => import('@/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
 const loadMyTasksPage = () => import('@/workorders/MyTasksPage').then((m) => ({ default: m.MyTasksPage }))
 const loadWorkOrdersPage = () => import('@/workorders/WorkOrdersPage').then((m) => ({ default: m.WorkOrdersPage }))
@@ -70,6 +71,7 @@ const moduleDescriptionKey: Record<string, string> = {
   stocktake: 'home.module.stocktake',
   stock: 'home.module.stock',
   pm: 'home.module.pm',
+  transfers: 'home.module.transfers',
   org: 'home.module.org',
   locations: 'home.module.locations',
   employees: 'home.module.employees',
@@ -427,6 +429,12 @@ export function Page({ id, path, go }: PageCtx & { id: string }) {
       return (
         <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
           {(token) => <LazyRoute key={id} routeId={id} loader={loadMaintenanceSchedulesPage} props={{ token }} />}
+        </AuthedPage>
+      )
+    case 'transfers':
+      return (
+        <AuthedPage kicker={t('nav.section.main')} heading={t(r.titleKey)} signedOut={t('shell.signInToOpen', { title: t(r.titleKey) })} hideHeader>
+          {(token) => <LazyRoute key={id} routeId={id} loader={loadTransfersPage} props={{ token }} />}
         </AuthedPage>
       )
     case 'org':

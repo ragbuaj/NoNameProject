@@ -114,6 +114,24 @@ func TestRuleInputValidate(t *testing.T) {
 		}
 	})
 
+	t.Run("destination site mode valid without parent_levels or specific_site_id", func(t *testing.T) {
+		in := validRuleInput()
+		in.DocumentType = DocTransfer
+		in.Steps[0].SiteMode = siteModePtr(SiteModeDestination)
+		if err := in.Validate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		in.Steps[0].ParentLevels = i32Ptr(1)
+		if err := in.Validate(); !errors.Is(err, ErrValidation) {
+			t.Fatalf("err = %v, want ErrValidation when parent_levels set", err)
+		}
+		in.Steps[0].ParentLevels = nil
+		in.Steps[0].SpecificSiteID = uuidPtr(uuid.New())
+		if err := in.Validate(); !errors.Is(err, ErrValidation) {
+			t.Fatalf("err = %v, want ErrValidation when specific_site_id set", err)
+		}
+	})
+
 	t.Run("user approver forbids site_mode", func(t *testing.T) {
 		in := validRuleInput()
 		in.Steps[3].SiteMode = siteModePtr(SiteModeDocument)

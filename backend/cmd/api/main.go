@@ -31,6 +31,7 @@ import (
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/organization"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/pm"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/tenantconfig"
+	"github.com/ragbuaj/NoNameProject/backend/internal/db/transfers"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/users"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/vendors"
 	"github.com/ragbuaj/NoNameProject/backend/internal/db/workorders"
@@ -107,6 +108,7 @@ func run() error {
 	approvalStore := approvals.NewStore(database, nil)
 	woStore := workorders.NewStore(database, approvalStore, nil)
 	pmStore := pm.NewStore(database)
+	transferStore := transfers.NewStore(database, approvalStore)
 	workers := river.NewWorkers()
 	imports.RegisterWorkers(workers, imports.NewRunner(importStore, files, log))
 	approvals.RegisterWorkers(workers, approvalStore, log)
@@ -120,6 +122,7 @@ func run() error {
 	woStore.SetJobs(jobs)
 	pmStore.SetJobs(jobs)
 	woStore.RegisterApprovalHook()
+	transferStore.RegisterApprovalHook()
 	if err := jobs.Start(ctx); err != nil {
 		return err
 	}
@@ -143,7 +146,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), pmStore, files, cfg.WebBaseURL, log),
+		Handler:           httpapi.NewRouter(database, authn, organization.NewStore(database), accessSvc, employees.NewStore(database), categories.NewStore(database), locations.NewStore(database), vendors.NewStore(database), tenantconfig.NewStore(database), assets.NewStore(database), attachments.NewStore(database), meters.NewStore(database), imports.NewService(database, importStore, files, jobs), onboardingStore, approvalStore, workrequests.NewStore(database), woStore, jobtemplates.NewStore(database), pmStore, transferStore, files, cfg.WebBaseURL, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

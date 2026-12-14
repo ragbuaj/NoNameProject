@@ -71,6 +71,7 @@ var fkConstraintFields = map[string]string{
 	"approval_delegations_revoked_by_fk":     "revoked_by",
 	"approval_requests_company_fk":           "company_id",
 	"approval_requests_site_fk":              "site_id",
+	"approval_requests_destination_site_fk":  "destination_site_id",
 	"approval_requests_department_fk":        "department_id",
 	"approval_requests_category_fk":          "category_id",
 	"approval_requests_requester_fk":         "requester_user_id",

@@ -111,7 +111,7 @@ func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context, tx db.Tx)
 
 const requestSelectColumns = `
 	id, document_type, document_id, document_ref, round, rule_id, rule_name,
-	company_id, site_id, department_id, category_id, cost::text, priority,
+	company_id, site_id, destination_site_id, department_id, category_id, cost::text, priority,
 	requester_user_id, document_owner_id, status, current_step_no, total_steps, version,
 	submitted_at, decided_at`
 
@@ -229,15 +229,19 @@ func (s *Store) submitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request
 	if in.DocumentOwnerID != nil && *in.DocumentOwnerID != uuid.Nil {
 		ownerID = in.DocumentOwnerID
 	}
+	var destSiteID *uuid.UUID
+	if in.DestinationSiteID != nil && *in.DestinationSiteID != uuid.Nil {
+		destSiteID = in.DestinationSiteID
+	}
 	req, err := scanRequest(tx.QueryRow(ctx, `
 		INSERT INTO public.approval_requests (
 			document_type, document_id, document_ref, round, rule_id, rule_name,
-			company_id, site_id, department_id, category_id, cost, priority,
+			company_id, site_id, destination_site_id, department_id, category_id, cost, priority,
 			requester_user_id, document_owner_id, status, current_step_no, total_steps
 		) VALUES (
 			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11::numeric, $12,
-			$13, $14, 'PENDING', 1, $15
+			$7, $8, $9, $10, $11, $12::numeric, $13,
+			$14, $15, 'PENDING', 1, $16
 		)
 		RETURNING `+requestSelectColumns,
 		string(in.DocumentType),
@@ -248,6 +252,7 @@ func (s *Store) submitTx(ctx context.Context, tx db.Tx, in SubmitInput) (Request
 		matched.Name,
 		in.CompanyID,
 		in.SiteID,
+		destSiteID,
 		in.DepartmentID,
 		in.CategoryID,
 		trimPtrString(in.Cost),
@@ -1060,17 +1065,18 @@ func (s *Store) enqueueStepJobsTx(
 
 func (r Request) docContext() DocumentContext {
 	return DocumentContext{
-		DocumentType:    r.DocumentType,
-		DocumentID:      r.DocumentID,
-		DocumentRef:     r.DocumentRef,
-		CompanyID:       r.CompanyID,
-		SiteID:          r.SiteID,
-		DepartmentID:    r.DepartmentID,
-		CategoryID:      r.CategoryID,
-		Cost:            r.Cost,
-		Priority:        r.Priority,
-		RequesterUserID: r.RequesterUserID,
-		DocumentOwnerID: r.DocumentOwnerID,
+		DocumentType:      r.DocumentType,
+		DocumentID:        r.DocumentID,
+		DocumentRef:       r.DocumentRef,
+		CompanyID:         r.CompanyID,
+		SiteID:            r.SiteID,
+		DestinationSiteID: r.DestinationSiteID,
+		DepartmentID:      r.DepartmentID,
+		CategoryID:        r.CategoryID,
+		Cost:              r.Cost,
+		Priority:          r.Priority,
+		RequesterUserID:   r.RequesterUserID,
+		DocumentOwnerID:   r.DocumentOwnerID,
 	}
 }
 
@@ -1175,7 +1181,7 @@ func scanRequest(row pgx.Row) (Request, error) {
 	)
 	err := row.Scan(
 		&r.ID, &docType, &r.DocumentID, &r.DocumentRef, &r.Round, &r.RuleID, &r.RuleName,
-		&r.CompanyID, &r.SiteID, &r.DepartmentID, &r.CategoryID, &r.Cost, &priority,
+		&r.CompanyID, &r.SiteID, &r.DestinationSiteID, &r.DepartmentID, &r.CategoryID, &r.Cost, &priority,
 		&r.RequesterUserID, &r.DocumentOwnerID, &status, &r.CurrentStepNo, &r.TotalSteps, &r.Version,
 		&r.SubmittedAt, &r.DecidedAt,
 	)
