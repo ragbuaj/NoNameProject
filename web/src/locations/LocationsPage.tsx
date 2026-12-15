@@ -260,7 +260,7 @@ function SiteLocations({ getToken, site }: { getToken: () => string; site: Site 
       </Card>
 
       <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) closeModal() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{modal === 'new' ? l('Lokasi baru', 'New location') : l('Ubah lokasi', 'Edit location')}</DialogTitle>
             <DialogDescription>

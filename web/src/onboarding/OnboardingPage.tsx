@@ -1103,7 +1103,7 @@ export function OnboardingPage({ token }: { token: string }) {
         }}
       >
         <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+          className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
           onEscapeKeyDown={(e) => {
             if (submittingInvite) e.preventDefault()
           }}

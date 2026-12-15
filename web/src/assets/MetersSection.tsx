@@ -316,7 +316,7 @@ function MeterCard({ getToken, assetId, meter, canManage, onChanged }: { getToke
       {showHistory && <Readings key={latest?.id} getToken={getToken} assetId={assetId} meter={meter} />}
 
       <Dialog open={dialogMode !== null} onOpenChange={(isOpen) => { if (!isOpen && !busy) closeDialog() }}>
-        <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {dialogMode === 'reset'
@@ -611,7 +611,7 @@ export function MetersSection({ token, assetId, canManage }: Props) {
       )}
 
       <Dialog open={adding && canManage} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{l('Tambah meter', 'Add meter')}</DialogTitle>
             <DialogDescription>

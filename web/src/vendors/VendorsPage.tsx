@@ -395,7 +395,7 @@ export function VendorsPage({ token }: { token: string }) {
               id={searchId}
               type="search"
               placeholder={l('Cari vendor…', 'Search vendors…')}
-              className="h-[34px] pl-8 text-[13px]"
+              className="h-9 bg-card pl-8 text-[13px]"
               value={search}
               maxLength={100}
               autoComplete="off"
@@ -417,7 +417,7 @@ export function VendorsPage({ token }: { token: string }) {
         />
       </div>
       {canManage && (
-        <Button size="sm" onClick={() => openForm('new')}>
+        <Button size="sm" className="h-9" onClick={() => openForm('new')}>
           <Plus aria-hidden="true" /> {l('Tambah vendor', 'Add vendor')}
         </Button>
       )}
@@ -501,7 +501,7 @@ export function VendorsPage({ token }: { token: string }) {
       )}
 
       <Dialog open={open !== null} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{open?.target === 'new' ? l('Vendor baru', 'New vendor') : l('Ubah vendor', 'Edit vendor')}</DialogTitle>
             <DialogDescription>

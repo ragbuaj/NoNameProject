@@ -136,9 +136,9 @@ export const assetApi = {
   /** Permissions held in any scope: it only decides what buttons to show. */
   myPermissions: (t: string, signal?: AbortSignal) =>
     call<{ permissions: string[] }>(t, 'GET', '/api/v1/me/permissions', undefined, signal).then((r) => r.permissions),
-  list: (t: string, f: AssetFilter, offset: number, signal?: AbortSignal) => {
+  list: (t: string, f: AssetFilter, offset: number, signal?: AbortSignal, limit = PAGE_SIZE) => {
     const p = queryOf(f)
-    p.set('limit', String(PAGE_SIZE))
+    p.set('limit', String(limit))
     if (offset > 0) p.set('offset', String(offset))
     return call<AssetPage>(t, 'GET', `${base}?${p.toString()}`, undefined, signal)
   },
@@ -292,7 +292,7 @@ export const eventLabels: Record<string, string> = {
   REMOVED: 'Dilepas dari induk',
   CONDITION_CHANGED: 'Kondisi berubah',
   STATUS_CHANGED: 'Status berubah',
-  CUSTODIAN_CHANGED: 'Custodian berubah',
+  CUSTODIAN_CHANGED: 'Penanggung jawab berubah',
   ATTACHMENT_ADDED: 'Lampiran ditambahkan',
   ATTACHMENT_REMOVED: 'Lampiran dihapus',
   METER_ADDED: 'Meter ditambahkan',
@@ -316,8 +316,14 @@ const eventLabelsEn: Record<string, string> = {
   DAMAGE_REPORTED: 'Damage reported',
 }
 
+function formatUnknownEventType(type: string): string {
+  const spaced = type.replace(/[_-]+/g, ' ').trim().toLowerCase()
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : type
+}
+
 export function eventLabel(type: string, locale: Locale = 'id'): string {
-  return (locale === 'en' ? eventLabelsEn[type] : eventLabels[type]) ?? type
+  const known = locale === 'en' ? eventLabelsEn[type] : eventLabels[type]
+  return known ?? formatUnknownEventType(type)
 }
 
 const fieldLabels: Record<string, string> = {

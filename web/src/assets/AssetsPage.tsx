@@ -446,83 +446,68 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
   }
 
   const toolbar = (
-    <>
-      <div className="flex flex-1 flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            id={ids.q}
-            type="search"
-            aria-label={t('assets.searchLabel')}
-            placeholder={t('assets.searchPlaceholder')}
-            className="bg-card pl-8"
-            value={search}
-            maxLength={100}
-            autoComplete="off"
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <FacetedFilter
-          title={t('assets.col.status')}
-          options={statusOptions}
-          selected={filter.status ? [filter.status] : []}
-          onChange={(next) => change({ status: next.length === 0 ? '' : next[next.length - 1] })}
+    <div className="flex flex-1 flex-wrap items-center gap-2">
+      <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
         />
-        {categoryOptions.length > 0 && (
-          <FacetedFilter
-            title={t('assets.col.category')}
-            options={categoryOptions}
-            selected={filter.categoryId ? [filter.categoryId] : []}
-            onChange={(next) => change({ categoryId: next.length === 0 ? '' : next[next.length - 1] })}
-          />
-        )}
-        {siteOptions.length > 0 && (
-          <FacetedFilter
-            title={t('assets.filter.site')}
-            options={siteOptions}
-            selected={filter.siteId ? [filter.siteId] : []}
-            onChange={(next) => change({ siteId: next.length === 0 ? '' : next[next.length - 1] })}
-          />
-        )}
-        <FacetedFilter
-          title={t('assets.filter.type')}
-          options={toolOptions}
-          selected={filter.isTool ? [filter.isTool] : []}
-          onChange={(next) =>
-            change({
-              isTool: (next.length === 0 ? '' : next[next.length - 1]) as AssetFilter['isTool'],
-            })
-          }
+        <Input
+          id={ids.q}
+          type="search"
+          aria-label={t('assets.searchLabel')}
+          placeholder={t('assets.searchPlaceholder')}
+          className="h-9 bg-card pl-8"
+          value={search}
+          maxLength={100}
+          autoComplete="off"
+          onChange={(e) => setSearch(e.target.value)}
         />
-        <div className="flex items-center gap-2 pl-1">
-          <Switch
-            id={ids.roots}
-            size="sm"
-            checked={filter.roots === 'true'}
-            onCheckedChange={(checked) => change({ roots: checked ? 'true' : '' })}
-          />
-          <Label htmlFor={ids.roots} className="cursor-pointer text-xs font-medium text-muted-foreground">
-            {t('assets.filter.rootsOnly')}
-          </Label>
-        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={exporting} onClick={() => void exportCsv()}>
-          <Download aria-hidden="true" /> {exporting ? t('assets.downloading') : t('assets.exportCsv')}
-        </Button>
-        <Button variant="outline" size="sm" disabled={!list?.items.length} onClick={() => void printLabels()}>
-          <QrCode aria-hidden="true" /> {t('assets.printLabels')}
-        </Button>
-        {canManage && (
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" /> {t('assets.add')}
-          </Button>
-        )}
+      <FacetedFilter
+        title={t('assets.col.status')}
+        options={statusOptions}
+        selected={filter.status ? [filter.status] : []}
+        onChange={(next) => change({ status: next.length === 0 ? '' : next[next.length - 1] })}
+      />
+      {categoryOptions.length > 0 && (
+        <FacetedFilter
+          title={t('assets.col.category')}
+          options={categoryOptions}
+          selected={filter.categoryId ? [filter.categoryId] : []}
+          onChange={(next) => change({ categoryId: next.length === 0 ? '' : next[next.length - 1] })}
+        />
+      )}
+      {siteOptions.length > 0 && (
+        <FacetedFilter
+          title={t('assets.filter.site')}
+          options={siteOptions}
+          selected={filter.siteId ? [filter.siteId] : []}
+          onChange={(next) => change({ siteId: next.length === 0 ? '' : next[next.length - 1] })}
+        />
+      )}
+      <FacetedFilter
+        title={t('assets.filter.type')}
+        options={toolOptions}
+        selected={filter.isTool ? [filter.isTool] : []}
+        onChange={(next) =>
+          change({
+            isTool: (next.length === 0 ? '' : next[next.length - 1]) as AssetFilter['isTool'],
+          })
+        }
+      />
+      <div className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2.5">
+        <Switch
+          id={ids.roots}
+          size="sm"
+          checked={filter.roots === 'true'}
+          onCheckedChange={(checked) => change({ roots: checked ? 'true' : '' })}
+        />
+        <Label htmlFor={ids.roots} className="cursor-pointer text-xs font-medium text-muted-foreground">
+          {t('assets.filter.rootsOnly')}
+        </Label>
       </div>
-    </>
+    </div>
   )
 
   const activeFilters = hasActiveFilters ? (
@@ -580,13 +565,40 @@ export function AssetsPage({ token, assetId, onOpen }: Props) {
 
   return (
     <div className="space-y-4">
-      {mobile ? (
-        <h1 className="sr-only">{t('assets.title')}</h1>
-      ) : (
-        <div className="space-y-1">
-          <h1 className="text-[22px] leading-tight font-bold tracking-tight text-foreground">{t('assets.title')}</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {mobile ? (
+          <h1 className="sr-only">{t('assets.title')}</h1>
+        ) : (
+          <div className="space-y-1">
+            <h1 className="text-[22px] leading-tight font-bold tracking-tight text-foreground">{t('assets.title')}</h1>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 sm:min-h-9"
+            disabled={exporting}
+            onClick={() => void exportCsv()}
+          >
+            <Download aria-hidden="true" /> {exporting ? t('assets.downloading') : t('assets.exportCsv')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 sm:min-h-9"
+            disabled={!list?.items.length}
+            onClick={() => void printLabels()}
+          >
+            <QrCode aria-hidden="true" /> {t('assets.printLabels')}
+          </Button>
+          {canManage && (
+            <Button size="sm" className="min-h-11 sm:min-h-9" onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" /> {t('assets.add')}
+            </Button>
+          )}
         </div>
-      )}
+      </div>
       {permError !== null && (
         <p role="alert" className="text-sm text-destructive">
           {t('assets.permError', { error: assetErrorMessage(permError, locale) })}

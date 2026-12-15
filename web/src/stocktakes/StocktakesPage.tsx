@@ -132,7 +132,7 @@ function StocktakeStepper({ status }: { status: StocktakeStatus }) {
       <ol
         aria-label={t('stocktakes.stepper.aria')}
         data-testid="stocktake-stepper"
-        className="grid grid-cols-1 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5"
       >
         {STEPPER_STAGES.map((stage, idx) => {
           const isDone = !isCancelled && (status === 'SELESAI' ? true : idx < activeIdx)
@@ -143,7 +143,7 @@ function StocktakeStepper({ status }: { status: StocktakeStatus }) {
               key={stage.key}
               aria-current={isCurrent ? 'step' : undefined}
               className={cn(
-                'flex items-center gap-2.5 rounded-md border px-2.5 py-2 transition-colors sm:flex-col sm:items-start sm:gap-1.5',
+                'flex items-start gap-2.5 rounded-md border px-2.5 py-2 transition-colors lg:flex-col lg:gap-1.5',
                 isDone &&
                   'border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]',
                 isCurrent && 'border-primary bg-[var(--accent)] text-primary',
@@ -160,9 +160,9 @@ function StocktakeStepper({ status }: { status: StocktakeStatus }) {
               >
                 {isDone ? <Check className="size-3.5" aria-hidden="true" /> : idx + 1}
               </span>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold">{t(stage.labelKey)}</p>
-                <p className="truncate text-[11px] opacity-85">{t(stage.descKey)}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs leading-snug font-semibold break-words">{t(stage.labelKey)}</p>
+                <p className="text-[11px] leading-snug break-words opacity-85">{t(stage.descKey)}</p>
               </div>
             </li>
           )
@@ -424,7 +424,7 @@ function StocktakeDetailModalInner({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-4xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2 pr-6">
             {headerData && (

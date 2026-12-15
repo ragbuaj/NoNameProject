@@ -107,7 +107,7 @@ export function OrganizationPage({ token }: { token: string }) {
       </Card>
 
       <Dialog open={mode === 'new'} onOpenChange={(open) => { if (!open) closeNew() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{l('Perusahaan baru', 'New company')}</DialogTitle>
             <DialogDescription>{l('Tambahkan entitas perusahaan baru ke struktur organisasi.', 'Add a new company entity to the organization structure.')}</DialogDescription>
@@ -216,7 +216,7 @@ function CompanyDetail({
       </CardHeader>
       <CardContent className="space-y-4">
         <Dialog open={editing} onOpenChange={(open) => { if (!open) closeEdit() }}>
-          <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+          <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{l('Ubah perusahaan', 'Edit company')}</DialogTitle>
               <DialogDescription>
@@ -374,7 +374,7 @@ function SitesPanel({ getToken, company }: { getToken: () => string; company: Co
       </section>
 
       <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) closeModal() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{modal === 'new' ? createTitle : l('Ubah site', 'Edit site')}</DialogTitle>
             <DialogDescription>
@@ -629,7 +629,7 @@ function DepartmentsPanel({ getToken, company }: { getToken: () => string; compa
       </section>
 
       <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) closeEditing() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing === 'new' ? l('Departemen baru', 'New department') : l('Ubah departemen', 'Edit department')}</DialogTitle>
             <DialogDescription>

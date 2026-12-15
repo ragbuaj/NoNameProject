@@ -149,7 +149,7 @@ function StockItemDetailModalInner({
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2 pr-6">
             {headerItem && (

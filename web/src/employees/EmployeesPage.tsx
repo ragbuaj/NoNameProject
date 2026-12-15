@@ -395,7 +395,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
               id={ids.search}
               type="search"
               placeholder={l('Nama atau NIP…', 'Name or employee ID…')}
-              className="h-[34px] pl-8 text-[13px]"
+              className="h-9 bg-card pl-8 text-[13px]"
               value={search}
               maxLength={100}
               autoComplete="off"
@@ -411,7 +411,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
             value={filter.companyId || NONE}
             onValueChange={(v) => setFilter({ ...filter, companyId: v === NONE ? '' : v })}
           >
-            <SelectTrigger id={ids.company} className="h-[34px] w-44 text-[13px]">
+            <SelectTrigger id={ids.company} className="h-9 w-44 bg-card text-[13px]">
               <SelectValue placeholder={t('common.all')} />
             </SelectTrigger>
             <SelectContent>
@@ -443,7 +443,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
           onChange={handleHandoverChange}
         />
       </div>
-      <Button size="sm" onClick={() => openForm('new')}>
+      <Button size="sm" className="h-9" onClick={() => openForm('new')}>
         <Plus aria-hidden="true" /> {l('Tambah pegawai', 'Add employee')}
       </Button>
     </>
@@ -535,7 +535,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
       )}
 
       <Dialog open={open?.kind === 'form'} onOpenChange={(isOpen) => { if (!isOpen) closeModal() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {open?.kind === 'form' && open.target !== 'new' ? l('Ubah pegawai', 'Edit employee') : l('Tambah pegawai', 'Add employee')}
@@ -574,7 +574,7 @@ function Directory({ getToken, basics }: { getToken: () => string; basics: Basic
 
       {canLink && (
         <Dialog open={open?.kind === 'link'} onOpenChange={(isOpen) => { if (!isOpen) closeModal() }}>
-          <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+          <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{l('Akun pengguna', 'User account')}</DialogTitle>
               <DialogDescription>

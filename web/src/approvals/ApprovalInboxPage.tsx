@@ -1265,7 +1265,7 @@ function RequestDetailModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('approvals.detail.title')}</DialogTitle>
           <DialogDescription>
@@ -1857,7 +1857,7 @@ function AddDelegationModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('approvals.delegation.dialogTitle')}</DialogTitle>
           <DialogDescription>{t('approvals.delegations.emptyDesc')}</DialogDescription>

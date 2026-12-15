@@ -321,7 +321,7 @@ function StockTransactionModalInner({
 
   return (
     <Dialog open onOpenChange={(next) => (!submitting ? onOpenChange(next) : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('stock.txForm.title')}</DialogTitle>
           <DialogDescription>{t('stock.txForm.subtitle')}</DialogDescription>

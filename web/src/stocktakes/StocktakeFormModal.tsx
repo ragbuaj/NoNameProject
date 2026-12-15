@@ -289,7 +289,7 @@ function StocktakeFormModalInner({
 
   return (
     <Dialog open onOpenChange={(next) => (!submitting ? onOpenChange(next) : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('stocktakes.form.title')}</DialogTitle>
           <DialogDescription>{t('stocktakes.form.subtitle')}</DialogDescription>
