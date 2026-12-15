@@ -106,7 +106,7 @@ describe('AssetForm validation', () => {
     const chassisInput = screen.getByLabelText(/^No\. Rangka/)
     expect(chassisInput).toHaveAttribute('aria-invalid', 'true')
     // Still on Step 2 (Step 3 Custodian is not rendered).
-    expect(screen.queryByLabelText(/^Custodian/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Penanggung jawab/)).not.toBeInTheDocument()
 
     // Fixing both fields clears their errors and allows advancing to Step 3.
     await user.clear(costInput)
@@ -116,6 +116,6 @@ describe('AssetForm validation', () => {
     expect(chassisInput).toHaveAttribute('aria-invalid', 'false')
 
     await user.click(screen.getByRole('button', { name: /Lanjut/ }))
-    expect(await screen.findByLabelText(/^Custodian/)).toBeInTheDocument()
+    expect(await screen.findByLabelText(/^Penanggung jawab/)).toBeInTheDocument()
   })
 })

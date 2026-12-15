@@ -869,7 +869,7 @@ function AssignmentsPanel({
       </Card>
 
       <Dialog open={creatingSeq !== null} onOpenChange={(open) => { if (!open) closeCreating() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{l('Tambah penugasan', 'Add assignment')}</DialogTitle>
             <DialogDescription>

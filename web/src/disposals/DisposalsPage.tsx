@@ -159,9 +159,9 @@ function DisposalStepper({ status }: { status: DisposalStatus }) {
                   idx + 1
                 )}
               </span>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold">{t(stage.labelKey)}</p>
-                <p className="truncate text-[11px] opacity-80">{t(stage.descKey)}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs leading-snug font-semibold break-words">{t(stage.labelKey)}</p>
+                <p className="text-[11px] leading-snug break-words opacity-80">{t(stage.descKey)}</p>
               </div>
             </li>
           )
@@ -327,7 +327,7 @@ function DisposalDetailModalInner({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-4xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2 pr-6">
             {headerData && (

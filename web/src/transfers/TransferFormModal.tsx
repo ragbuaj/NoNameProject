@@ -368,7 +368,7 @@ function TransferFormModalInner({
 
   return (
     <Dialog open onOpenChange={(next) => (!submitting ? onOpenChange(next) : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('transfers.form.title')}</DialogTitle>
           <DialogDescription>{t('transfers.form.subtitle')}</DialogDescription>

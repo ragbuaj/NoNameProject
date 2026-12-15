@@ -347,7 +347,7 @@ function MaintenanceScheduleDetailModal({
 
   return (
     <Dialog open onOpenChange={(next) => !next && !toggling && onClose()}>
-      <DialogContent className="flex max-h-[90dvh] max-w-xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle>{t('pm.detail.title')}</DialogTitle>
           <DialogDescription>

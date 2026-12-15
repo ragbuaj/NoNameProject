@@ -614,9 +614,9 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
           <Section>
             <Pick
               field="custodian_employee_id"
-              label={l('Custodian', 'Custodian')}
+              label={l('Penanggung jawab', 'Custodian')}
               value={custodianId}
-              empty={l('Tanpa custodian', 'No custodian')}
+              empty={l('Tanpa penanggung jawab', 'No custodian')}
               error={errors.custodian_employee_id}
               locale={locale}
               outsideListLabel={outsideListLabel}
@@ -642,9 +642,9 @@ export function AssetForm({ token, initial, onSubmit, onCancel, hideHeading = fa
             />
             <Pick
               field="supplier_vendor_id"
-              label={l('Supplier', 'Supplier')}
+              label={l('Pemasok', 'Supplier')}
               value={supplierId}
-              empty={l('Tanpa supplier', 'No supplier')}
+              empty={l('Tanpa pemasok', 'No supplier')}
               error={errors.supplier_vendor_id}
               locale={locale}
               outsideListLabel={outsideListLabel}

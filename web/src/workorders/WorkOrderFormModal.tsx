@@ -2210,7 +2210,7 @@ function WorkOrderFormModalContent({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
         onInteractOutside={(e) => {
           if (submitting) e.preventDefault()
         }}

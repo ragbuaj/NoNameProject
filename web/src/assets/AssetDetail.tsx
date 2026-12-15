@@ -51,6 +51,11 @@ function Row({ label, mono = false, children }: { label: string; mono?: boolean;
 const when = (iso: string, locale: Locale) =>
   new Date(iso).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 
+function formatFieldKey(key: string): string {
+  const cleaned = key.replace(/[_-]+/g, ' ').trim()
+  return cleaned ? cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase()) : key
+}
+
 /** Components of an asset, one level down, with a way to open each. */
 function Components({ getToken, asset, onOpen }: { getToken: () => string; asset: Asset; onOpen: (id: string) => void }) {
   const { locale, l } = useT()
@@ -478,7 +483,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                   <Row label={t('assets.filter.site')}>{a.site.name}</Row>
                   <Row label={t('assets.col.location')}>{a.location.name}</Row>
                   <Row label={l('Departemen', 'Department')}>{a.department.name}</Row>
-                  <Row label={l('Custodian', 'Custodian')}>{a.custodian?.name}</Row>
+                  <Row label={l('Penanggung jawab', 'Custodian')}>{a.custodian?.name}</Row>
                   <Row label={t('assets.col.condition')}>
                     {a.condition ? (
                       <Badge variant={statusBadgeVariant(a.condition.name)}>
@@ -486,7 +491,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                       </Badge>
                     ) : null}
                   </Row>
-                  <Row label={l('Supplier', 'Supplier')}>{a.supplier?.name}</Row>
+                  <Row label={l('Pemasok', 'Supplier')}>{a.supplier?.name}</Row>
                   <Row label={l('Vendor servis', 'Service vendor')}>{a.service_vendor?.name}</Row>
                   <Row label={t('assets.tool.yes')}>{a.is_tool ? t('common.yes') : t('common.no')}</Row>
                   {a.acquisition_cost !== undefined && (
@@ -502,7 +507,7 @@ export function AssetDetail({ token, id, canManage, onBack, onOpen }: Props) {
                       : ''}
                   </Row>
                   {Object.entries(a.custom_fields).map(([key, value]) => (
-                    <Row key={key} label={key}>
+                    <Row key={key} label={formatFieldKey(key)}>
                       {typeof value === 'boolean' ? (value ? t('common.yes') : t('common.no')) : String(value)}
                     </Row>
                   ))}

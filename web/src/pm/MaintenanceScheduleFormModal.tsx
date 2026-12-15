@@ -535,7 +535,7 @@ function MaintenanceScheduleFormModalContent({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
-      <DialogContent className="flex max-h-[90dvh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle>{isEdit ? t('pm.form.editTitle') : t('pm.form.createTitle')}</DialogTitle>
           <DialogDescription>

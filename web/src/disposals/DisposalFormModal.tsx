@@ -235,7 +235,7 @@ function DisposalFormModalInner({
 
   return (
     <Dialog open onOpenChange={(next) => (!submitting ? onOpenChange(next) : undefined)}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('disposals.form.title')}</DialogTitle>
           <DialogDescription>{t('disposals.form.subtitle')}</DialogDescription>

@@ -684,7 +684,7 @@ function ReportDamageModalContent({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
         onInteractOutside={(e) => {
           if (submitting) e.preventDefault()
         }}

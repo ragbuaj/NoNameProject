@@ -274,7 +274,7 @@ export function FacetedFilter({
           variant="outline"
           size="sm"
           className={cn(
-            'min-h-[34px] border-dashed border-[#B8C2CE] px-2.5 text-[13px] font-medium hover:border-[#5C667A]',
+            'h-9 border-dashed border-[#B8C2CE] px-2.5 text-[13px] font-medium hover:border-[#5C667A]',
             (open || selected.length > 0) &&
               'border-solid border-[var(--accent-border)]',
             className

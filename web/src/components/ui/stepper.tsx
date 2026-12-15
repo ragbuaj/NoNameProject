@@ -79,10 +79,10 @@ export function Stepper({
                   )}
                 </span>
 
-                <span className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 flex-1 flex-col">
                   <span
                     className={cn(
-                      'truncate text-[13px] whitespace-nowrap',
+                      'text-[13px] leading-snug break-words',
                       isActive && 'font-semibold text-foreground',
                       isDone && 'font-medium text-foreground',
                       !isActive && !isDone && 'font-medium text-muted-foreground'
@@ -91,7 +91,7 @@ export function Stepper({
                     {step.label}
                   </span>
                   {step.description && (
-                    <span className="hidden truncate text-xs text-muted-foreground sm:block">
+                    <span className="hidden text-xs leading-snug break-words text-muted-foreground sm:block">
                       {step.description}
                     </span>
                   )}

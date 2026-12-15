@@ -180,7 +180,7 @@ function WorkOrderStepper({
               ) : (
                 <Circle className="size-2.5 shrink-0" aria-hidden="true" />
               )}
-              <span>{formatWOStatus(stage, locale)}</span>
+              <span className="leading-snug break-words">{formatWOStatus(stage, locale)}</span>
             </span>
             {idx < WORK_ORDER_STEPPER_STAGES.length - 1 && (
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -1562,7 +1562,7 @@ function WorkOrderDetailModal({
             if (!next) handleClose()
           }}
         >
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>{t('wo.detail.title')}</DialogTitle>
               <DialogDescription>
