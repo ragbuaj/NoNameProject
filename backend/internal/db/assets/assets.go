@@ -352,8 +352,11 @@ func query(scope authz.Scoped, f Filter, limit int) (rows, count string, args, c
 	default:
 		order = "a.name" + dir
 	}
-	rows = selectAsset + whereSQL + " ORDER BY " + order + ", a.id" + dir +
-		" LIMIT " + arg(limit) + " OFFSET " + arg(f.Offset)
+	rows = `WITH page AS MATERIALIZED (SELECT a.* FROM public.assets a` + whereSQL +
+		` ORDER BY ` + order + `, a.id` + dir +
+		` LIMIT ` + arg(limit) + ` OFFSET ` + arg(f.Offset) + `) ` +
+		strings.Replace(selectAsset, "FROM public.assets a", "FROM page a", 1) +
+		` ORDER BY ` + order + `, a.id` + dir
 	count = `SELECT count(*) FROM public.assets a` + whereSQL
 	return rows, count, args, countArgs
 }
