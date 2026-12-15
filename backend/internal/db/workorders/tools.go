@@ -329,7 +329,7 @@ func (s *Store) ReserveTool(ctx context.Context, scope authz.Scoped, actor, woID
 			SELECT name, status, is_tool
 			  FROM public.assets
 			 WHERE id = $1
-			   FOR SHARE`, in.ToolAssetID).Scan(&assetName, &assetStatus, &isTool)
+			   FOR NO KEY UPDATE`, in.ToolAssetID).Scan(&assetName, &assetStatus, &isTool)
 		if err != nil {
 			if errors.Is(err, db.ErrNoRows) {
 				return fieldErr("tool_asset_id", "not_found")
