@@ -172,6 +172,11 @@ type Filter struct {
 	// it last instead of ordering by a number they may not see.
 	CostScope authz.Scoped
 
+	// ExportActor, when non-nil on Export, records an asset.exported audit entry
+	// in the same transaction without logging sensitive values.
+	ExportActor      uuid.UUID
+	IncludeValuation bool
+
 	Offset int
 	Limit  int // 0: DefaultLimit; capped at MaxLimit
 }
@@ -404,13 +409,32 @@ func (s *Store) Export(ctx context.Context, scope authz.Scoped, f Filter) (items
 			return err
 		}
 		items, err = pgx.CollectRows(r, func(r pgx.CollectableRow) (Asset, error) { return scanAsset(r) })
-		return err
+		if err != nil {
+			return err
+		}
+		if len(items) > MaxExport {
+			items, truncated = items[:MaxExport], true
+		}
+		if f.ExportActor != uuid.Nil {
+			if err := audit.Record(ctx, tx, audit.Entry{
+				Actor:      f.ExportActor,
+				Action:     "asset.exported",
+				EntityType: "asset_export",
+				EntityID:   f.ExportActor,
+				Data: map[string]any{
+					"row_count":         len(items),
+					"truncated":         truncated,
+					"include_valuation": f.IncludeValuation,
+					"filtered":          f.Query != "" || f.Status != "" || f.SiteID != uuid.Nil || f.CategoryID != uuid.Nil,
+				},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, false, wrap(err, "export")
-	}
-	if len(items) > MaxExport {
-		items, truncated = items[:MaxExport], true
 	}
 	return items, truncated, nil
 }

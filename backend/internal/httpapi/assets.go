@@ -48,7 +48,7 @@ func (h assetHandlers) register(rs *routes) {
 	manage := held(authz.AssetManage)
 
 	rs.handle("GET /api/v1/assets", read, plain(h.list))
-	rs.handle("GET /api/v1/assets/export", read, plain(h.export))
+	rs.handle("GET /api/v1/assets/export", read, h.export)
 	rs.handle("POST /api/v1/assets", manage, h.create)
 	rs.handle("GET /api/v1/assets/{id}", read, plain(h.get))
 	rs.handle("PUT /api/v1/assets/{id}", manage, h.update)
@@ -487,7 +487,7 @@ func (h assetHandlers) remove(w http.ResponseWriter, r *http.Request, actor uuid
 // assets.MaxExport rows, X-Export-Truncated says when there were more. The
 // cost column is there only for callers who may see costs, and empty for the
 // assets they may not.
-func (h assetHandlers) export(w http.ResponseWriter, r *http.Request) {
+func (h assetHandlers) export(w http.ResponseWriter, r *http.Request, actor uuid.UUID) {
 	ctx := r.Context()
 	g := authz.GrantsFrom(ctx)
 	f, errs := assetFilter(r, g.Has(authz.AssetCostRead))
@@ -496,6 +496,8 @@ func (h assetHandlers) export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.CostScope = authz.Filter(ctx, authz.AssetCostRead, assets.Data("a"))
+	f.ExportActor = actor
+	f.IncludeValuation = g.Has(authz.AssetCostRead)
 	items, truncated, err := h.store.Export(ctx, authz.Filter(ctx, authz.AssetRead, assets.Data("a")), f)
 	if err != nil {
 		h.fail(w, r, err)

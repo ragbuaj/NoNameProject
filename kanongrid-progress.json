@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-06T10:20:47.455Z",
+  "exportedAt": "2026-12-15T13:30:00.000Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -106,11 +106,19 @@
     "job-idempotent": "done",
     "job-timeout-retry": "done",
     "job-chunking": "done",
-    "job-distributed-cron": "na",
+    "job-distributed-cron": "done",
     "job-priority-queues": "na",
     "job-safe-cancel": "na",
     "a11y-target-motion": "done",
-    "a11y-semantic-html": "done"
+    "a11y-semantic-html": "done",
+    "mr-rto-rpo": "done",
+    "mr-data-residency": "done",
+    "db-migrations-safe": "done",
+    "obs-structured-logs": "done",
+    "obs-health-checks": "done",
+    "sec-rate-limiting": "done",
+    "sec-testing": "done",
+    "perf-load-testing": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -167,7 +175,7 @@
     "cm-documented-keys": ".env.example:1-35 tiap kunci punya penjelasan, nilai yang boleh, dan default; README.md bagian Konfigurasi",
     "ss-lockfile-ci": "web/package-lock.json + .github/workflows/ci.yml:82 (npm ci); backend/go.sum + .github/workflows/ci.yml:42 (go mod verify, go mod tidy -diff)",
     "ss-pin-actions": ".github/workflows/ci.yml:31,75 dst. semua action (checkout, setup-go, setup-node, golangci-lint-action) di-pin ke SHA commit lengkap",
-    "ss-ci-least-privilege": ".github/workflows/ci.yml:9-10 permissions contents: read untuk semua job, checkout persist-credentials: false; belum ada deploy sehingga tidak ada access key cloud tersimpan",
+    "ss-ci-least-privilege": ".github/workflows/ci.yml:9-10 dan .github/workflows/deploy.yml:17-18 permissions contents: read sebagai default; packages: write hanya pada job publish; checkout persist-credentials: false; webhook staging opsional di environment staging",
     "mt-isolation-model": "Tabel bersama + tenant_id + RLS (ADR-0001): backend/migrations/00001_tenants_rls.sql:68 enable_tenant_rls(), pola di docs/multi-tenancy.md",
     "mt-enforce-filter": "RLS FORCE + policy RESTRICTIVE: backend/migrations/00001_tenants_rls.sql:87,95; helper SET LOCAL backend/internal/db/db.go:122,142; guard katalog backend/internal/db/isolation_integration_test.go:496",
     "authz-tenant-isolation": "Semua akses lewat db.InTx (backend/internal/db/db.go:122) + depguard backend/.golangci.yml:26; test lintas tenant backend/internal/db/isolation_integration_test.go:257,304,371,391",
@@ -208,7 +216,7 @@
     "al-tamper-evident": "backend/migrations/00011_audit_log.sql:61 trigger audit; meter_readings juga append-only: backend/migrations/00013_asset_meters.sql:117-133 trigger tolak UPDATE/DELETE/TRUNCATE (juga owner) + grant INSERT/SELECT saja; test TestDatabaseRefusesBranchesAndBadRows di internal/db/meters/meters_rules_integration_test.go",
     "al-privacy": "audit.go:64 daftar kunci sensitif ditolak (ErrSensitiveKey), test TestSensitiveDataNeverReachesTheLog. Impor: import_rows hanya nomor baris + kode galat (migrations/00014_imports.sql); test integrasi cek tak ada NPWP/email di audit dan hasil",
     "al-separate-app-logs": "Tabel sendiri backend/migrations/00011_audit_log.sql:19 dengan RLS FORCE dan grant sendiri, terpisah dari log aplikasi",
-    "authz-audit-trail": "Perubahan role dan penugasan tercatat: backend/internal/db/access/access.go:757 (role_assignment.created) dan role.* ; ekspor data belum dicatat",
+    "authz-audit-trail": "Perubahan role dan penugasan tercatat: backend/internal/db/access/access.go:757 (role_assignment.created) dan role.*; ekspor CSV aset tercatat sebagai asset.exported di backend/internal/db/assets/assets.go (Export) tanpa nilai sensitif",
     "fs-validate-content": "Lampiran: internal/db/attachments/policy.go:68 SniffOK, dipanggil di httpapi/attachments.go:249. Impor: importfile/importfile.go:94 Sniff + importfile/xlsx.go:50,52 tolak makro/objek tertanam/zip bomb; rumus tidak dievaluasi",
     "fs-presigned-upload": "Lampiran: internal/storage/s3.go:78 PresignUpload (tipe+ukuran ter-sign), dipakai httpapi/attachments.go create. Impor: db/imports/service.go:53 Begin memakai presigned PUT yang sama",
     "fs-random-names": "Lampiran: internal/storage/storage.go:86 AssetObjectKey dari id saja. Impor: storage.go:119 ImportObjectKey dari id saja. Nama asli hanya di kolom file_name (disanitasi)",
@@ -216,10 +224,18 @@
     "job-idempotent": "backend/internal/db/imports/runner.go:318 applyOne: record + import_rows.entity_id (:339) dalam satu tx per baris; baris ber-entity_id dilewati; sha256 file dicek (:290); unique job ByArgs backend/internal/db/imports/worker.go:33. Test: imports_integration_test.go TestVendorImportEndToEnd",
     "job-timeout-retry": "backend/internal/db/imports/worker.go:15 jobTimeout 10 menit, :33 MaxAttempts; percobaan terakhir menandai impor FAILED internal_error (:62,:81)",
     "job-chunking": "Satu transaksi per baris dengan penanda entity_id sebagai checkpoint: backend/internal/db/imports/runner.go:318; lanjut dari baris yang belum APPLIED. Batas 2000 baris: backend/internal/importfile/importfile.go",
-    "job-distributed-cron": "Impor dipicu user, bukan job terjadwal; tidak ada cron di issue ini",
-    "job-priority-queues": "Masih satu antrean default dan satu jenis job (impor); dipecah saat ada job penting lain (notifikasi, OTP)",
+    "job-distributed-cron": "River PeriodicJobs (pm_wo_dispatch tiap 1 jam -> pm_wo_generate per tenant) dengan idempotensi pm_generation_runs: backend/internal/db/jobs.go, backend/internal/db/pm/worker.go, backend/migrations/00025_pm_wo_generator.sql",
+    "job-priority-queues": "Masih satu antrean default River; dipecah saat ada job prioritas tinggi terpisah (mis. OTP)",
     "job-safe-cancel": "Belum ada pembatalan impor; apply aman dihentikan karena per baris atomik dan bisa dilanjutkan. Dicatat di docs/import.md",
     "a11y-target-motion": "Target sentuh 44px: web/src/index.css:134 (pointer: coarse), tab bawah web/src/shell/Shell.tsx:177; font input 16px di HP web/src/index.css:131; prefers-reduced-motion web/src/index.css:150. Dites web/e2e/mobile.spec.ts (ukuran target >= 44x44 dan font >= 16px, viewport 390x844)",
-    "a11y-semantic-html": "Landmark nav/main/aside, link menu berupa <a href> dengan aria-current (web/src/shell/Nav.tsx:38, web/src/shell/router.tsx Link), tombol berupa <button>, dialog sheet role=dialog aria-modal berlabel (web/src/shell/BottomSheet.tsx:63), tabel dengan caption dan aria-sort (web/src/components/DataTable.tsx), tautan lewati ke konten web/src/shell/Shell.tsx:82"
+    "a11y-semantic-html": "Landmark nav/main/aside, link menu berupa <a href> dengan aria-current (web/src/shell/Nav.tsx:38, web/src/shell/router.tsx Link), tombol berupa <button>, dialog sheet role=dialog aria-modal berlabel (web/src/shell/BottomSheet.tsx:63), tabel dengan caption dan aria-sort (web/src/components/DataTable.tsx), tautan lewati ke konten web/src/shell/Shell.tsx:82",
+    "mr-rto-rpo": "ADR-0020 (docs/adr/0020-rto-rpo-dan-strategi-backup.md) & docs/deploy.md: RPO <= 15 menit (WAL PITR), RTO <= 1 jam, snapshot harian retensi 30 hari, S3 versioning + replikasi lintas-AZ, uji restore bulanan",
+    "mr-data-residency": "ADR-0021 (docs/adr/0021-lokasi-penyimpanan-data.md): region Indonesia (ap-southeast-3 / DC lokal) sebagai default cloud bersama & instance khusus memakai image container identik (ADR-0001)",
+    "db-migrations-safe": "backend/internal/db/migrate.go memakai PostgreSQL advisory lock (Goose SessionLocker & nnp.river_migrate); deploy/docker-compose.deploy.yml menjalankan migrate up one-shot sebelum api aktif",
+    "obs-structured-logs": "Log JSON terstruktur membawa tenant_id via tenant.NewLogHandler dan middleware accessLog (backend/internal/httpapi/health.go, TestAccessLogIncludesTenantID) serta JSON logger di cmd/migrate",
+    "obs-health-checks": "GET /healthz (liveness), GET /readyz (DB ping 2s), GET /nginx-health (web), serta Docker HEALTHCHECK di backend/Dockerfile, web/Dockerfile, dan deploy/docker-compose.deploy.yml",
+    "sec-rate-limiting": "Rate limiting per-IP pada edge Nginx (web/nginx.conf.template: limit_req_zone 20r/s burst 40 -> 429 pada /api/) dikombinasikan dengan MaxBytesReader (413) dan lock_timeout 5s",
+    "sec-testing": "Suite uji keamanan negatif permanen (backend/internal/db/pentest/pentest_test.go, //go:build pentest): 40/40 subtest OWASP & RLS PASS (IDOR, RBAC, self-approval, JWT tampering, SQLi, CSV formula, magic-byte upload, 413 body limit)",
+    "perf-load-testing": "Suite uji beban & konkurensi permanen (backend/internal/db/loadtest/loadtest_test.go, //go:build loadtest) + scripts/loadtest/smoke-and-load.js (k6): 0 deadlock stock/tools, 10k aset RLS p95 144ms"
   }
 }
