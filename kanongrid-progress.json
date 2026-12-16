@@ -1,7 +1,7 @@
 {
   "app": "kanongrid",
   "version": 2,
-  "exportedAt": "2026-12-15T13:30:00.000Z",
+  "exportedAt": "2026-12-16T15:03:00.000Z",
   "progress": {
     "pay-idempotency": "na",
     "pay-verify-webhook": "na",
@@ -118,7 +118,8 @@
     "obs-health-checks": "done",
     "sec-rate-limiting": "done",
     "sec-testing": "done",
-    "perf-load-testing": "done"
+    "perf-load-testing": "done",
+    "db-backup-restore": "done"
   },
   "notes": {
     "pay-idempotency": "MVP tidak memproses pembayaran. Ditinjau ulang kalau model harga SaaS memakai billing di aplikasi (pertanyaan terbuka di docs/spec/asset-management.md)",
@@ -236,6 +237,7 @@
     "obs-health-checks": "GET /healthz (liveness), GET /readyz (DB ping 2s), GET /nginx-health (web), serta Docker HEALTHCHECK di backend/Dockerfile, web/Dockerfile, dan deploy/docker-compose.deploy.yml",
     "sec-rate-limiting": "Rate limiting per-IP pada edge Nginx (web/nginx.conf.template: limit_req_zone 20r/s burst 40 -> 429 pada /api/) dikombinasikan dengan MaxBytesReader (413) dan lock_timeout 5s",
     "sec-testing": "Suite uji keamanan negatif permanen (backend/internal/db/pentest/pentest_test.go, //go:build pentest): 40/40 subtest OWASP & RLS PASS (IDOR, RBAC, self-approval, JWT tampering, SQLi, CSV formula, magic-byte upload, 413 body limit)",
-    "perf-load-testing": "Suite uji beban & konkurensi permanen (backend/internal/db/loadtest/loadtest_test.go, //go:build loadtest) + scripts/loadtest/smoke-and-load.js (k6): 0 deadlock stock/tools, 10k aset RLS p95 144ms"
+    "perf-load-testing": "Suite uji beban & konkurensi permanen (backend/internal/db/loadtest/loadtest_test.go, //go:build loadtest) + scripts/loadtest/smoke-and-load.js (k6): 0 deadlock stock/tools, 10k aset RLS p95 144ms",
+    "db-backup-restore": "Drill backup & restore nyata terverifikasi 2026-12-16 (postgres:18.7-alpine3.24): pg_dump -Fc + roles-only 2,78 dtk (681 KB), cold restore RTO 11,75 dtk (target ADR-0020 <= 1 jam), paritas 100% pada 10 tabel inti & 30/30 migrasi goose, FORCE RLS app_runtime utuh (no_tenant=0, demo-a=14, demo-b=0)"
   }
 }
